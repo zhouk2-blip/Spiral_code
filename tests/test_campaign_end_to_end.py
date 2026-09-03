@@ -1,0 +1,550 @@
+"""One whole campaign, driven through the CLI adapter and the file handshake.
+
+This is the only test that uses the production ``FileAdapter``, so it covers the
+request-and-response cycle, resumption after a pending agent decision, and every
+stage gate from Discovery to the hidden confirmation lock.
+"""
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+
+from scripts import graph_policy
+from scripts.policy_core import (
+    ProtocolError,
+    agents,
+    campaign,
+    evidence,
+    execution,
+    read_json,
+    write_json,
+)
+from tests import fixtures
+
+
+class EndToEndCampaignTest(unittest.TestCase):
+    maxDiff = None
+
+    def setUp(self) -> None:
+        self._handle = tempfile.TemporaryDirectory(prefix="haco-campaign-")
+        self.addCleanup(self._handle.cleanup)
+        self.repo = Path(self._handle.name)
+        self.paths = graph_policy.Paths(self.repo, "campaign")
+        settings = self.repo / "settings.json"
+        settings.write_text(json.dumps(fixtures.settings(run_tag="campaign")))
+        graph_policy.init_command(self.paths, settings)
+        self.sources: dict[str, bytes] = {}
+        self.serial = 0
+
+    # -- the orchestrator's side of the handshake -------------------------
+
+    def answer_requests(self) -> int:
+        """Serve every unanswered agent request, as the orchestrator would."""
+        served = 0
+        for path in sorted((self.paths.root / "requests").glob("*.json")):
+            request = read_json(path)
+            target = Path(request["response_path"])
+            if target.is_file():
+                continue
+            write_json(target, self.decide(request["role"], request["context"]))
+            served += 1
+        return served
+
+    def decide(self, role: str, context: dict[str, Any]) -> dict[str, Any]:
+        if role == "curate":
+            nodes = [item["node_id"] for item in context.get("new_observations", [])]
+            return fixtures.curate_report("information-gain acquisition", node_ids=nodes)
+        if role == "anchor_selector":
+            return fixtures.anchor_decision()
+        if role == "search_policy":
+            anchor = self.deep_anchor(context)
+            policy = fixtures.__dict__["Campaign"].depth_policy(self, anchor)
+            if context.get("open_profile_epoch"):
+                policy["oracle_suggestion_batch_size"] = 2
+            return policy
+        raise AssertionError(f"unexpected role {role}")
+
+    def deep_anchor(self, context: dict[str, Any]) -> str:
+        snapshot = graph_policy.load_snapshot(self.paths)
+        return snapshot["lineages"][context["selected_lineage"]]["anchor"]
+
+    def depth_policy(self, anchor: str) -> dict[str, Any]:
+        return {
+            "policy_summary": "probe whether calibrated variance limits the acquisition stage",
+            "cited_evidence_node_ids": [anchor],
+            "curate_findings_used": [],
+            "portfolio": [
+                {"kind": "improve", "role": "structural", "parent_node_id": anchor,
+                 "objective": "replace the acquisition rule with an information-gain criterion"},
+                {"kind": "ablation", "role": "probe_or_ablation", "parent_node_id": anchor,
+                 "objective": "remove the information-gain term to measure its contribution"},
+            ],
+            "allocation_rationale": "one structural probe and one ablation fill both slots",
+            "injection_disposition": {"status": "none_active", "reason": "no injection is active"},
+        }
+
+    def settle(self, call, *args: Any) -> Any:
+        """Run one command, answering agent requests until it completes."""
+        for _attempt in range(8):
+            try:
+                return call(self.paths, *args)
+            except agents.PendingAgentDecision:
+                self.assertTrue(self.answer_requests(), "a pending request was not served")
+        raise AssertionError(f"{call.__name__} never settled")
+
+    # -- the evaluator's side ---------------------------------------------
+
+    def evaluate(self, slot: int, offset: float) -> None:
+        reservation = read_json(self.paths.slots / f"slot-{slot}.ticket.json")
+        ticket = reservation["ticket"]
+        lineage = ticket["lineage_id"]
+        if ticket["kind"] == "blueprint":
+            blueprint = self.repo / "blueprint.json"
+            write_json(blueprint, fixtures.blueprint(lineage))
+            graph_policy.bind_blueprint_command(self.paths, ticket["ticket_id"], blueprint)
+            return
+
+        profile = reservation["stage_profile"]
+        batch = profile["suggestion_batch_size"]
+        layer = ticket.get("layer_id")
+        observables = (f"{layer}_entropy",) if layer else ("acquisition_entropy",)
+        if ticket["kind"] == "draft":
+            proposal = self.repo / "idea.json"
+            write_json(proposal, {
+                "method_name": f"latent-method-{self.serial}",
+                "method_thesis": "a distinct generative paradigm for sample-efficient search",
+                "method_tags": {"paradigm": "bayesian-optimization", "representation": "selfies",
+                                "proposal_mechanism": "latent-diffusion"},
+                "differentiation": "differs from every other bound lineage in its proposal step",
+                "first_improvement_direction": "calibrate the surrogate variance first"})
+            graph_policy.bind_idea_command(self.paths, ticket["ticket_id"], proposal)
+        if ticket["kind"] in graph_policy.INTENT_ROLE:
+            intent_path = self.repo / "intent.json"
+            write_json(intent_path, fixtures.intent(observables=observables, batch_size=batch))
+            graph_policy.bind_intent_command(self.paths, ticket["ticket_id"], intent_path)
+            ticket = read_json(self.paths.slots / f"slot-{slot}.ticket.json")["ticket"]
+
+        reused = graph_policy.reused_node(ticket)
+        if reused:
+            source = self.sources[reused]
+        else:
+            self.serial += 1
+            source = f"import optimizer\nvariant={self.serial}\n".encode()
+        epoch = reservation.get("profile_epoch")
+        node_id = evidence.node_id_for(evidence.compute_code_hash(source, b"lock"), epoch)
+        self.sources[node_id] = source
+        intent = ticket.get("research_intent")
+        if intent is None:
+            intent = read_json(
+                self.paths.ledger().nodes_dir / f"{reused}.json"
+            )["research_intent"]
+        # Analyze measures exactly what the bound intent pre-registered.
+        observables = tuple(item["name"] for item in intent["activation_observables"])
+        summaries = {
+            seed: fixtures.summary(seed=seed, macro=offset + 0.01 * self.serial, batch_size=batch)
+            for seed in ticket["seeds"]
+        }
+        self.publish(node_id, source, summaries)
+        result = execution.completed_result(
+            ticket, source=source, dependency_lock=b"lock", research_intent=intent,
+            replicas=[execution.replica_from_summary(
+                summaries[seed], seed=seed, slot=slot, gpu_id=slot, profile=profile)
+                for seed in ticket["seeds"]],
+            analysis=fixtures.analysis(node_id, observables=observables), profile_epoch=epoch)
+        path = self.repo / "result.json"
+        write_json(path, result)
+        graph_policy.record_command(self.paths, ticket["ticket_id"], path)
+
+    def publish(self, node_id: str, source: bytes, summaries: dict[int, Any]) -> None:
+        """Mirror what slot_finalize.sh publishes, so brief paths are real."""
+        node_dir = self.repo / "runs" / "campaign" / "nodes" / node_id
+        node_dir.mkdir(parents=True, exist_ok=True)
+        (node_dir / "optimize.py").write_bytes(source)
+        for seed, summary in summaries.items():
+            seed_dir = node_dir / f"seed-{seed}"
+            seed_dir.mkdir(exist_ok=True)
+            write_json(seed_dir / "summary.json", summary)
+            (seed_dir / "run.log").write_text(f"seed {seed} completed\n", encoding="utf-8")
+
+    def run_rounds(self, limit: int, until: str | None = None) -> dict[str, Any]:
+        closed: dict[str, Any] = {}
+        for index in range(limit):
+            try:
+                work_plan = self.settle(graph_policy.plan_command)
+            except ProtocolError as exc:
+                self.fail(f"planning stopped: {exc}")
+            for position, _ticket in enumerate(work_plan["tickets"]):
+                slot = position % 2
+                graph_policy.next_command(self.paths, slot)
+                self.evaluate(slot, 0.30 + 0.03 * index)
+            closed = self.settle(graph_policy.close_round_command)
+            if until and closed["campaign_status"] == until:
+                return closed
+        return closed
+
+    # -- the campaign ------------------------------------------------------
+
+    def test_a_whole_campaign_reaches_a_locked_confirmation(self) -> None:
+        closed = self.run_rounds(12, until="awaiting_human_selection")
+        self.assertEqual(closed["campaign_status"], "awaiting_human_selection")
+
+        dossiers = graph_policy.dossiers_command(self.paths)
+        self.assertEqual(len(dossiers["dossiers"]), 2)
+        self.assertEqual(len(dossiers["comparison"]), 2)
+        lineage = dossiers["dossiers"][0]
+
+        action = self.repo / "human.json"
+        write_json(action, {"action": "select_lineage", "selected_lineage": lineage,
+                            "selection_rationale": "it holds the cleanest attribution"})
+        gate = graph_policy.human_command(self.paths, action)
+        self.assertEqual(gate["campaign_status"], "research_in_depth")
+
+        # The Agent opens the profile epoch, and the Anchor is re-baselined.
+        self.run_rounds(1)
+        snapshot = graph_policy.load_snapshot(self.paths)
+        self.assertEqual(snapshot["profile_epoch"]["suggestion_batch_size"], 2)
+        self.assertTrue(snapshot["profile_epoch"]["baselined"])
+        history = snapshot["lineages"][lineage]["anchor_history"]
+        self.assertIn(
+            "profile_baseline",
+            [entry["source"] for entry in history],
+            "the re-baselined Anchor must leave an audit row",
+        )
+        baseline = next(entry for entry in history if entry["source"] == "profile_baseline")
+        self.assertEqual(baseline["anchor"], snapshot["profile_epoch"]["baseline_node"])
+
+        self.run_rounds(2)
+        snapshot = graph_policy.load_snapshot(self.paths)
+        self.assertEqual(snapshot["campaign_status"], "research_in_depth")
+
+        write_json(action, {"action": "stop_research_in_depth"})
+        graph_policy.human_command(self.paths, action)
+        final = graph_policy.load_snapshot(self.paths)["lineages"][lineage]["anchor"]
+        write_json(action, {"action": "nominate_final_node", "nominated_node": final})
+        graph_policy.human_command(self.paths, action)
+
+        work_plan = self.settle(graph_policy.plan_command)
+        hidden = graph_policy.load_snapshot(self.paths)["settings"]["confirmation_seeds"]
+        self.assertEqual(work_plan["tickets"][0]["seeds"], hidden)
+        graph_policy.next_command(self.paths, 0)
+        self.evaluate(0, 0.60)
+        self.settle(graph_policy.close_round_command)
+
+        snapshot = graph_policy.load_snapshot(self.paths)
+        self.assertEqual(snapshot["campaign_status"], "complete")
+        self.assertTrue(snapshot["locked"])
+        report = graph_policy.confirm_command(self.paths)
+        self.assertEqual(report["node_id"], final)
+        self.assertEqual(sorted(int(seed) for seed in report["seed_results"]), hidden)
+        self.assertTrue(report["locked"])
+
+        with self.assertRaises(ProtocolError):
+            graph_policy.plan_command(self.paths)
+
+    def test_hidden_seeds_never_reach_a_search_view(self) -> None:
+        self.run_rounds(3)
+        hidden = set(graph_policy.load_snapshot(self.paths)["settings"]["confirmation_seeds"])
+        view = self.paths.ledger().view("campaign", graph_policy.load_snapshot(self.paths))
+        for node in view["nodes"].values():
+            self.assertFalse(hidden & set(node["evaluations"]))
+        for path in sorted((self.paths.root / "requests").glob("*.json")):
+            self.assertFalse(hidden & set(_integers(read_json(path))))
+
+    def test_the_selection_rationale_never_reaches_an_agent(self) -> None:
+        """Audit-only means audit-only, including in the request documents."""
+        secret = "the professor prefers the latent-diffusion family for the paper"
+        self.run_rounds(12, until="awaiting_human_selection")
+        lineage = graph_policy.dossiers_command(self.paths)["dossiers"][0]
+        action = self.repo / "human.json"
+        write_json(action, {"action": "select_lineage", "selected_lineage": lineage,
+                            "selection_rationale": secret})
+        graph_policy.human_command(self.paths, action)
+
+        # It is kept in the human-action audit log, and only there.
+        self.assertIn(secret, self.paths.human_actions.read_text(encoding="utf-8"))
+        snapshot = graph_policy.load_snapshot(self.paths)
+        self.assertTrue(snapshot["selection_rationale"]["recorded"])
+        self.assertNotIn(secret, json.dumps(campaign.research_direction(snapshot)))
+
+        self.run_rounds(2)
+        readable = (
+            sorted((self.paths.root / "requests").glob("*.json"))
+            + sorted(self.paths.slots.glob("*.brief.json"))
+            + sorted(self.paths.reports.glob("*.json"))
+            + sorted(self.paths.shortlists.glob("*.json"))
+            + [self.paths.snapshot, self.paths.events, self.paths.settings]
+        )
+        self.assertTrue(readable)
+        for path in readable:
+            if not path.is_file():
+                continue
+            self.assertNotIn(
+                secret,
+                path.read_text(encoding="utf-8"),
+                f"{path.name} exposes the Selection Rationale to anything that reads it",
+            )
+
+    def test_the_selector_payload_matches_the_specified_fields(self) -> None:
+        # Discovery, then the Blueprint round, then one wave that produces Children.
+        self.run_rounds(5)
+        request = next(
+            read_json(path)
+            for path in sorted((self.paths.root / "requests").glob("anchor_selector-*.json"))
+        )
+        context = request["context"]
+        for field in ("current_anchor", "eligible_shortlist", "stage", "global_objective",
+                      "node_dossiers", "curate_view"):
+            self.assertIn(field, context, f"the selector payload is missing {field}")
+        self.assertIsNotNone(context["active_layer"], "Development populates the active Layer")
+        self.assertNotIn("selection_rationale", context)
+
+    def test_an_agent_may_not_invent_human_guidance(self) -> None:
+        context = agents.context_for("search_policy", evidence_view={"nodes": {}, "clusters": {}})
+        policy = {
+            "policy_summary": "probe whether calibrated variance limits the acquisition stage",
+            "cited_evidence_node_ids": [],
+            "curate_findings_used": [],
+            "portfolio": [{"kind": "improve", "role": "structural",
+                           "parent_node_id": "n-000000000001",
+                           "objective": "replace the acquisition rule with information gain"}],
+            "allocation_rationale": "the single slot goes to the best supported question",
+            "injection_disposition": {"status": "none_active", "reason": "no injection is active"},
+            "optional_research_brief": "focus on scaffold diversity",
+        }
+        with self.assertRaises(ProtocolError):
+            agents.validate("search_policy", policy, context)
+
+    def test_the_round_report_answers_every_operational_question(self) -> None:
+        """One field per question the specification requires a report to answer."""
+        self.run_rounds(5)
+        report = read_json(sorted(self.paths.reports.glob("round-*.json"))[-1])
+        for field in (
+            "nodes_and_replicas",        # which nodes and replicas ran
+            "mechanisms_activated",      # which mechanisms activated
+            "knowledge_only",            # which findings were Knowledge-only
+            "refuted",
+            "inconclusive",
+            "shortlist_eligible",        # which nodes reached the shortlist
+            "anchor_decisions",          # why the selector chose or rejected
+            "curate_findings",           # which findings shaped the policy
+            "ablations",                 # which probe ran
+            "complexity",                # did complexity rise or fall
+            "human_guidance",            # was a Brief or constraint active
+            "round_injection",           # how an injection was used
+            "slot_allocation",           # how slots were allocated
+            "profile",                   # which oracle batch and timeouts applied
+            "budgets_remaining",         # what budget remains
+        ):
+            self.assertIn(field, report, f"the report cannot answer about {field}")
+        for label in (
+            "search_mean_leader",
+            "current_anchor",
+            "human_selected_lineage",
+            "human_nominated_final_node",
+            "confirmation_result",
+        ):
+            self.assertIn(label, report["labels"], f"the report conflates the {label} label")
+        guidance = report["human_guidance"]
+        self.assertIn("research_brief_active", guidance)
+        self.assertIn("must_preserve", guidance)
+
+    def test_an_invalid_selector_answer_falls_back_instead_of_stalling(self) -> None:
+        """Specification 12.3: invalid output falls back; it does not block the round."""
+        self.run_rounds(4)
+        work_plan = self.settle(graph_policy.plan_command)
+        for position, _ticket in enumerate(work_plan["tickets"]):
+            graph_policy.next_command(self.paths, position % 2)
+            self.evaluate(position % 2, 0.5)
+
+        for _attempt in range(4):
+            try:
+                graph_policy.close_round_command(self.paths)
+                break
+            except agents.PendingAgentDecision:
+                for path in sorted((self.paths.root / "requests").glob("*.json")):
+                    request = read_json(path)
+                    target = Path(request["response_path"])
+                    if target.is_file():
+                        continue
+                    if request["role"] == "anchor_selector":
+                        # A node that was never offered.
+                        write_json(target, fixtures.anchor_decision(
+                            action="select_anchor", selected_anchor="n-ffffffffffff"))
+                    else:
+                        write_json(target, self.decide(request["role"], request["context"]))
+        else:
+            self.fail("close-round never settled after an invalid selector answer")
+
+        snapshot = graph_policy.load_snapshot(self.paths)
+        self.assertIsNone(snapshot["pending_anchor_selection"], "the round closed")
+        events = [json.loads(line) for line in
+                  self.paths.events.read_text(encoding="utf-8").splitlines() if line.strip()]
+        rejected = [item for item in events if item.get("event") == "anchor_decision_rejected"]
+        self.assertTrue(rejected, "the rejection is recorded for audit")
+        self.assertIn("outside the Eligible Shortlist", rejected[-1]["reason"])
+        for lineage in snapshot["lineages"].values():
+            for entry in lineage["anchor_history"]:
+                if entry["round"] == snapshot["round"] - 1:
+                    self.assertEqual(entry["source"], "fallback")
+
+    def test_close_round_resumes_after_a_pending_decision(self) -> None:
+        self.settle(graph_policy.plan_command)
+        work_plan = read_json(sorted(self.paths.plans.glob("*.json"))[-1])
+        for position, _ticket in enumerate(work_plan["tickets"]):
+            graph_policy.next_command(self.paths, position % 2)
+            self.evaluate(position % 2, 0.4)
+
+        with self.assertRaises(agents.PendingAgentDecision):
+            graph_policy.close_round_command(self.paths)
+        self.answer_requests()
+        # Curate is answered; the shortlist is frozen and committed.
+        graph_policy.close_round_command(self.paths)
+        snapshot = graph_policy.load_snapshot(self.paths)
+        self.assertEqual(snapshot["round"], 1, "Discovery closes without an Anchor Selector")
+
+    def test_every_per_ticket_role_gets_a_brief_it_can_act_on(self) -> None:
+        """The brief must name the evidence and the paths the contracts promise."""
+        self.settle(graph_policy.plan_command)
+        graph_policy.next_command(self.paths, 0)
+
+        idea = read_json(Path(graph_policy.brief_command(self.paths, 0, "idea")["brief"]))
+        self.assertEqual(idea["role"], "idea")
+        self.assertEqual(idea["payload_kind"], "method_proposal")
+        self.assertIn("bound_methods", idea["context"])
+
+        default = read_json(Path(graph_policy.brief_command(self.paths, 0)["brief"]))
+        self.assertEqual(default["role"], "draft", "the role resolves from the ticket kind")
+        self.assertEqual(
+            default["stage_profile"]["suggestion_batch_size"],
+            default["context"]["suggestion_batch_size"],
+        )
+        self.assertIn("nodes", default["context"]["evidence_view"])
+        for key in ("worktree", "candidate_source", "curate_observations", "role_contract"):
+            self.assertIn(key, default["focus"]["artifacts"])
+        self.assertTrue(Path(default["response_path"]).name.endswith("-draft.json"))
+
+        with self.assertRaises(ProtocolError) as raised:
+            graph_policy.brief_command(self.paths, 0, "curate")
+        self.assertIn("not per ticket", str(raised.exception))
+
+    def test_every_per_ticket_role_sees_the_curate_history(self) -> None:
+        """Findings must reach the agents that plan the next experiment."""
+        self.run_rounds(3)
+        self.settle(graph_policy.plan_command)
+        graph_policy.next_command(self.paths, 0)
+        for role in ("idea", "draft", "improve", "debug", "blueprint"):
+            brief = read_json(Path(graph_policy.brief_command(self.paths, 0, role)["brief"]))
+            view = brief["context"]["evidence_view"]
+            self.assertTrue(view["clusters"], f"{role} sees no Mechanism Cluster")
+            self.assertTrue(view["observations"], f"{role} sees no Curate observation")
+            cluster = next(iter(view["clusters"].values()))
+            for field in ("stable_definition", "refuted_count", "knowledge_only_count",
+                          "promotion_count", "applicability_summary", "summary"):
+                self.assertIn(field, cluster, f"{role} sees a truncated cluster")
+            observation = next(iter(view["observations"].values()))
+            for field in ("research_intent", "mechanism_result", "anchor_eligibility"):
+                self.assertIn(field, observation)
+
+    def test_a_development_brief_carries_the_blueprint_and_active_layer(self) -> None:
+        self.run_rounds(3)
+        work_plan = self.settle(graph_policy.plan_command)
+        for position, _ticket in enumerate(work_plan["tickets"]):
+            graph_policy.next_command(self.paths, position % 2)
+            self.evaluate(position % 2, 0.5)
+        self.settle(graph_policy.close_round_command)
+
+        self.settle(graph_policy.plan_command)
+        graph_policy.next_command(self.paths, 0)
+        brief = read_json(Path(graph_policy.brief_command(self.paths, 0)["brief"]))
+        blueprint = brief["context"]["blueprint"]
+        self.assertIsNotNone(blueprint, "an improve brief in Development carries the Blueprint")
+        self.assertEqual(
+            blueprint["development_order"], ["generator", "acquisition", "integration"]
+        )
+        self.assertEqual(brief["context"]["active_layer"], brief["ticket"]["layer_id"])
+        layer = brief["focus"]["active_layer"]
+        self.assertEqual(layer["layer_id"], brief["context"]["active_layer"])
+        self.assertTrue(layer["frozen_interfaces"])
+        self.assertTrue(layer["activation_observables"])
+
+    def test_an_improve_brief_carries_the_parent_evidence_and_its_paths(self) -> None:
+        self.run_rounds(3)  # through the Discovery pair into Development
+        work_plan = self.settle(graph_policy.plan_command)
+        blueprint_tickets = [t for t in work_plan["tickets"] if t["kind"] == "blueprint"]
+        self.assertTrue(blueprint_tickets)
+        for position, _ticket in enumerate(work_plan["tickets"]):
+            graph_policy.next_command(self.paths, position % 2)
+            self.evaluate(position % 2, 0.5)
+        self.settle(graph_policy.close_round_command)
+
+        self.settle(graph_policy.plan_command)
+        graph_policy.next_command(self.paths, 0)
+        brief = read_json(Path(graph_policy.brief_command(self.paths, 0)["brief"]))
+        self.assertEqual(brief["role"], "improve")
+
+        parent = brief["focus"]["parent"]
+        self.assertIsNotNone(parent, "an improve brief must show the node it inherits")
+        self.assertEqual(len(parent["aggregate_score"]["seed_scores"]), 3)
+        self.assertIsNotNone(parent["aggregate_score"]["macro_mean"])
+        self.assertIn(parent["node_id"], brief["context"]["evidence_view"]["nodes"])
+
+        self.assertTrue(brief["focus"]["siblings"])
+        self.assertIsNotNone(brief["focus"]["active_layer"], "Development scopes one Layer")
+        self.assertIn(
+            brief["focus"]["active_layer"]["layer_id"],
+            brief["focus"]["layer_status"],
+        )
+        seeds = brief["focus"]["artifacts"]["parent_evaluations"]
+        self.assertEqual([entry["seed"] for entry in seeds], ["0", "1", "2"])
+        for entry in seeds:
+            self.assertTrue(Path(entry["summary"]).is_file())
+
+    def test_a_successful_node_without_analysis_is_refused(self) -> None:
+        self.settle(graph_policy.plan_command)
+        graph_policy.next_command(self.paths, 0)
+        reservation = read_json(self.paths.slots / "slot-0.ticket.json")
+        ticket = reservation["ticket"]
+        proposal = self.repo / "idea.json"
+        write_json(proposal, {
+            "method_name": "latent-method-x",
+            "method_thesis": "a distinct generative paradigm for sample-efficient search",
+            "method_tags": {"paradigm": "bayesian-optimization", "representation": "selfies",
+                            "proposal_mechanism": "latent-diffusion"},
+            "differentiation": "differs from every other bound lineage in its proposal step",
+            "first_improvement_direction": "calibrate the surrogate variance first"})
+        graph_policy.bind_idea_command(self.paths, ticket["ticket_id"], proposal)
+        intent_path = self.repo / "intent.json"
+        write_json(intent_path, fixtures.intent())
+        graph_policy.bind_intent_command(self.paths, ticket["ticket_id"], intent_path)
+
+        result = execution.completed_result(
+            ticket, source=b"import optimizer\n", dependency_lock=b"lock",
+            research_intent=fixtures.intent(),
+            replicas=[execution.replica_from_summary(
+                fixtures.summary(seed=0, macro=0.4), seed=0, slot=0, gpu_id=0,
+                profile=reservation["stage_profile"])],
+            analysis=None)
+        path = self.repo / "result.json"
+        write_json(path, result)
+        with self.assertRaises(ProtocolError) as raised:
+            graph_policy.record_command(self.paths, ticket["ticket_id"], path)
+        self.assertIn("no analysis", str(raised.exception))
+
+
+def _integers(value: Any) -> list[int]:
+    if isinstance(value, bool):
+        return []
+    if isinstance(value, int):
+        return [value]
+    if isinstance(value, dict):
+        return [item for child in value.values() for item in _integers(child)]
+    if isinstance(value, list):
+        return [item for child in value for item in _integers(child)]
+    return []
+
+
+if __name__ == "__main__":
+    unittest.main()

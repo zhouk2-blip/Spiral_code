@@ -1,0 +1,438 @@
+"""Agent contracts: valid fixtures, invented evidence, and authority overreach."""
+from __future__ import annotations
+
+import unittest
+
+from scripts.policy_core import ProtocolError, agents, campaign
+from scripts.policy_core.agents import AgentContractError, PendingAgentDecision
+from tests import fixtures
+
+
+class DispatchTest(unittest.TestCase):
+    def test_every_role_maps_to_a_schema_payload(self) -> None:
+        from scripts.policy_core import payload_kinds
+
+        known = set(payload_kinds())
+        for role, kind in agents.ROLE_PAYLOADS.items():
+            self.assertIn(kind, known, f"role {role} has no schema payload")
+
+    def test_a_missing_decision_is_pending_not_invalid(self) -> None:
+        with self.assertRaises(PendingAgentDecision):
+            agents.request("curate", agents.context_for("curate"), agents.FakeAdapter())
+
+    def test_an_unknown_role_is_refused(self) -> None:
+        with self.assertRaises(AgentContractError):
+            agents.request("promote", {}, agents.FakeAdapter())
+
+
+class ResearchIntentContractTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.context = agents.context_for(
+            "improve",
+            evidence_view={"nodes": {"n-000000000001": {}}, "clusters": {}},
+            suggestion_batch_size=10,
+            minimum_mean_effect=0.001,
+        )
+
+    def test_a_production_shaped_intent_validates(self) -> None:
+        payload = agents.validate("improve", fixtures.intent(), self.context)
+        self.assertEqual(payload["oracle_suggestion_batch_size"], 10)
+
+    def test_a_score_only_intent_is_refused(self) -> None:
+        broken = fixtures.intent()
+        broken["mechanism"] = "raise"
+        with self.assertRaises(ProtocolError):
+            agents.validate("improve", broken, self.context)
+
+    def test_invented_evidence_is_refused(self) -> None:
+        with self.assertRaises(AgentContractError) as raised:
+            agents.validate(
+                "improve",
+                fixtures.intent(used_evidence_node_ids=["n-ffffffffffff"]),
+                self.context,
+            )
+        self.assertIn("unknown evidence", str(raised.exception))
+
+    def test_an_agent_may_not_change_the_frozen_oracle_batch(self) -> None:
+        with self.assertRaises(AgentContractError) as raised:
+            agents.validate("improve", fixtures.intent(batch_size=5), self.context)
+        self.assertIn("frozen stage profile", str(raised.exception))
+
+    def test_an_agent_may_not_lower_the_calibrated_minimum_effect(self) -> None:
+        with self.assertRaises(AgentContractError) as raised:
+            agents.validate("improve", fixtures.intent(minimum_effect=0.00001), self.context)
+        self.assertIn("noise calibration", str(raised.exception))
+
+    def test_revisiting_a_cluster_requires_a_rationale(self) -> None:
+        context = agents.context_for(
+            "improve",
+            evidence_view={"nodes": {}, "clusters": {"c-0123456789": {}}},
+            suggestion_batch_size=10,
+            minimum_mean_effect=0.001,
+        )
+        with self.assertRaises(AgentContractError):
+            agents.validate(
+                "improve", fixtures.intent(revisited_cluster="c-0123456789"), context
+            )
+
+    def test_a_silent_multi_layer_change_is_refused(self) -> None:
+        context = agents.context_for(
+            "improve",
+            suggestion_batch_size=10,
+            minimum_mean_effect=0.001,
+            blueprint=fixtures.blueprint("L01"),
+            active_layer="acquisition",
+        )
+        with self.assertRaises(AgentContractError) as raised:
+            agents.validate(
+                "improve", fixtures.intent(observables=("generator_entropy",)), context
+            )
+        self.assertIn("Blueprint revision or the Integration Layer", str(raised.exception))
+
+    def test_a_bundle_of_unrelated_mechanisms_is_refused(self) -> None:
+        """Two observables from two Layers is two experiments, not one Child."""
+        context = agents.context_for(
+            "improve",
+            suggestion_batch_size=10,
+            minimum_mean_effect=0.001,
+            blueprint=fixtures.blueprint("L01"),
+            active_layer="acquisition",
+        )
+        bundled = fixtures.intent(observables=("acquisition_entropy", "generator_entropy"))
+        with self.assertRaises(AgentContractError) as raised:
+            agents.validate("improve", bundled, context)
+        self.assertIn("belongs to layer generator", str(raised.exception))
+
+    def test_an_observable_inside_the_active_layer_is_accepted(self) -> None:
+        context = agents.context_for(
+            "improve",
+            suggestion_batch_size=10,
+            minimum_mean_effect=0.001,
+            blueprint=fixtures.blueprint("L01"),
+            active_layer="acquisition",
+        )
+        agents.validate("improve", fixtures.intent(observables=("acquisition_entropy",)), context)
+
+
+class AnalysisContractTest(unittest.TestCase):
+    def test_analysis_must_measure_every_pre_registered_observable(self) -> None:
+        context = agents.context_for("analyze", research_intent=fixtures.intent(observables=("a", "b")))
+        with self.assertRaises(AgentContractError) as raised:
+            agents.validate("analyze", fixtures.analysis("n-000000000001", observables=("a",)), context)
+        self.assertIn("pre-registered activation observables", str(raised.exception))
+
+    def test_analysis_carries_no_eligibility_field(self) -> None:
+        payload = agents.validate("analyze", fixtures.analysis("n-000000000001"), {})
+        self.assertNotIn("anchor_eligibility", payload)
+
+
+class BlueprintContractTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.settings = campaign.normalize_settings(fixtures.settings())
+
+    def test_a_production_shaped_blueprint_validates(self) -> None:
+        payload = campaign.validate_blueprint(fixtures.blueprint("L01"), self.settings)
+        self.assertEqual(
+            payload["development_order"], ["generator", "acquisition", "integration"]
+        )
+
+    def test_a_layer_without_an_open_mechanism_is_refused(self) -> None:
+        payload = fixtures.blueprint("L01")
+        payload["workflow_layers"][0]["open_mechanisms"] = []
+        with self.assertRaises(ProtocolError) as raised:
+            agents.validate("blueprint", payload, agents.context_for("blueprint", lineage_id="L01"))
+        self.assertIn("open_mechanisms", str(raised.exception))
+
+    def test_interacting_components_must_close_with_an_integration_layer(self) -> None:
+        payload = fixtures.blueprint("L01")
+        payload["workflow_layers"] = payload["workflow_layers"][:2]
+        payload["dependency_edges"] = [["generator", "acquisition"]]
+        payload["development_order"] = ["generator", "acquisition"]
+        payload["planned_waves_by_layer"] = {"generator": 1, "acquisition": 1}
+        with self.assertRaises(campaign.CampaignError) as raised:
+            campaign.validate_blueprint(payload, self.settings)
+        self.assertIn("integration_and_ablation", str(raised.exception))
+
+    def test_the_integration_layer_runs_last(self) -> None:
+        payload = fixtures.blueprint(
+            "L01", development_order=["generator", "integration", "acquisition"]
+        )
+        payload["workflow_layers"][2]["upstream_dependencies"] = ["generator"]
+        payload["dependency_edges"] = [["generator", "acquisition"], ["generator", "integration"]]
+        with self.assertRaises(campaign.CampaignError) as raised:
+            campaign.validate_blueprint(payload, self.settings)
+        self.assertIn("after the component Layers close", str(raised.exception))
+
+    def test_a_layer_disconnected_from_the_workflow_is_refused(self) -> None:
+        payload = fixtures.blueprint("L01", dependency_edges=[])
+        payload["workflow_layers"][1]["upstream_dependencies"] = []
+        with self.assertRaises(campaign.CampaignError) as raised:
+            campaign.validate_blueprint(payload, self.settings)
+        self.assertIn("component template", str(raised.exception))
+
+    def test_a_cyclic_or_misordered_workflow_is_refused(self) -> None:
+        payload = fixtures.blueprint(
+            "L01", development_order=["acquisition", "generator", "integration"]
+        )
+        with self.assertRaises(campaign.CampaignError) as raised:
+            campaign.validate_blueprint(payload, self.settings)
+        self.assertIn("topologically ordered", str(raised.exception))
+
+    def test_a_plan_that_exceeds_the_child_cap_is_refused(self) -> None:
+        payload = fixtures.blueprint(
+            "L01",
+            planned_waves_by_layer={"generator": 5, "acquisition": 5, "integration": 5},
+        )
+        with self.assertRaises(campaign.CampaignError) as raised:
+            campaign.validate_blueprint(payload, self.settings)
+        self.assertIn("Child cap allows at most", str(raised.exception))
+
+    def test_a_stale_blueprint_version_is_refused(self) -> None:
+        context = agents.context_for("blueprint", lineage_id="L01", blueprint_version=2)
+        with self.assertRaises(AgentContractError) as raised:
+            agents.validate("blueprint", fixtures.blueprint("L01", version=1), context)
+        self.assertIn("must advance past version", str(raised.exception))
+
+    def test_a_revision_must_record_why_the_workflow_changed(self) -> None:
+        context = agents.context_for("blueprint", lineage_id="L01", blueprint_version=1)
+        with self.assertRaises(AgentContractError) as raised:
+            agents.validate("blueprint", fixtures.blueprint("L01", version=2), context)
+        self.assertIn("record why the workflow changed", str(raised.exception))
+
+
+class BlueprintRevisionTest(unittest.TestCase):
+    """A Blueprint is written once. A revision is the bounded exception."""
+
+    def setUp(self) -> None:
+        self.campaign, self._handle = fixtures.temporary_campaign()
+        self.addCleanup(self._handle.cleanup)
+        self.settings = self.campaign.snapshot["settings"]
+        self.first = fixtures.blueprint("L01", version=1)
+        campaign.validate_blueprint(self.first, self.settings)
+
+    def revision(self, **overrides):
+        payload = fixtures.blueprint(
+            "L01", version=2, revision_reason="a structural result split the generator stage"
+        )
+        payload["layer_mapping_from_previous"] = {
+            "generator": "generator",
+            "acquisition": "acquisition",
+            "integration": "integration",
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_a_revision_must_map_every_previous_layer(self) -> None:
+        payload = self.revision()
+        del payload["layer_mapping_from_previous"]["acquisition"]
+        with self.assertRaises(campaign.CampaignError) as raised:
+            campaign.validate_blueprint(payload, self.settings, previous=self.first)
+        self.assertIn("does not account for layers ['acquisition']", str(raised.exception))
+
+    def test_a_revision_without_a_mapping_at_all_is_refused(self) -> None:
+        payload = self.revision()
+        payload["layer_mapping_from_previous"] = None
+        with self.assertRaises(campaign.CampaignError) as raised:
+            campaign.validate_blueprint(payload, self.settings, previous=self.first)
+        self.assertIn("must supply layer_mapping_from_previous", str(raised.exception))
+
+    def test_a_layer_that_keeps_its_name_keeps_what_it_does(self) -> None:
+        payload = self.revision()
+        payload["workflow_layers"][0]["role_in_method"] = (
+            "a completely different stage that now scores candidates instead of proposing them"
+        )
+        with self.assertRaises(campaign.CampaignError) as raised:
+            campaign.validate_blueprint(payload, self.settings, previous=self.first)
+        self.assertIn("keeps its name but changes its role_in_method", str(raised.exception))
+
+    def test_a_mapping_onto_an_undeclared_layer_is_refused(self) -> None:
+        payload = self.revision()
+        payload["layer_mapping_from_previous"]["generator"] = "surrogate"
+        with self.assertRaises(campaign.CampaignError) as raised:
+            campaign.validate_blueprint(payload, self.settings, previous=self.first)
+        self.assertIn("which this Blueprint does not declare", str(raised.exception))
+
+    def test_a_revision_must_fit_the_budget_already_spent(self) -> None:
+        with self.assertRaises(campaign.CampaignError) as raised:
+            campaign.validate_blueprint(
+                self.revision(), self.settings, previous=self.first, spent_waves=2
+            )
+        self.assertIn("already spent", str(raised.exception))
+
+    def test_a_revision_carries_closed_layers_and_spent_waves_forward(self) -> None:
+        lineage = {
+            "layer_status": {"generator": "closed", "acquisition": "active", "integration": "pending"},
+            "layer_waves": {"generator": 1},
+        }
+        status, waves = campaign.carry_layer_progress(lineage, self.revision(), self.first)
+        self.assertEqual(status["generator"], "closed", "a closed Layer does not reopen")
+        self.assertEqual(status["acquisition"], "active")
+        self.assertEqual(waves, {"generator": 1}, "spent waves are not erased")
+
+    def test_a_layer_the_revision_introduces_starts_fresh(self) -> None:
+        payload = self.revision()
+        payload["workflow_layers"][0]["layer_id"] = "generator_prior"
+        payload["workflow_layers"][1]["upstream_dependencies"] = ["generator_prior"]
+        payload["dependency_edges"] = [
+            ["generator_prior", "acquisition"], ["acquisition", "integration"]
+        ]
+        payload["development_order"] = ["generator_prior", "acquisition", "integration"]
+        payload["planned_waves_by_layer"] = {
+            "generator_prior": 1, "acquisition": 1, "integration": 1
+        }
+        payload["layer_mapping_from_previous"]["generator"] = "generator_prior"
+        campaign.validate_blueprint(payload, self.settings, previous=self.first)
+        lineage = {"layer_status": {"generator": "closed"}, "layer_waves": {"generator": 1}}
+        status, waves = campaign.carry_layer_progress(lineage, payload, self.first)
+        self.assertEqual(status["generator_prior"], "closed", "the renamed Layer carries its status")
+        self.assertEqual(waves["generator_prior"], 1)
+
+    def test_a_carried_over_closed_layer_needs_no_further_wave(self) -> None:
+        payload = self.revision()
+        payload["planned_waves_by_layer"] = {"generator": 0, "acquisition": 1, "integration": 1}
+        with self.assertRaises(campaign.CampaignError):
+            campaign.validate_blueprint(payload, self.settings, previous=self.first)
+        campaign.validate_blueprint(
+            payload, self.settings, previous=self.first, closed_layers=["generator"]
+        )
+
+    def test_a_removed_layer_simply_disappears(self) -> None:
+        payload = self.revision()
+        payload["workflow_layers"] = [
+            layer for layer in payload["workflow_layers"] if layer["layer_id"] != "acquisition"
+        ]
+        payload["workflow_layers"][1]["upstream_dependencies"] = ["generator"]
+        payload["dependency_edges"] = [["generator", "integration"]]
+        payload["development_order"] = ["generator", "integration"]
+        payload["planned_waves_by_layer"] = {"generator": 1, "integration": 1}
+        payload["layer_mapping_from_previous"]["acquisition"] = None
+        campaign.validate_blueprint(payload, self.settings, previous=self.first)
+        status, _waves = campaign.carry_layer_progress(
+            {"layer_status": {"acquisition": "closed"}, "layer_waves": {}}, payload, self.first
+        )
+        self.assertNotIn("acquisition", status)
+
+    def test_a_revision_waits_for_the_open_wave_to_close(self) -> None:
+        snapshot = dict(self.campaign.snapshot)
+        snapshot["lineages"]["L01"]["state"] = "development_active"
+        snapshot["tickets"] = {
+            "t1": {"ticket_id": "t1", "lineage_id": "L01", "status": "running"}
+        }
+        with self.assertRaises(campaign.CampaignError) as raised:
+            campaign.apply_blueprint(snapshot, "L01", self.revision(), self.first)
+        self.assertIn("wave boundary", str(raised.exception))
+
+
+class CurateContractTest(unittest.TestCase):
+    def test_curate_may_not_select_an_anchor(self) -> None:
+        report = fixtures.curate_report("information-gain acquisition")
+        report["selected_anchor"] = "n-000000000001"
+        with self.assertRaises(ProtocolError):
+            agents.validate("curate", report, agents.context_for("curate"))
+
+    def test_a_saturation_warning_is_a_valid_report(self) -> None:
+        payload = agents.validate(
+            "curate",
+            fixtures.curate_report("latent interpolation", saturation="saturated"),
+            agents.context_for("curate"),
+        )
+        self.assertEqual(payload["saturation"]["status"], "saturated")
+
+
+class SearchPolicyContractTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.context = agents.context_for(
+            "search_policy",
+            evidence_view={"nodes": {"n-000000000001": {}}, "clusters": {}},
+        )
+        self.policy = {
+            "policy_summary": "probe whether calibrated variance limits the acquisition stage here",
+            "cited_evidence_node_ids": ["n-000000000001"],
+            "curate_findings_used": [],
+            "portfolio": [
+                {
+                    "kind": "improve",
+                    "role": "structural",
+                    "parent_node_id": "n-000000000001",
+                    "objective": "replace the acquisition rule with an information-gain criterion",
+                }
+            ],
+            "allocation_rationale": "the single slot goes to the best supported structural question",
+            "injection_disposition": {"status": "none_active", "reason": "no injection is active"},
+        }
+
+    def test_a_production_shaped_policy_validates(self) -> None:
+        agents.validate("search_policy", self.policy, self.context)
+
+    def test_a_policy_may_not_restate_a_frozen_rule(self) -> None:
+        broken = dict(self.policy, search_seeds=[0, 1, 2, 3])
+        with self.assertRaises(ProtocolError):
+            agents.validate("search_policy", broken, self.context)
+
+    def test_a_policy_may_not_claim_a_missing_injection(self) -> None:
+        broken = dict(
+            self.policy,
+            injection_disposition={"status": "used", "reason": "the human asked for this probe"},
+        )
+        with self.assertRaises(AgentContractError) as raised:
+            agents.validate("search_policy", broken, self.context)
+        self.assertIn("No Round Injection", str(raised.exception).replace("no R", "No R"))
+
+    def test_a_policy_targeting_another_lineage_is_refused_at_planning(self) -> None:
+        instance, handle = fixtures.temporary_campaign()
+        self.addCleanup(handle.cleanup)
+        instance.run_discovery()
+        instance.run_development()
+        lineage_id = instance.enter_depth()
+        instance.open_epoch(2)
+        instance.run_baseline(lineage_id)
+        other = next(
+            node
+            for node, record in instance.view()["nodes"].items()
+            if record["lineage_id"] != lineage_id
+        )
+        anchor = instance.snapshot["lineages"][lineage_id]["anchor"]
+        policy = instance.depth_policy(anchor)
+        policy["portfolio"][0]["parent_node_id"] = other
+        with self.assertRaises(campaign.CampaignError) as raised:
+            instance.plan(policy)
+        self.assertIn("human-selected lineage", str(raised.exception))
+
+    def test_a_round_without_a_needed_ablation_is_refused(self) -> None:
+        instance, handle = fixtures.temporary_campaign()
+        self.addCleanup(handle.cleanup)
+        instance.run_discovery()
+        instance.run_development()
+        lineage_id = instance.enter_depth()
+        instance.open_epoch(2)
+        instance.run_baseline(lineage_id)
+        anchor = instance.snapshot["lineages"][lineage_id]["anchor"]
+        policy = instance.depth_policy(anchor)
+        policy["portfolio"] = policy["portfolio"][:1]
+        with self.assertRaises(campaign.CampaignError) as raised:
+            instance.plan(policy)
+        self.assertIn("causal ablation or contribution probe", str(raised.exception))
+
+
+class AnchorSelectorContractTest(unittest.TestCase):
+    def test_selection_outside_the_shortlist_is_refused(self) -> None:
+        context = agents.context_for(
+            "anchor_selector",
+            eligible_shortlist={"candidates": ["n-000000000001"]},
+        )
+        with self.assertRaises(AgentContractError):
+            agents.validate(
+                "anchor_selector",
+                fixtures.anchor_decision(action="select_anchor", selected_anchor="n-0000000000ff"),
+                context,
+            )
+
+    def test_a_selector_may_not_restate_a_frozen_rule(self) -> None:
+        context = agents.context_for("anchor_selector", eligible_shortlist={"candidates": []})
+        broken = fixtures.anchor_decision(oracle_budget_per_task=600)
+        with self.assertRaises(ProtocolError):
+            agents.validate("anchor_selector", broken, context)
+
+
+if __name__ == "__main__":
+    unittest.main()

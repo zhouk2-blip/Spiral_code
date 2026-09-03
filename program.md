@@ -1,0 +1,185 @@
+# HACO Molecular Design orchestrator loop
+
+You drive one campaign of the Agent-Directed Research Graph Protocol. Every
+scientific decision comes from a research subagent; every rule comes from
+`scripts/graph_policy.py`. You schedule work, run subagents, and move files. You
+never choose a parent, a seed, an oracle budget, a batch size, or a stage.
+
+Read `contract.md` for the hard protocol and
+`agent_contracts/research_agents.md` for what each subagent must return.
+
+## Startup
+
+1. `bash scripts/slot_reconcile.sh RUN_TAG` runs `graph_policy.py sync`, frees
+   any slot left busy by a crash, and resumes a finalization that already holds
+   a marker.
+2. `python3 scripts/graph_policy.py status --run-tag RUN_TAG` reports the stage,
+   the campaign status, the round, and each lineage's anchor and budget.
+
+If the campaign does not exist yet, bootstrap it with
+`scripts/bootstrap.sh run_tag=RUN_TAG settings=campaign_settings.example.json`.
+Bootstrap builds the Evaluator and Candidate environments, verifies the assigned
+GPUs, validates the settings artifact, and creates one Execution Slot per GPU.
+
+## The round loop
+
+```text
+plan  ..  next --slot N  ..  slot_setup  ..  subagent  ..  slot_run per seed
+      ..  slot_parse      ..  analyze     ..  slot_finalize (record)
+      ..  close-round
+```
+
+### 1. Plan
+
+`python3 scripts/graph_policy.py plan --run-tag RUN_TAG`
+
+The work plan is frozen and hashed. In Research in Depth this call first
+dispatches the `search_policy` subagent. If its decision file is missing the
+command exits 3 and names the request and response paths. Run the subagent, write
+its JSON to the named response path, and re-run.
+
+### 2. Claim a slot
+
+`python3 scripts/graph_policy.py next --run-tag RUN_TAG --slot N`
+
+The reply is also written to `.slots/slot-N.ticket.json`. It holds the ticket and
+the frozen stage profile: seed panel, oracle batch, oracle budget, task timeout,
+prepare timeout, node timeout, CPU cores, and memory. Every later step reads that
+file, and none of those values may be recomputed.
+
+### 3. Build
+
+`bash scripts/slot_setup.sh N RUN_TAG`
+
+This creates the worktree from the ticket's parent node and installs that node's
+environment lock. It reserves no hardware.
+
+### 4. Write the brief, then run the research subagent
+
+Every per-ticket subagent reads one brief. Write it first:
+
+`python3 scripts/graph_policy.py brief --run-tag RUN_TAG --slot N --role ROLE`
+
+The command prints the path, `.slots/slot-N.brief.json`, and the response path
+the subagent must write to. The brief carries the ticket, the frozen stage
+profile, the lineage's Algorithm Nodes with their three-seed evidence, the
+active Layer, the Mechanism Cluster ids, resolved paths to the parent's per-seed
+`summary.json` and `run.log`, and the exact context the protocol will validate
+the decision against. Hand the subagent that path and nothing else.
+
+Omit `--role` and it resolves from the ticket kind. A `draft` ticket needs two
+briefs in order: `--role idea`, then `--role draft`.
+
+Dispatch by ticket kind.
+
+| kind | subagent | binding command |
+| --- | --- | --- |
+| `draft` | `idea`, then `draft plan`, then `draft apply` | `bind-idea`, then `bind-intent` |
+| `improve` | `improve plan`, then `improve apply` | `bind-intent` |
+| `ablation` | `improve plan` scoped to removal, then `improve apply` | `bind-intent` |
+| `recovery` | `debug` | `bind-intent` |
+| `blueprint` | `blueprint` | `bind-blueprint` |
+| `replication`, `baseline` | none | none |
+
+`search_policy` is dispatched by `plan`, and `curate` and `anchor_selector` by
+`close-round`. You do not invoke them per ticket.
+
+Bind before running anything:
+
+- `graph_policy.py bind-idea --run-tag RUN_TAG --ticket ID --input idea.json`
+- `graph_policy.py bind-intent --run-tag RUN_TAG --ticket ID --input intent.json`
+
+A rejected decision is a contract failure, not a retry prompt. Read the error,
+give it back to the subagent, and let it correct the decision.
+
+A `blueprint` ticket carries no seeds. Bind the blueprint and the ticket is done.
+
+### 5. Smoke, then evaluate every seed
+
+Run `scripts/slot_run.sh N RUN_TAG SEED --smoke` once, then for each seed in the
+ticket run `scripts/slot_run.sh N RUN_TAG SEED` followed by
+`scripts/slot_parse.sh N RUN_TAG SEED EXIT_CODE`.
+
+The first smoke validates the real CUDA and Candidate-to-Evaluator path. Seeds
+run one at a time on the slot; the slot belongs to this ticket until it is
+recorded.
+
+### 6. Analyze
+
+Write the analyze brief once every seed has run, so it can point at this node's
+own per-seed output:
+
+`python3 scripts/graph_policy.py brief --run-tag RUN_TAG --slot N --role analyze`
+
+Run the `analyze` subagent once per node, across all of its seeds. It measures
+every pre-registered activation observable and returns `mechanism_result`. It
+never decides eligibility.
+
+### 7. Record
+
+Write the `analyze` subagent's JSON to `runs/staging/analysis.json`, then run
+`scripts/slot_finalize.sh N RUN_TAG`.
+
+Finalization calls `graph_policy.py assemble`, which reads every
+`seed-N/summary.json` and derives the replicas, the oracle receipts, and the
+resource receipts from the frozen stage profile. You never hand-build a replica
+payload or a receipt. It then commits the source, publishes the node directory,
+calls `graph_policy.py record`, releases the Execution Slot, and removes the
+worktree.
+
+### 8. Close the round
+
+`python3 scripts/graph_policy.py close-round --run-tag RUN_TAG`
+
+This dispatches `curate`, freezes the Eligible Shortlist, dispatches
+`anchor_selector`, applies the decision or the deterministic fallback, advances
+Layer and stage state, and writes the round report under
+`runs/RUN_TAG/policy/reports/`. Both dispatches use the same exit-3
+request-and-response handshake as `plan`.
+
+Discovery closes without an Anchor Selector. Its Top-K and survivor gates are
+deterministic.
+
+## Human gates
+
+The campaign stops on its own only at `awaiting_human_selection`. Publish the
+dossiers with `graph_policy.py dossiers --run-tag RUN_TAG` and wait.
+
+Apply a decision with
+`graph_policy.py human --run-tag RUN_TAG --input action.json`. The actions are
+`select_lineage`, `revise_research_brief`, `round_injection`, `adjust_budget`,
+`acknowledge_saturation`, `stop_research_in_depth`, and `nominate_final_node`.
+Nothing else may enter or leave Research in Depth, and no automatic rule stops
+it.
+
+`select_lineage` needs only `selected_lineage` and `selection_rationale`. The
+rationale is audit-only: the full action is appended to
+`runs/RUN_TAG/policy/human_actions.jsonl`, and the campaign snapshot every agent
+can read records only that a rationale was given. A `research_brief` and `must_preserve` constraints are optional; omitted,
+they normalize to null and an empty list, and Research in Depth starts anyway.
+Either can be created, revised, or removed later with `revise_research_brief`, at
+a frozen round boundary only.
+
+Opening Research in Depth needs no extra command. The first `plan` after the
+human gate dispatches `search_policy`, and that decision must carry
+`oracle_suggestion_batch_size`, one of 1, 2, 5, or 10. The protocol freezes it as
+a profile epoch and emits one `baseline` ticket that re-evaluates the selected
+Anchor on all three Search Seeds under that profile. Nothing competes with the
+Anchor until that baseline exists, and nothing changes the batch inside the
+epoch.
+
+## Confirmation
+
+After a human stops the stage and nominates a node, `plan` emits one replication
+ticket over the hidden Confirmation Seeds. When it is recorded and the round
+closes, the campaign locks and `graph_policy.py confirm --run-tag RUN_TAG`
+publishes the reliability report. No further ticket can be created. A failed
+confirmation requires a new campaign with a fresh hidden seed set.
+
+## What you never do
+
+- Choose or rank a parent, or override an Anchor decision.
+- Choose a seed, an oracle budget, a batch size, a timeout, or a stage.
+- Edit anything but a worktree `optimize.py` and slot state.
+- Re-run a completed replica to improve its number.
+- Enter, extend, or stop Research in Depth without a human action.

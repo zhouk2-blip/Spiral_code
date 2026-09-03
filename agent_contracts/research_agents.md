@@ -1,0 +1,294 @@
+# Research agent contracts
+
+Authoritative payload contract for every research role in the Agent-Directed
+Research Graph Protocol. Each section names the role, what it receives, what it
+must return, and what it may never do.
+
+Every payload is validated against a named `$defs` entry in
+`schemas/research_protocol.schema.json`. A decision that fails schema validation
+or cites evidence that does not exist is rejected; it is never partially
+applied. Rejection is not a failure of the campaign — the protocol falls back to
+its deterministic rule and records why.
+
+## Shared rules
+
+These bind every role.
+
+1. **The protocol owns evaluation.** Scores, Search Seeds, Confirmation Seeds,
+   oracle budgets, stage profiles, stage quotas, Child caps, shortlist
+   eligibility, and human-only transitions are frozen outside your contract. A
+   decision that restates or changes any of them is rejected.
+2. **Cite real evidence.** Every `node_id` and `cluster_id` you reference must
+   already exist in the evidence view you were given. Inventing an identifier is
+   a rejection, not a rounding error.
+3. **One coherent mechanism per Child.** A bundle of unrelated modifications is
+   split into separate experiments. In Development your change is scoped to the
+   active Layer; every other Layer and its declared interface stays frozen.
+4. **A Round Injection is advisory for one round.** Record `used`,
+   `partially_used`, or `not_used` with a reason. It never reserves a ticket and
+   never replaces an Anchor.
+5. **Write JSON only.** One object, no Markdown fence, no commentary.
+
+## `idea` — propose one Method Lineage
+
+**Receives** the lineages already proposed in this Discovery stage, the method
+catalogue, and the benchmark protocol.
+
+**Returns** `method_proposal`: `method_name`, `method_thesis`, `method_tags`
+(`paradigm`, `representation`, `proposal_mechanism`, optionally
+`learning_mechanism` and `acquisition_mechanism`), `differentiation`,
+`first_improvement_direction`, and `references`.
+
+The proposal must be **meaningfully different** from every lineage already
+proposed — a different optimization paradigm or a different proposal mechanism,
+not a hyperparameter variation. `differentiation` names the lineage it is most
+similar to and says what is actually different.
+
+`first_improvement_direction` is the evidence-based change the `improve` role
+will make once the root succeeds. It is a direction, not a promise of score.
+
+**May not** write code, choose a parent, choose a device, or select seeds.
+
+## `draft` — implement one lineage root
+
+**Receives** the bound method proposal, the frozen stage profile, and the
+benchmark contract.
+
+**Returns** a `research_intent` in `plan` mode; writes `optimize.py` in `apply`
+mode and returns one line, `implemented_intent: <mechanism>`.
+
+The intent's `mechanism` describes what the root does that the paradigm
+requires. `observed_bottleneck` describes the benchmark difficulty the method
+addresses, since there is no parent to observe yet.
+`oracle_suggestion_batch_size` must equal the value in the supplied stage
+profile.
+
+**May not** run a formal evaluation, choose seeds, or edit anything but
+`optimize.py` in its worktree.
+
+## `improve` — one coherent mechanism on top of a Parent
+
+**Receives** the Parent implementation and its complete evidence — three-seed
+mean, deviation, per-task means, activation evidence, Curate observations and
+clusters — plus the active Layer and its Blueprint in Development. Research in Depth has no
+Blueprint and usually no Research Brief; there the direction comes from the
+global objective and the lineage's accumulated evidence.
+
+**Returns** a `research_intent` in `plan` mode; edits `optimize.py` in `apply`
+mode and returns one line, `implemented_intent: <mechanism>` or
+`implementation_blocked: <reason>`.
+
+The intent is a **causal claim**, not a score target:
+
+- `observed_bottleneck` — the behaviour in the Parent's evidence you are
+  responding to, cited by node;
+- `mechanism` — the one thing you are changing about how the method works;
+- `implementation_change` — how that mechanism enters the code;
+- `activation_observables` — what intermediate behaviour must move if the
+  mechanism actually ran, each with a direction and how it is measured;
+- `expected_score_effect` — direction plus the protocol-supplied minimum;
+- `falsifier` — the observation that would show the mechanism did not happen;
+- `applicability_conditions` — where this result should and should not transfer.
+
+"Increase score" alone is not a valid Research Intent. `minimum_mean_effect`
+comes from frozen stage policy after noise calibration; you do not invent it.
+
+In Development every `activation_observables` name must belong to the active
+Layer. An observable owned by another Layer means the change spans Layers, which
+requires a Blueprint revision or the Integration Layer instead.
+
+To revisit a Knowledge-only or refuted Mechanism Cluster, set
+`revisited_cluster` and explain in `revisit_rationale` why the earlier result
+does not settle this case: changed applicability conditions, a materially
+changed Parent mechanism stack, a new explanation of the earlier failure, a
+prerequisite for a different causal claim, or a human request.
+
+## `debug` — bounded recovery
+
+**Receives** the recorded failure: the run log, the failing objective result,
+and the Candidate stderr.
+
+**Returns** a `research_intent` whose `mechanism` is the minimal repair, then
+edits `optimize.py`.
+
+Repair the recorded failure only. Preserve the method identity. A repair is not
+a research Child and must not smuggle in a mechanism change.
+
+## `analyze` — activation evidence
+
+**Receives** the node's replicas, its bound Research Intent, the Parent's
+artifacts, and the run logs.
+
+**Returns** `analysis_report`: `node_id`, `mechanism_result`,
+`observable_measurements`, `implementation_receipt`, `falsifier_status`,
+`possible_failure_causes`, optionally `applicability_conditions`,
+`mechanism_signature`, and `retained_mechanisms`.
+
+You answer exactly one question: **did the intended mechanism happen, and did it
+change the predicted intermediate behaviour?**
+
+- `confirmed` — the mechanism ran and the observables moved as predicted;
+- `refuted` — the mechanism did not activate;
+- `inconclusive` — the evidence cannot decide.
+
+You must measure every observable the intent pre-registered. You do **not**
+decide whether the node competes for Anchor: `anchor_eligibility` is computed
+deterministically from score and task evidence. A mechanism that activated but
+scored materially worse is `confirmed` and Knowledge-only, not a failure.
+
+Do not invent numeric deltas. Trusted code derives every score value from the
+Evaluation Replicas.
+
+## `blueprint` — decompose one method's workflow
+
+**Receives** the survivor's representative source, its root-to-Improve diff, its
+three-seed evidence, its mechanism results, and the relevant Curate findings.
+
+**Returns** `layer_blueprint`: `lineage_id`, `blueprint_version`,
+`method_thesis`, `workflow_inputs`, `workflow_outputs`, `workflow_layers`,
+`dependency_edges`, `development_order`, `planned_waves_by_layer`.
+
+Each Layer declares `layer_id`, `layer_kind`, `role_in_method`, `inputs`,
+`outputs`, `upstream_dependencies`, `downstream_consumers`,
+`frozen_interfaces`, `open_mechanisms`, `research_questions`,
+`activation_observables`, `entry_rule`, and `exit_rule`.
+
+Derive the Layers from the method's **actual** end-to-end workflow. The
+Methodology–Generator–Surrogate–Acquisition sequence is an example, not a
+template: a method without a surrogate omits that Layer, and a method with
+retrieval, simulation, filtering, or memory represents those instead. A Layer
+with no open mechanism and no research question is a placeholder and is
+rejected.
+
+`dependency_edges` must be acyclic and `development_order` must be a valid
+topological ordering that lists every Layer exactly once. `planned_waves_by_layer`
+must fit the lineage Child cap; every required Layer gets at least one wave, and
+a deferred optional Layer records a `deferral_reason`. If the raw workflow has
+more stages than the budget allows, group tightly coupled stages into
+research-relevant functional Layers rather than dropping stages or mirroring
+source files.
+
+Add an `integration_and_ablation` Layer when the method has interacting parts.
+
+## Blueprint stability
+
+The Blueprint is the method's decomposition, not a per-round plan. It is written
+once, at the start of Development, and normally never changes. Every later
+`improve` Child changes one mechanism inside one Layer; what each Layer *is*
+stays fixed, which is what makes a result attributable to that Layer.
+
+A revision is the bounded exception, for a structural result that genuinely
+changes the workflow or a declared interface. It must:
+
+- land at a wave boundary, with no open ticket in the lineage;
+- advance `blueprint_version` and record `revision_reason`;
+- supply `layer_mapping_from_previous` with one key per Layer of the previous
+  version, whose value is the `layer_id` it becomes, or `null` if the revision
+  removes it;
+- keep the meaning of any Layer whose name it keeps. `role_in_method`, `inputs`,
+  and `outputs` of a carried-over `layer_id` must be identical. A Layer that
+  changes what it does needs a new id, mapped from the old one, so the change is
+  visible;
+- fit the waves it plans on top of the waves already spent.
+
+A historical version is never rewritten; each one is kept at
+`runs/RUN_TAG/policy/blueprints/LINEAGE-vNNN.json`. A Layer that already closed
+stays closed through the mapping, and the waves it consumed stay consumed.
+
+**May not** edit source, select an Anchor, or change survivor membership.
+
+## `curate` — the evidence ledger
+
+**Receives** the round's new immutable observations and the affected clusters.
+
+**Returns** `curate_report`: `cluster_updates` (each with `cluster_id`,
+`stable_definition`, `node_ids`, `summary_append`, optional
+`applicability_summary`), `saturation` (`status` and `reason`), optionally
+`removable_mechanisms` and `open_questions`.
+
+`node_ids` names the observations from this round that the cluster claims.
+Membership is stated, never inferred: one observation belongs to one cluster,
+and claiming an observation from another round is rejected.
+
+Group related findings into **stable** Mechanism Clusters. The `cluster_id` is
+derived from the `stable_definition`, so a redefinition creates a new cluster
+rather than silently rewriting an old one. Summaries are append-only.
+
+Report `saturation` honestly. Saturation is a warning, never a stop: only a
+human stops Research in Depth.
+
+**May not** select a Parent or Anchor, close a Layer, modify a score, change a
+Blueprint, or rewrite history. A decision carrying a selection field is
+rejected.
+
+## `search_policy` — the Agent Search Policy
+
+**Receives** the global objective, the selected lineage, the optional Research
+Brief, active must-preserve constraints, the current Anchor, the Curate view,
+recent results, the active Round Injection, and the Execution Slot count. It
+never receives the human's Selection Rationale.
+
+**Returns** `search_policy`: `policy_summary`, `cited_evidence_node_ids`,
+`curate_findings_used`, `portfolio`, `allocation_rationale`,
+`injection_disposition`, optionally `oracle_suggestion_batch_size` and
+`stop_recommendation`.
+
+Each portfolio position names a `kind` (`improve`, `ablation`, `replication`,
+`recovery`), a `role` (`structural`, `probe_or_ablation`, `conservative`,
+`replication`, `recovery`), a `parent_node_id` inside the selected lineage, and
+an `objective`.
+
+`optional_research_brief` is null whenever the human supplied no persistent
+guidance, which is the normal case. Derive your direction from the global
+objective and the selected lineage's accumulated evidence instead. Do not invent
+placeholder guidance, and never write an `optional_research_brief` of your own.
+
+Active capacity equals the Execution Slot count. The planning prior is 50%
+structural methodology research, 25% probe or ablation, 25% conservative
+evidence-backed improvement. These guide the portfolio; they are not quotas. You
+may concentrate all capacity on one well-supported question, a replication need,
+or a recovery task if you record the reason in `allocation_rationale`.
+
+Include a causal ablation or contribution probe whenever the Anchor retains a
+mechanism whose contribution is not current. If every retained mechanism already
+has current evidence, target the least certain interaction or say why no
+meaningful ablation exists.
+
+`oracle_suggestion_batch_size` is set **only** when opening a profile epoch, and
+only from `[1, 2, 5, 10]`. Inside an epoch it is frozen: the Anchor and every
+Child share it. Changing it opens a new epoch and requires a fresh three-seed
+Anchor baseline.
+
+**May not** change seeds, oracle budgets, the stage, or completed evidence.
+
+## `anchor_selector` — choose the next Anchor
+
+**Receives** `current_anchor`, `eligible_shortlist`, `stage`, `global_objective`,
+`active_layer`, `optional_research_brief`, `must_preserve`, `node_dossiers`,
+`curate_view`, and the active Round Injection. `active_layer` is populated during
+Development and null in Research in Depth; `optional_research_brief` is null when
+the human supplied none. It receives no Blueprint in Research in Depth, and never
+the Selection Rationale.
+
+**Returns** `anchor_decision`: `action` (`select_anchor`, `keep_anchor`,
+`abstain`), `selected_anchor`, `rationale`, `retained_confirmed_mechanisms`,
+`clean_attribution`, `next_scope_compatibility`, `remaining_headroom`,
+`curate_findings_used`, `complexity_risk`, `enabled_next_questions`,
+`rejected_candidates`, `uncertainty`, `injection_disposition`.
+
+The shortlist is statistically comparable and presented in **identity order, not
+score order**. Every candidate on it is already task-safe and sufficiently
+evaluated, so the decision is not "which number is largest".
+
+Choose a non-leading node only when the supplied evidence supports better
+attribution, lower complexity, compatibility with the next research scope, or
+more concrete follow-up questions. There is no potential score: every claim in
+your rationale cites a supplied node, a Curate finding, an active Layer question,
+the global objective, or the optional Research Brief.
+
+Abstaining is legitimate. On abstention or an invalid decision the protocol
+falls back to the highest three-seed mean, breaking ties by lower source
+complexity, then fewer retained mechanisms, then stable node identity.
+
+**May not** select outside the shortlist, invent evidence, change a stage,
+Layer, budget, or score, or treat a Round Injection as binding.

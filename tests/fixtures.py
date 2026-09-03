@@ -1,0 +1,508 @@
+"""Deterministic campaign fixtures shared by the module tests.
+
+Fixtures assert through the four module interfaces — ``campaign``, ``evidence``,
+``agents``, ``execution`` — and never through private helpers.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from scripts.policy_core import agents, campaign, evidence, execution  # noqa: E402
+
+TASKS = ("zaleplon_mpo", "deco_hop", "drd2_docking", "median_2", "sitagliptin_mpo")
+
+#: A small campaign so a fixture reaches every gate quickly. The production
+#: counts live in ``campaign_settings.example.json`` and are asserted separately.
+SETTINGS: dict[str, Any] = {
+    "run_tag": "fixture",
+    "task_ids": list(TASKS),
+    "discovery_lineage_budget": 4,
+    "discovery_top_k": 3,
+    "development_survivor_count": 2,
+    "search_seeds": [0, 1, 2],
+    "confirmation_seeds": [811, 907, 1051],
+    "oracle_budget_per_task": 300,
+    "assigned_gpu_ids": [0, 1],
+    "development_wave_size": 2,
+    "development_max_children_per_lineage": 6,
+    "layer_consecutive_miss_limit": 8,
+    "anchor_equivalence_margin": 0.01,
+    "task_regression_margins": {task: 0.05 for task in TASKS},
+    "minimum_mean_effect_by_stage": {
+        "discovery": 0.001,
+        "development": 0.001,
+        "research_in_depth": 0.001,
+    },
+    "base_task_timeout_seconds": 3600,
+    "prepare_timeout_seconds": 3600,
+    "node_timeout_grace_seconds": 900,
+    "recovery_attempt_limit": 1,
+}
+
+
+def settings(**overrides: Any) -> dict[str, Any]:
+    merged = copy.deepcopy(SETTINGS)
+    merged.update(overrides)
+    return merged
+
+
+def intent(
+    *,
+    mechanism: str = "replace the acquisition with an information-gain criterion",
+    batch_size: int = 10,
+    observables: Sequence[str] = ("acquisition_entropy",),
+    minimum_effect: float = 0.001,
+    **overrides: Any,
+) -> dict[str, Any]:
+    payload = {
+        "observed_bottleneck": "the parent revisits a narrow scaffold family after batch four",
+        "mechanism": mechanism,
+        "implementation_change": "score candidates by expected information gain before ranking",
+        "oracle_suggestion_batch_size": batch_size,
+        "activation_observables": [
+            {
+                "name": name,
+                "expected_direction": "increase",
+                "measurement": "shannon entropy of the accepted batch scaffold histogram",
+            }
+            for name in observables
+        ],
+        "expected_score_effect": {"direction": "increase", "minimum_mean_effect": minimum_effect},
+        "falsifier": "scaffold entropy does not rise above the parent baseline on any seed",
+        "applicability_conditions": ["only when the surrogate exposes calibrated variance"],
+        "used_evidence_node_ids": [],
+        "mechanism_signature": mechanism.split()[0] + "-acquisition",
+    }
+    payload.update(overrides)
+    return payload
+
+
+def analysis(node_id: str, *, result: str = "confirmed", observables: Sequence[str] = ("acquisition_entropy",)) -> dict[str, Any]:
+    return {
+        "node_id": node_id,
+        "mechanism_result": result,
+        "observable_measurements": [
+            {
+                "name": name,
+                "observed_direction": "increase" if result == "confirmed" else "unchanged",
+                "value": 2.4 if result == "confirmed" else 1.1,
+                "parent_value": 1.1,
+            }
+            for name in observables
+        ],
+        "implementation_receipt": "acquisition.py line 88 logs the information-gain branch on every batch",
+        "falsifier_status": "not_triggered" if result == "confirmed" else "triggered",
+        "possible_failure_causes": [] if result == "confirmed" else ["the branch never executed"],
+        "applicability_conditions": ["only when the surrogate exposes calibrated variance"],
+        "mechanism_signature": "information-gain-acquisition",
+        "retained_mechanisms": ["information-gain-acquisition"],
+    }
+
+
+def summary(
+    *, seed: int, macro: float, batch_size: int = 10, status: str = "ok", per_task: Mapping[str, float] | None = None
+) -> dict[str, Any]:
+    scores = dict(per_task or {task: macro for task in TASKS})
+    return {
+        "status": status,
+        "seed": seed,
+        "budget_per_task": 300,
+        "suggestion_batch_size": batch_size,
+        "initial_evaluations": 10,
+        "total_oracle_evaluations": 300 * len(TASKS),
+        "val_score": macro,
+        "wall_seconds": 1200.0,
+        "tasks": [
+            {"task": task, "oracle_calls": 300, "final_top1": scores[task]} for task in TASKS
+        ],
+    }
+
+
+def stage_profile(snapshot: Mapping[str, Any], stage: str, batch_size: int = 10) -> dict[str, Any]:
+    return campaign.stage_profile(snapshot, stage, batch_size=batch_size)
+
+
+class Campaign:
+    """One in-memory campaign driven through the public module interfaces."""
+
+    def __init__(self, root: Path, run_tag: str = "fixture", **overrides: Any) -> None:
+        self.root = Path(root)
+        self.run_tag = run_tag
+        self.snapshot = campaign.initial_snapshot(settings(run_tag=run_tag, **overrides))
+        self.policy_root = self.root / "runs" / run_tag / "policy"
+        self.ledger = evidence.Ledger(self.policy_root)
+        self.adapter = agents.FakeAdapter()
+        self.serial = 0
+        self.sources: dict[str, bytes] = {}
+
+    # -- planning ---------------------------------------------------------
+
+    def view(self, scope: str = "campaign") -> dict[str, Any]:
+        return self.ledger.view(scope, self.snapshot)
+
+    def plan(self, agent_decision: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        work_plan = campaign.plan(self.snapshot, self.view(), agent_decision)
+        self.snapshot = campaign.register_plan(self.snapshot, work_plan)
+        return work_plan
+
+    def tickets(self) -> list[dict[str, Any]]:
+        return [
+            ticket
+            for ticket in self.snapshot["tickets"].values()
+            if ticket["status"] == "pending"
+        ]
+
+    # -- execution --------------------------------------------------------
+
+    def complete(
+        self,
+        ticket: Mapping[str, Any],
+        *,
+        macro: float = 0.40,
+        mechanism_result: str = "confirmed",
+        status: str = "ok",
+        seeds: Sequence[int] | None = None,
+        per_task: Mapping[str, float] | None = None,
+        batch_size: int = 10,
+        source: bytes | None = None,
+        role: str | None = None,
+        compliant: bool = True,
+    ) -> str:
+        """Record one ticket's replicas and analysis exactly as production does."""
+        target = ticket.get("node_id")
+        if source is None and target and target in self.sources:
+            # A replication or baseline ticket re-runs the same Code Hash.
+            body = self.sources[target]
+        elif source is None:
+            self.serial += 1
+            body = f"import optimizer\nmechanism = {self.serial}\n".encode()
+        else:
+            body = source
+        profile = stage_profile(self.snapshot, ticket["stage"], batch_size)
+        replicas = []
+        for index, seed in enumerate(seeds if seeds is not None else ticket["seeds"]):
+            payload = summary(
+                seed=seed, macro=macro, batch_size=batch_size, status=status, per_task=per_task
+            )
+            if not compliant:
+                payload["total_oracle_evaluations"] = 1
+            replicas.append(
+                execution.replica_from_summary(
+                    payload, seed=seed, slot=index % 2, gpu_id=index % 2, profile=profile
+                )
+            )
+        epoch = (self.snapshot.get("profile_epoch") or {}).get("epoch")
+        node_id = evidence.node_id_for(evidence.compute_code_hash(body, b"numpy==1.26.4"), epoch)
+        result = execution.completed_result(
+            ticket,
+            source=body,
+            dependency_lock=b"numpy==1.26.4",
+            research_intent=ticket.get("research_intent") or intent(batch_size=batch_size),
+            replicas=replicas,
+            analysis=analysis(node_id, result=mechanism_result) if status == "ok" else None,
+            profile_epoch=epoch,
+        )
+        if role is not None:
+            result["role"] = role
+        recorded = self.ledger.record(result, self.snapshot)
+        self.sources[recorded] = body
+        node = self.node(recorded)
+        all_seeds = sorted({int(item["seed"]) for item in replicas})
+        self.snapshot = campaign.complete_ticket(
+            self.snapshot,
+            ticket["ticket_id"],
+            recorded,
+            str(node["execution_status"]),
+            completed_seeds=self.ledger.successful_seeds(recorded, all_seeds),
+        )
+        return recorded
+
+    def node(self, node_id: str) -> dict[str, Any]:
+        return json.loads((self.ledger.nodes_dir / f"{node_id}.json").read_text())
+
+    # -- closing ----------------------------------------------------------
+
+    def publish_snapshot(self) -> Path:
+        """Write the snapshot where the viewer and the CLI both expect it."""
+        from scripts.policy_core import write_json
+
+        path = self.policy_root / "snapshot.json"
+        write_json(path, self.snapshot)
+        return path
+
+    def close(self, decision: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        results = [
+            {
+                "ticket_id": ticket["ticket_id"],
+                "node_id": ticket["node_id"],
+                "lineage_id": ticket["lineage_id"],
+                "seeds": ticket["seeds"],
+                "completed_seeds": ticket.get("completed_seeds") or [],
+            }
+            for ticket in self.snapshot["tickets"].values()
+            if ticket.get("status") == "completed" and ticket.get("node_id")
+        ]
+        view = self.view()
+        self.snapshot = campaign.close_round(self.snapshot, results, None, evidence_view=view)
+        pending = self.snapshot.get("pending_anchor_selection")
+        if not pending:
+            return self.snapshot
+        self.snapshot = campaign.close_round(
+            self.snapshot, results, decision or _keep_decision(), evidence_view=view
+        )
+        return self.snapshot
+
+    def run_discovery(self) -> None:
+        """Drive Discovery to its Top-K screen with successful pairs."""
+        base = 0.30
+        for _guard in range(8):
+            if self.snapshot["stage"] != "discovery":
+                break
+            work_plan = self.plan()
+            for index, ticket in enumerate(work_plan["tickets"]):
+                if ticket["kind"] == "draft":
+                    self.bind_proposal(ticket)
+                self.complete(ticket, macro=base + 0.02 * index)
+            self.close()
+            base += 0.05
+
+    def bind_blueprint(self, ticket: Mapping[str, Any], **overrides: Any) -> dict[str, Any]:
+        """Attach a validated Layer Blueprint exactly as the CLI adapter does."""
+        lineage_id = str(ticket["lineage_id"])
+        lineage = self.snapshot["lineages"][lineage_id]
+        payload = blueprint(lineage_id, **overrides)
+        agents.validate(
+            "blueprint",
+            payload,
+            agents.context_for(
+                "blueprint",
+                lineage_id=lineage_id,
+                blueprint_version=lineage.get("blueprint_version"),
+            ),
+        )
+        previous = self.view()["blueprints"].get(lineage_id)
+        carried, _waves = campaign.carry_layer_progress(lineage, payload, previous)
+        campaign.validate_blueprint(
+            payload,
+            self.snapshot["settings"],
+            previous=previous,
+            spent_waves=sum((lineage.get("layer_waves") or {}).values()),
+            closed_layers=[k for k, state in carried.items() if state in {"closed", "exhausted"}],
+        )
+        self.snapshot = campaign.apply_blueprint(self.snapshot, lineage_id, payload, previous)
+        self.ledger.store_blueprint(payload)
+        self.snapshot["tickets"][ticket["ticket_id"]]["status"] = "completed"
+        return payload
+
+    def run_development(self, *, macro_start: float = 0.50) -> None:
+        """Drive Development until every survivor lineage is frozen."""
+        macro = macro_start
+        for _guard in range(20):
+            if self.snapshot["campaign_status"] != "development":
+                break
+            work_plan = self.plan()
+            for index, ticket in enumerate(work_plan["tickets"]):
+                if ticket["kind"] == "blueprint":
+                    self.bind_blueprint(ticket)
+                else:
+                    self.complete(ticket, macro=macro + 0.01 * index)
+            self.close()
+            macro += 0.02
+
+    def enter_depth(
+        self,
+        lineage_id: str | None = None,
+        *,
+        brief: str | None = None,
+        must_preserve: Sequence[str] | None = None,
+    ) -> str:
+        """Apply the human gate and return the selected lineage.
+
+        The Research Brief is optional, so the fixture omits it by default.
+        """
+        if lineage_id is None:
+            lineage_id = sorted(
+                key
+                for key, value in self.snapshot["lineages"].items()
+                if value["state"] == "development_complete"
+            )[0]
+        action: dict[str, Any] = {
+            "action": "select_lineage",
+            "selected_lineage": lineage_id,
+            "selection_rationale": "it holds the cleanest attribution of the four survivors",
+        }
+        if brief is not None:
+            action["research_brief"] = brief
+        if must_preserve is not None:
+            action["must_preserve"] = list(must_preserve)
+        self.snapshot = campaign.apply_human_action(self.snapshot, action)
+        return lineage_id
+
+    def open_epoch(self, batch_size: int) -> dict[str, Any]:
+        self.snapshot = campaign.open_profile_epoch(
+            self.snapshot,
+            batch_size,
+            rationale="the fixture opens one frozen profile epoch for deep research",
+        )
+        return self.snapshot["profile_epoch"]
+
+    def run_baseline(self, lineage_id: str, *, macro: float = 0.58) -> str:
+        """Re-baseline the selected Anchor under the frozen C-stage profile."""
+        batch = int(self.snapshot["profile_epoch"]["suggestion_batch_size"])
+        previous = self.snapshot["lineages"][lineage_id]["anchor"]
+        work_plan = self.plan()
+        node_id = ""
+        for ticket in work_plan["tickets"]:
+            node_id = self.complete(
+                ticket, macro=macro, batch_size=batch, source=self.sources[previous]
+            )
+            self.snapshot = campaign.rebaseline_anchor(self.snapshot, lineage_id, node_id)
+        self.close()
+        return node_id
+
+    def depth_policy(self, anchor: str, **overrides: Any) -> dict[str, Any]:
+        payload = {
+            "policy_summary": "probe whether calibrated variance limits the acquisition stage here",
+            "cited_evidence_node_ids": [anchor],
+            "curate_findings_used": [],
+            "portfolio": [
+                {
+                    "kind": "improve",
+                    "role": "structural",
+                    "parent_node_id": anchor,
+                    "objective": "replace the acquisition rule with an information-gain criterion",
+                },
+                {
+                    "kind": "ablation",
+                    "role": "probe_or_ablation",
+                    "parent_node_id": anchor,
+                    "objective": "remove the information-gain term to measure its contribution",
+                },
+            ],
+            "allocation_rationale": "one structural probe and one contribution ablation fill both slots",
+            "injection_disposition": {"status": "none_active", "reason": "no injection is active"},
+        }
+        payload.update(overrides)
+        return payload
+
+    def run_depth_round(self, lineage_id: str, *, macro: float = 0.62) -> dict[str, Any]:
+        anchor = self.snapshot["lineages"][lineage_id]["anchor"]
+        batch = int(self.snapshot["profile_epoch"]["suggestion_batch_size"])
+        work_plan = self.plan(self.depth_policy(anchor))
+        for index, ticket in enumerate(work_plan["tickets"]):
+            self.complete(
+                ticket,
+                macro=macro + 0.01 * index,
+                batch_size=batch,
+                role="ablation" if ticket["kind"] == "ablation" else None,
+            )
+        return self.close()
+
+    def bind_proposal(self, ticket: Mapping[str, Any]) -> None:
+        lineage = self.snapshot["lineages"][ticket["lineage_id"]]
+        lineage["method_proposal"] = {
+            "method_name": f"method-{ticket['lineage_id']}",
+            "method_thesis": "a distinct generative paradigm for sample-efficient molecular search",
+            "method_tags": {
+                "paradigm": "bayesian-optimization",
+                "representation": "selfies",
+                "proposal_mechanism": "latent-diffusion",
+            },
+            "differentiation": "differs from the retrieval lineage by generating de novo",
+            "first_improvement_direction": "calibrate the surrogate variance before acquisition",
+        }
+
+
+def _keep_decision() -> dict[str, Any]:
+    return {
+        "action": "abstain",
+        "selected_anchor": None,
+        "rationale": "the fixture defers to the deterministic mean-first fallback rule",
+        "retained_confirmed_mechanisms": [],
+        "clean_attribution": True,
+        "next_scope_compatibility": "compatible with the next layer",
+        "remaining_headroom": "headroom remains in the acquisition layer",
+        "curate_findings_used": [],
+        "complexity_risk": "low",
+        "enabled_next_questions": ["does calibrated variance change the accepted batch"],
+        "rejected_candidates": [],
+        "uncertainty": "seed variance is not yet separated from mechanism effect",
+        "injection_disposition": {"status": "none_active", "reason": "no injection is active"},
+    }
+
+
+def anchor_decision(**overrides: Any) -> dict[str, Any]:
+    payload = _keep_decision()
+    payload.update(overrides)
+    return payload
+
+
+def blueprint(lineage_id: str, *, version: int = 1, **overrides: Any) -> dict[str, Any]:
+    def layer(layer_id: str, kind: str, upstream: Sequence[str]) -> dict[str, Any]:
+        return {
+            "layer_id": layer_id,
+            "layer_kind": kind,
+            "role_in_method": f"the {layer_id} stage of this method's end-to-end workflow",
+            "inputs": ["observations"],
+            "outputs": ["candidates"],
+            "upstream_dependencies": list(upstream),
+            "downstream_consumers": [],
+            "frozen_interfaces": [f"{layer_id} returns a ranked candidate list"],
+            "open_mechanisms": [f"how {layer_id} weights uncertainty"],
+            "research_questions": [f"does {layer_id} limit sample efficiency here"],
+            "activation_observables": [f"{layer_id}_entropy"],
+            "entry_rule": "open once the upstream layer closes",
+            "exit_rule": "close when two waves produce no promotion",
+            "required": True,
+        }
+
+    payload = {
+        "lineage_id": lineage_id,
+        "blueprint_version": version,
+        "method_thesis": "a latent generative proposal loop steered by a calibrated surrogate",
+        "workflow_inputs": ["unlabeled corpus"],
+        "workflow_outputs": ["accepted proposals"],
+        "workflow_layers": [
+            layer("generator", "component", []),
+            layer("acquisition", "component", ["generator"]),
+            layer("integration", "integration_and_ablation", ["acquisition"]),
+        ],
+        "dependency_edges": [["generator", "acquisition"], ["acquisition", "integration"]],
+        "development_order": ["generator", "acquisition", "integration"],
+        "planned_waves_by_layer": {"generator": 1, "acquisition": 1, "integration": 1},
+    }
+    payload.update(overrides)
+    return payload
+
+
+def curate_report(
+    *definitions: str, saturation: str = "open", node_ids: Sequence[str] | None = None
+) -> dict[str, Any]:
+    members = list(node_ids or [])
+    return {
+        "cluster_updates": [
+            {
+                "cluster_id": evidence.cluster_id_for(definition),
+                "stable_definition": definition,
+                "node_ids": members if index == 0 else [],
+                "summary_append": f"this round added one attempt at {definition}",
+                "applicability_summary": ["requires calibrated surrogate variance"],
+            }
+            for index, definition in enumerate(definitions)
+        ],
+        "saturation": {"status": saturation, "reason": "the fixture reports a stable evidence state"},
+    }
+
+
+def temporary_campaign(**overrides: Any) -> tuple[Campaign, tempfile.TemporaryDirectory[str]]:
+    handle = tempfile.TemporaryDirectory(prefix="haco-fixture-")
+    return Campaign(Path(handle.name), **overrides), handle

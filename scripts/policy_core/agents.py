@@ -1,0 +1,332 @@
+"""Research-agent dispatch, contracts, and validation.
+
+Every research role reaches the campaign through one interface, so the protocol
+validates Blueprint, Agent Search Policy, Curate, and Anchor Selector output the
+same way. Two adapters sit at this seam: a file handoff used in production,
+where the orchestrator runs the subagent, and a deterministic fake used by
+fixtures and tests.
+"""
+from __future__ import annotations
+
+import copy
+import re
+from pathlib import Path
+from typing import Any, Callable, Mapping
+
+from . import (
+    ProtocolError,
+    canonical_hash,
+    read_json,
+    utc_now,
+    validate_payload,
+    write_json,
+)
+
+ROLE_PAYLOADS: dict[str, str] = {
+    "idea": "method_proposal",
+    "draft": "research_intent",
+    "improve": "research_intent",
+    "debug": "research_intent",
+    "analyze": "analysis_report",
+    "blueprint": "layer_blueprint",
+    "curate": "curate_report",
+    "search_policy": "search_policy",
+    "anchor_selector": "anchor_decision",
+}
+
+#: Every agent payload is a closed schema, so a decision that restates a frozen
+#: evaluation rule is already rejected as an unknown field. No second guard.
+
+
+class AgentContractError(ProtocolError):
+    """Raised when an agent decision violates its contract or cites bad evidence."""
+
+
+class PendingAgentDecision(ProtocolError):
+    """Raised when a dispatched role has not yet returned its decision."""
+
+    def __init__(self, role: str, request_path: Path, response_path: Path) -> None:
+        super().__init__(
+            f"role {role} has no decision yet; run the subagent against "
+            f"{request_path} and write its JSON to {response_path}"
+        )
+        self.role = role
+        self.request_path = request_path
+        self.response_path = response_path
+
+
+class FileAdapter:
+    """Production adapter: a request document in, a decision document out."""
+
+    name = "file"
+
+    def __init__(self, root: Path) -> None:
+        self.requests = Path(root) / "requests"
+        self.responses = Path(root) / "responses"
+
+    def __call__(self, role: str, context: Mapping[str, Any]) -> dict[str, Any]:
+        key = f"{role}-{canonical_hash(context)[:12]}"
+        request_path = self.requests / f"{key}.json"
+        response_path = self.responses / f"{key}.json"
+        if not request_path.is_file():
+            write_json(
+                request_path,
+                {
+                    "role": role,
+                    "payload_kind": ROLE_PAYLOADS[role],
+                    "context": dict(context),
+                    "response_path": str(response_path),
+                    "requested_at": utc_now(),
+                },
+            )
+        decision = read_json(response_path)
+        if not isinstance(decision, dict):
+            raise PendingAgentDecision(role, request_path, response_path)
+        return decision
+
+
+class FakeAdapter:
+    """Deterministic adapter for fixtures and tests."""
+
+    name = "fake"
+
+    def __init__(self, responses: Mapping[str, Any] | None = None) -> None:
+        self._responses: dict[str, Any] = dict(responses or {})
+
+    def set(self, role: str, decision: Any) -> None:
+        self._responses[role] = decision
+
+    def __call__(self, role: str, context: Mapping[str, Any]) -> dict[str, Any]:
+        decision = self._responses.get(role)
+        if callable(decision):
+            decision = decision(context)
+        if not isinstance(decision, Mapping):
+            raise PendingAgentDecision(role, Path(f"fake:{role}"), Path(f"fake:{role}"))
+        return copy.deepcopy(dict(decision))
+
+
+def request(
+    role: str,
+    context: Mapping[str, Any],
+    adapter: Callable[[str, Mapping[str, Any]], Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Dispatch one research role and return its validated structured decision."""
+    if role not in ROLE_PAYLOADS:
+        raise AgentContractError(f"unknown research role {role}")
+    decision = adapter(role, context)
+    return validate(role, decision, context)
+
+
+def validate(
+    role: str, decision: Mapping[str, Any], context: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Validate one decision against its schema and the supplied evidence."""
+    payload = validate_payload(ROLE_PAYLOADS[role], dict(decision), label=f"{role} decision")
+    checker = {
+        "improve": _check_intent,
+        "draft": _check_intent,
+        "debug": _check_intent,
+        "analyze": _check_analysis,
+        "blueprint": _check_blueprint,
+        "curate": _check_curate,
+        "search_policy": _check_search_policy,
+        "anchor_selector": _check_anchor_decision,
+    }.get(role)
+    if checker is not None:
+        checker(payload, context)
+    return payload
+
+
+def context_for(role: str, **fields: Any) -> dict[str, Any]:
+    """Assemble one agent context, stamping the values the agent cannot change.
+
+    The context carries no wall-clock time. Its content hash is the request
+    identity, so re-dispatching the same unanswered question finds the same
+    request and the same response file instead of opening a new one.
+    """
+    context: dict[str, Any] = {"role": role}
+    context.update(dict(fields))
+    return context
+
+
+# --------------------------------------------------------------------------
+# Per-role contract checks
+# --------------------------------------------------------------------------
+
+
+def _known_nodes(context: Mapping[str, Any]) -> set[str]:
+    return set((context.get("evidence_view") or {}).get("nodes") or {})
+
+
+def _known_clusters(context: Mapping[str, Any]) -> set[str]:
+    return set((context.get("evidence_view") or {}).get("clusters") or {})
+
+
+#: A signature that joins two mechanism families is two experiments.
+_BUNDLED_SIGNATURE = re.compile(r"[+,&]|\band\b|\bplus\b", re.IGNORECASE)
+
+
+def _check_intent(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:
+    signature = str(payload.get("mechanism_signature") or "").strip()
+    if not signature:
+        raise AgentContractError(
+            "a Research Intent must name the one mechanism family it belongs to in "
+            "mechanism_signature"
+        )
+    if _BUNDLED_SIGNATURE.search(signature):
+        raise AgentContractError(
+            f"mechanism_signature {signature!r} joins more than one mechanism family; "
+            "a Child carries one coherent mechanism, so split this into separate experiments"
+        )
+    known = _known_nodes(context)
+    if known:
+        invented = sorted(set(payload["used_evidence_node_ids"]) - known)
+        if invented:
+            raise AgentContractError(f"Research Intent cites unknown evidence nodes {invented}")
+    expected = context.get("suggestion_batch_size")
+    if expected is not None and int(payload["oracle_suggestion_batch_size"]) != int(expected):
+        raise AgentContractError(
+            "the oracle suggestion batch size is fixed by the frozen stage profile; "
+            f"the intent declared {payload['oracle_suggestion_batch_size']} instead of {expected}"
+        )
+    minimum = context.get("minimum_mean_effect")
+    if minimum is not None and float(payload["expected_score_effect"]["minimum_mean_effect"]) < float(minimum):
+        raise AgentContractError(
+            "the minimum meaningful score effect is supplied by frozen stage policy after "
+            f"noise calibration and is {minimum}"
+        )
+    cluster = payload.get("revisited_cluster")
+    if cluster:
+        clusters = _known_clusters(context)
+        if clusters and cluster not in clusters:
+            raise AgentContractError(f"Research Intent revisits unknown Mechanism Cluster {cluster}")
+        if not (payload.get("revisit_rationale") or "").strip():
+            raise AgentContractError(
+                "revisiting a settled Mechanism Cluster requires a rationale explaining why "
+                "the earlier result does not settle the new case"
+            )
+    blueprint = context.get("blueprint")
+    active_layer = context.get("active_layer")
+    if blueprint and active_layer:
+        _check_layer_scope(payload, blueprint, str(active_layer))
+
+
+def _check_layer_scope(
+    intent: Mapping[str, Any], blueprint: Mapping[str, Any], active_layer: str
+) -> None:
+    """Reject a silent multi-Layer change in an ordinary component wave."""
+    by_layer = {
+        str(layer["layer_id"]): {str(name) for name in layer.get("activation_observables", [])}
+        for layer in blueprint.get("workflow_layers", [])
+    }
+    if active_layer not in by_layer:
+        return
+    allowed = by_layer[active_layer]
+    for observable in intent["activation_observables"]:
+        name = str(observable["name"])
+        if name in allowed:
+            continue
+        elsewhere = sorted(layer for layer, names in by_layer.items() if name in names)
+        if elsewhere:
+            raise AgentContractError(
+                f"observable {name} belongs to layer {elsewhere[0]}, not the active layer "
+                f"{active_layer}; a cross-Layer change needs a Blueprint revision or the "
+                "Integration Layer"
+            )
+        raise AgentContractError(
+            f"observable {name} is declared by no Layer of this Blueprint; an activation "
+            f"observable for layer {active_layer} must appear in its declared observables, "
+            "or the Blueprint needs a revision"
+        )
+
+
+def _check_analysis(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:
+    expected = context.get("node_id")
+    if expected is not None:
+        if payload["node_id"] != expected:
+            raise AgentContractError(
+                f"analysis names node {payload['node_id']}, but this ticket produced {expected}"
+            )
+    else:
+        known = _known_nodes(context)
+        if known and payload["node_id"] not in known:
+            raise AgentContractError(f"analysis names unknown Algorithm Node {payload['node_id']}")
+    intent = context.get("research_intent")
+    if not intent:
+        return
+    declared = {str(item["name"]) for item in intent["activation_observables"]}
+    measured = {str(item["name"]) for item in payload["observable_measurements"]}
+    missing = sorted(declared - measured)
+    if missing:
+        raise AgentContractError(
+            f"analysis did not measure the pre-registered activation observables {missing}"
+        )
+
+
+def _check_blueprint(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:
+    lineage_id = context.get("lineage_id")
+    if lineage_id and payload["lineage_id"] != lineage_id:
+        raise AgentContractError(
+            f"blueprint is for lineage {payload['lineage_id']}, not {lineage_id}"
+        )
+    current = context.get("blueprint_version")
+    if current is not None and int(payload["blueprint_version"]) <= int(current):
+        raise AgentContractError(
+            f"blueprint revision must advance past version {current}; a historical version "
+            "is never rewritten"
+        )
+    if current is not None and not (payload.get("revision_reason") or "").strip():
+        raise AgentContractError("a Blueprint revision must record why the workflow changed")
+
+
+def _check_curate(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:
+    forbidden = {"selected_anchor", "anchor", "promote", "layer_status", "score"}
+    intruders = sorted(forbidden & set(payload))
+    if intruders:
+        raise AgentContractError(
+            f"Curate may not carry selection fields {intruders}; it records evidence and "
+            "cannot select an Anchor, close a Layer, or modify a score"
+        )
+    offered = {str(item["node_id"]) for item in (context.get("new_observations") or [])}
+    if not offered:
+        return
+    claimed = [node for update in payload["cluster_updates"] for node in update["node_ids"]]
+    if len(claimed) != len(set(claimed)):
+        raise AgentContractError("one observation cannot belong to two Mechanism Clusters")
+    unknown = sorted(set(claimed) - offered)
+    if unknown:
+        raise AgentContractError(f"Curate claims observations {unknown} from another round")
+
+
+def _check_search_policy(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:
+    known = _known_nodes(context)
+    if known:
+        invented = sorted(set(payload["cited_evidence_node_ids"]) - known)
+        if invented:
+            raise AgentContractError(f"Agent Search Policy cites unknown nodes {invented}")
+    clusters = _known_clusters(context)
+    if clusters:
+        unknown = sorted(set(payload["curate_findings_used"] or []) - clusters)
+        if unknown:
+            raise AgentContractError(f"Agent Search Policy cites unknown Curate findings {unknown}")
+    if not context.get("active_round_injection") and payload["injection_disposition"]["status"] not in {
+        "none_active",
+        "not_used",
+    }:
+        raise AgentContractError(
+            "no Round Injection is active, so its disposition cannot be used or partially_used"
+        )
+
+
+def _check_anchor_decision(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:
+    shortlist = context.get("eligible_shortlist") or {}
+    candidates = set(shortlist.get("candidates") or [])
+    if payload["action"] == "select_anchor" and payload["selected_anchor"] not in candidates:
+        raise AgentContractError(
+            f"selected node {payload['selected_anchor']} is outside the Eligible Shortlist"
+        )
+    if not context.get("active_round_injection") and payload["injection_disposition"]["status"] == "used":
+        raise AgentContractError("no Round Injection is active to use")
+
+
+

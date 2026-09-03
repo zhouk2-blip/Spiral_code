@@ -1,0 +1,2345 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://haco.local/schemas/research_protocol.schema.json",
+  "title": "Agent-Directed Research Graph Protocol",
+  "description": "Root wrapper used only by tooling that validates a single named payload.",
+  "protocol_version": 1,
+  "$defs": {
+    "node_id": {
+      "type": "string",
+      "pattern": "^n-[0-9a-f]{12}$"
+    },
+    "lineage_id": {
+      "type": "string",
+      "pattern": "^L[0-9]{2}$"
+    },
+    "cluster_id": {
+      "type": "string",
+      "pattern": "^c-[0-9a-f]{10}$"
+    },
+    "code_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "stage": {
+      "enum": [
+        "discovery",
+        "development",
+        "research_in_depth",
+        "confirmation"
+      ]
+    },
+    "mechanism_result": {
+      "enum": [
+        "confirmed",
+        "refuted",
+        "inconclusive"
+      ]
+    },
+    "anchor_eligibility": {
+      "enum": [
+        "candidate",
+        "rejected",
+        "ineligible",
+        "inconclusive"
+      ]
+    },
+    "execution_status": {
+      "enum": [
+        "ok",
+        "buggy",
+        "retryable"
+      ]
+    },
+    "injection_disposition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "reason"
+      ],
+      "properties": {
+        "injection_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "enum": [
+            "used",
+            "partially_used",
+            "not_used",
+            "none_active"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "campaign_settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run_tag",
+        "task_ids",
+        "search_seeds",
+        "confirmation_seeds",
+        "oracle_budget_per_task",
+        "assigned_gpu_ids",
+        "base_task_timeout_seconds",
+        "prepare_timeout_seconds",
+        "node_timeout_grace_seconds",
+        "anchor_equivalence_margin",
+        "task_regression_margins",
+        "minimum_mean_effect_by_stage"
+      ],
+      "properties": {
+        "run_tag": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]+$"
+        },
+        "task_ids": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "discovery_lineage_budget": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "discovery_top_k": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "development_survivor_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "search_seeds": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "confirmation_seeds": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "oracle_budget_per_task": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "suggestion_batch_size_by_stage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "discovery",
+            "development",
+            "research_in_depth"
+          ],
+          "properties": {
+            "discovery": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "development": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "research_in_depth": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "agent_choice"
+              ],
+              "properties": {
+                "agent_choice": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "assigned_gpu_ids": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "slot_cpu_cores": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "slot_memory_mb": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "slot_gpu_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "slot_resource_enforcement": {
+          "enum": [
+            "slurm-exclusive-exact"
+          ]
+        },
+        "development_wave_size": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "development_max_children_per_lineage": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "layer_consecutive_miss_limit": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "anchor_equivalence_margin": {
+          "type": "number",
+          "minimum": 0
+        },
+        "task_regression_margins": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "degenerate_task_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "minimum_mean_effect_by_stage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "discovery",
+            "development",
+            "research_in_depth"
+          ],
+          "properties": {
+            "discovery": {
+              "type": "number",
+              "minimum": 0
+            },
+            "development": {
+              "type": "number",
+              "minimum": 0
+            },
+            "research_in_depth": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "base_task_timeout_seconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "prepare_timeout_seconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "research_in_depth_timeout_multiplier": {
+          "const": 2.0,
+          "description": "Fixed by campaign policy. Depth comes from a longer allowance, not a tunable one."
+        },
+        "node_timeout_grace_seconds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deep_research_default_role_weights": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "structural",
+            "probe_or_ablation",
+            "conservative"
+          ],
+          "properties": {
+            "structural": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "probe_or_ablation": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "conservative": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          }
+        },
+        "deep_research_soft_round_budget": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "recovery_attempt_limit": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "research_intent": {
+      "type": "object",
+      "description": "Pre-registered causal claim. A predicted score increase alone is not a valid intent.",
+      "additionalProperties": false,
+      "required": [
+        "activation_observables",
+        "applicability_conditions",
+        "expected_score_effect",
+        "falsifier",
+        "implementation_change",
+        "mechanism",
+        "mechanism_signature",
+        "observed_bottleneck",
+        "oracle_suggestion_batch_size",
+        "used_evidence_node_ids"
+      ],
+      "properties": {
+        "observed_bottleneck": {
+          "type": "string",
+          "minLength": 20
+        },
+        "mechanism": {
+          "type": "string",
+          "minLength": 20
+        },
+        "implementation_change": {
+          "type": "string",
+          "minLength": 20
+        },
+        "oracle_suggestion_batch_size": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "activation_observables": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "expected_direction",
+              "measurement"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "expected_direction": {
+                "enum": [
+                  "increase",
+                  "decrease",
+                  "change",
+                  "unchanged"
+                ]
+              },
+              "measurement": {
+                "type": "string",
+                "minLength": 5
+              }
+            }
+          }
+        },
+        "expected_score_effect": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "direction",
+            "minimum_mean_effect"
+          ],
+          "properties": {
+            "direction": {
+              "enum": [
+                "increase",
+                "non_inferior",
+                "decrease"
+              ]
+            },
+            "minimum_mean_effect": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "falsifier": {
+          "type": "string",
+          "minLength": 20
+        },
+        "applicability_conditions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 5
+          }
+        },
+        "used_evidence_node_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node_id"
+          }
+        },
+        "revisited_cluster": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "revisit_rationale": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mechanism_signature": {
+          "type": "string",
+          "minLength": 3
+        }
+      }
+    },
+    "oracle_receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "budget_per_task",
+        "suggestion_batch_size",
+        "calls_by_task",
+        "compliant"
+      ],
+      "properties": {
+        "budget_per_task": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "suggestion_batch_size": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "calls_by_task": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "total_calls": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "compliant": {
+          "type": "boolean"
+        },
+        "violation": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "resource_receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "slot",
+        "gpu_id",
+        "stage",
+        "task_timeout_seconds",
+        "node_timeout_seconds",
+        "settings_hash"
+      ],
+      "properties": {
+        "slot": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "gpu_id": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stage": {
+          "$ref": "#/$defs/stage"
+        },
+        "task_timeout_seconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "prepare_timeout_seconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "node_timeout_seconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "cpu_cores": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "memory_mb": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "resource_enforcement": {
+          "type": "string",
+          "minLength": 1
+        },
+        "wall_seconds": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "settings_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "gpu_count": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "evaluation_replica": {
+      "type": "object",
+      "description": "One independent evaluation of one Algorithm Node under one Search or Confirmation Seed.",
+      "additionalProperties": false,
+      "required": [
+        "node_id",
+        "code_hash",
+        "seed",
+        "execution_status",
+        "macro_score",
+        "per_task_scores",
+        "oracle_receipt",
+        "resource_receipt"
+      ],
+      "properties": {
+        "node_id": {
+          "$ref": "#/$defs/node_id"
+        },
+        "code_hash": {
+          "$ref": "#/$defs/code_hash"
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "seed_kind": {
+          "enum": [
+            "search",
+            "confirmation"
+          ]
+        },
+        "execution_status": {
+          "$ref": "#/$defs/execution_status"
+        },
+        "macro_score": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "per_task_scores": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "oracle_receipt": {
+          "$ref": "#/$defs/oracle_receipt"
+        },
+        "resource_receipt": {
+          "$ref": "#/$defs/resource_receipt"
+        },
+        "logs_and_artifacts": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "recorded_at": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "aggregate_score": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "seed_count",
+        "macro_mean",
+        "macro_std",
+        "seed_scores",
+        "per_task_mean",
+        "per_task_std"
+      ],
+      "properties": {
+        "seed_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "macro_mean": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "macro_std": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "seed_scores": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "per_task_mean": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "per_task_std": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "paired_delta_versus_anchor": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "complete": {
+          "type": "boolean"
+        }
+      }
+    },
+    "algorithm_node": {
+      "type": "object",
+      "description": "One executable algorithm with one Code Hash and one Research Intent.",
+      "additionalProperties": false,
+      "required": [
+        "node_id",
+        "parent_id",
+        "lineage_id",
+        "code_hash",
+        "stage",
+        "research_intent"
+      ],
+      "properties": {
+        "node_id": {
+          "$ref": "#/$defs/node_id"
+        },
+        "parent_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/node_id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lineage_id": {
+          "$ref": "#/$defs/lineage_id"
+        },
+        "code_hash": {
+          "$ref": "#/$defs/code_hash"
+        },
+        "stage": {
+          "$ref": "#/$defs/stage"
+        },
+        "role": {
+          "enum": [
+            "root",
+            "improve",
+            "ablation",
+            "recovery",
+            "replication"
+          ],
+          "description": "A replication re-runs an existing algorithm and is never a research Child."
+        },
+        "blueprint_version": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "layer_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "profile_epoch": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "research_intent": {
+          "$ref": "#/$defs/research_intent"
+        },
+        "evaluations": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "aggregate_score": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/aggregate_score"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "activation_evidence": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "mechanism_result": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/mechanism_result"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "anchor_eligibility": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/anchor_eligibility"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "retained_mechanisms": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "source_complexity": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "created_at": {
+          "type": "string",
+          "minLength": 1
+        },
+        "execution_status": {
+          "$ref": "#/$defs/execution_status"
+        },
+        "mechanism_signature": {
+          "type": "string",
+          "minLength": 1
+        },
+        "oracle_usage": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "receipts_valid": {
+          "type": "boolean"
+        },
+        "task_safe": {
+          "type": "boolean"
+        }
+      }
+    },
+    "analysis_report": {
+      "type": "object",
+      "description": "Analyze output. Supplies activation evidence only; it never sets anchor eligibility.",
+      "additionalProperties": false,
+      "required": [
+        "falsifier_status",
+        "mechanism_result",
+        "node_id",
+        "observable_measurements",
+        "possible_failure_causes",
+        "retained_mechanisms"
+      ],
+      "properties": {
+        "node_id": {
+          "$ref": "#/$defs/node_id"
+        },
+        "mechanism_result": {
+          "$ref": "#/$defs/mechanism_result"
+        },
+        "observable_measurements": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "observed_direction",
+              "value",
+              "parent_value"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "observed_direction": {
+                "enum": [
+                  "increase",
+                  "decrease",
+                  "change",
+                  "unchanged",
+                  "unmeasurable"
+                ]
+              },
+              "value": {
+                "type": [
+                  "number",
+                  "string",
+                  "null"
+                ]
+              },
+              "parent_value": {
+                "type": [
+                  "number",
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "implementation_receipt": {
+          "type": "string",
+          "minLength": 10
+        },
+        "falsifier_status": {
+          "enum": [
+            "not_triggered",
+            "triggered",
+            "unevaluable"
+          ]
+        },
+        "possible_failure_causes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 5
+          }
+        },
+        "applicability_conditions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 5
+          }
+        },
+        "mechanism_signature": {
+          "type": "string",
+          "minLength": 3
+        },
+        "retained_mechanisms": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "method_proposal": {
+      "type": "object",
+      "description": "Idea output for one Discovery Method Lineage.",
+      "additionalProperties": false,
+      "required": [
+        "method_name",
+        "method_thesis",
+        "method_tags",
+        "differentiation",
+        "first_improvement_direction"
+      ],
+      "properties": {
+        "method_name": {
+          "type": "string",
+          "minLength": 3
+        },
+        "method_thesis": {
+          "type": "string",
+          "minLength": 40
+        },
+        "method_tags": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "paradigm",
+            "representation",
+            "proposal_mechanism"
+          ],
+          "properties": {
+            "paradigm": {
+              "type": "string",
+              "minLength": 2
+            },
+            "representation": {
+              "type": "string",
+              "minLength": 2
+            },
+            "proposal_mechanism": {
+              "type": "string",
+              "minLength": 2
+            },
+            "learning_mechanism": {
+              "type": "string"
+            },
+            "acquisition_mechanism": {
+              "type": "string"
+            }
+          }
+        },
+        "differentiation": {
+          "type": "string",
+          "minLength": 20
+        },
+        "first_improvement_direction": {
+          "type": "string",
+          "minLength": 20
+        },
+        "references": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "citation"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "paper",
+                  "repository",
+                  "documentation",
+                  "internal_evidence"
+                ]
+              },
+              "citation": {
+                "type": "string",
+                "minLength": 5
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "layer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "layer_id",
+        "layer_kind",
+        "role_in_method",
+        "inputs",
+        "outputs",
+        "upstream_dependencies",
+        "downstream_consumers",
+        "frozen_interfaces",
+        "open_mechanisms",
+        "research_questions",
+        "activation_observables",
+        "entry_rule",
+        "exit_rule"
+      ],
+      "properties": {
+        "layer_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]{3,40}$"
+        },
+        "layer_kind": {
+          "enum": [
+            "architecture",
+            "component",
+            "integration_and_ablation"
+          ]
+        },
+        "role_in_method": {
+          "type": "string",
+          "minLength": 20
+        },
+        "inputs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 2
+          }
+        },
+        "outputs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 2
+          }
+        },
+        "upstream_dependencies": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "downstream_consumers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "frozen_interfaces": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 5
+          }
+        },
+        "open_mechanisms": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 5
+          }
+        },
+        "research_questions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 10
+          }
+        },
+        "activation_observables": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 3
+          }
+        },
+        "entry_rule": {
+          "type": "string",
+          "minLength": 10
+        },
+        "exit_rule": {
+          "type": "string",
+          "minLength": 10
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "deferral_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "layer_blueprint": {
+      "type": "object",
+      "description": "Method-specific workflow decomposition for one Development lineage.",
+      "additionalProperties": false,
+      "required": [
+        "lineage_id",
+        "blueprint_version",
+        "method_thesis",
+        "workflow_inputs",
+        "workflow_outputs",
+        "workflow_layers",
+        "dependency_edges",
+        "development_order",
+        "planned_waves_by_layer"
+      ],
+      "properties": {
+        "lineage_id": {
+          "$ref": "#/$defs/lineage_id"
+        },
+        "blueprint_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "method_thesis": {
+          "type": "string",
+          "minLength": 40
+        },
+        "workflow_inputs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 2
+          }
+        },
+        "workflow_outputs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 2
+          }
+        },
+        "workflow_layers": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/layer"
+          }
+        },
+        "dependency_edges": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "string",
+              "minLength": 3
+            }
+          }
+        },
+        "development_order": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 3
+          }
+        },
+        "planned_waves_by_layer": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "revision_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "layer_mapping_from_previous": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "Required on a revision. One key per Layer of the previous version; the value is the layer_id it becomes, or null when the revision removes it.",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "curate_observation": {
+      "type": "object",
+      "description": "Immutable evidence record keyed by node_id.",
+      "additionalProperties": false,
+      "required": [
+        "node_id",
+        "parent_id",
+        "lineage_id",
+        "stage",
+        "mechanism_signature",
+        "research_intent",
+        "mechanism_result",
+        "anchor_eligibility"
+      ],
+      "properties": {
+        "node_id": {
+          "$ref": "#/$defs/node_id"
+        },
+        "parent_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/node_id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lineage_id": {
+          "$ref": "#/$defs/lineage_id"
+        },
+        "stage": {
+          "$ref": "#/$defs/stage"
+        },
+        "blueprint_version": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "layer_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mechanism_signature": {
+          "type": "string",
+          "minLength": 3
+        },
+        "research_intent": {
+          "$ref": "#/$defs/research_intent"
+        },
+        "implementation_receipt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "activation_evidence": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "mechanism_result": {
+          "$ref": "#/$defs/mechanism_result"
+        },
+        "replica_scores": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "aggregate_score": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/aggregate_score"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "anchor_eligibility": {
+          "$ref": "#/$defs/anchor_eligibility"
+        },
+        "falsifier_status": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "applicability_conditions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "possible_failure_causes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "round_injection_disposition": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/injection_disposition"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cluster_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "round": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "recorded_at": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "mechanism_cluster": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cluster_id",
+        "stable_definition",
+        "node_ids",
+        "attempts"
+      ],
+      "properties": {
+        "cluster_id": {
+          "$ref": "#/$defs/cluster_id"
+        },
+        "stable_definition": {
+          "type": "string",
+          "minLength": 3
+        },
+        "node_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node_id"
+          }
+        },
+        "attempts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "activation_confirmed_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "promotion_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "knowledge_only_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "refuted_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "inconclusive_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "best_mean_delta": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "first_seen_round": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "last_seen_round": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "applicability_summary": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "summary": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "round",
+              "text"
+            ],
+            "properties": {
+              "round": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "curate_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "round",
+        "new_observations"
+      ],
+      "properties": {
+        "round": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "new_observations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/curate_observation"
+          }
+        },
+        "affected_clusters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/mechanism_cluster"
+          }
+        }
+      }
+    },
+    "curate_report": {
+      "type": "object",
+      "description": "Curate output. It summarises evidence and cannot change selection state.",
+      "additionalProperties": false,
+      "required": [
+        "cluster_updates",
+        "saturation"
+      ],
+      "properties": {
+        "cluster_updates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "cluster_id",
+              "stable_definition",
+              "node_ids",
+              "summary_append"
+            ],
+            "properties": {
+              "cluster_id": {
+                "$ref": "#/$defs/cluster_id"
+              },
+              "stable_definition": {
+                "type": "string",
+                "minLength": 3
+              },
+              "summary_append": {
+                "type": "string",
+                "minLength": 10
+              },
+              "applicability_summary": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 5
+                }
+              },
+              "node_ids": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/node_id"
+                },
+                "description": "The new observations this cluster claims. Membership is stated, not inferred."
+              }
+            }
+          }
+        },
+        "saturation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "reason"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "open",
+                "narrowing",
+                "saturated"
+              ]
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 10
+            }
+          }
+        },
+        "removable_mechanisms": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "open_questions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 10
+          }
+        }
+      }
+    },
+    "eligible_shortlist": {
+      "type": "object",
+      "description": "Deterministic protocol artifact. Presented in stable identity order, never score order.",
+      "additionalProperties": false,
+      "required": [
+        "round",
+        "stage",
+        "current_anchor",
+        "candidates",
+        "equivalence_margin",
+        "mean_leader"
+      ],
+      "properties": {
+        "round": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stage": {
+          "$ref": "#/$defs/stage"
+        },
+        "lineage_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/lineage_id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "current_anchor": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/node_id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "current_anchor_selectable": {
+          "type": "boolean"
+        },
+        "mean_leader": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/node_id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "equivalence_margin": {
+          "type": "number",
+          "minimum": 0
+        },
+        "candidates": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "$ref": "#/$defs/node_id"
+          }
+        },
+        "excluded": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "node_id",
+              "reason"
+            ],
+            "properties": {
+              "node_id": {
+                "$ref": "#/$defs/node_id"
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 5
+              }
+            }
+          }
+        }
+      }
+    },
+    "anchor_decision": {
+      "type": "object",
+      "description": "Anchor Selector output. Constrained to the supplied Eligible Shortlist.",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "selected_anchor",
+        "rationale",
+        "retained_confirmed_mechanisms",
+        "clean_attribution",
+        "next_scope_compatibility",
+        "remaining_headroom",
+        "curate_findings_used",
+        "complexity_risk",
+        "enabled_next_questions",
+        "rejected_candidates",
+        "uncertainty",
+        "injection_disposition"
+      ],
+      "properties": {
+        "action": {
+          "enum": [
+            "select_anchor",
+            "keep_anchor",
+            "abstain"
+          ]
+        },
+        "selected_anchor": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/node_id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rationale": {
+          "type": "string",
+          "minLength": 40
+        },
+        "retained_confirmed_mechanisms": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "clean_attribution": {
+          "type": "boolean"
+        },
+        "next_scope_compatibility": {
+          "type": "string",
+          "minLength": 10
+        },
+        "remaining_headroom": {
+          "type": "string",
+          "minLength": 10
+        },
+        "curate_findings_used": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "complexity_risk": {
+          "enum": [
+            "low",
+            "moderate",
+            "high"
+          ]
+        },
+        "enabled_next_questions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 10
+          }
+        },
+        "rejected_candidates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "node_id",
+              "reason"
+            ],
+            "properties": {
+              "node_id": {
+                "$ref": "#/$defs/node_id"
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 10
+              }
+            }
+          }
+        },
+        "uncertainty": {
+          "type": "string",
+          "minLength": 10
+        },
+        "injection_disposition": {
+          "$ref": "#/$defs/injection_disposition"
+        }
+      }
+    },
+    "search_policy": {
+      "type": "object",
+      "description": "Agent Search Policy for one Research-in-Depth planning boundary.",
+      "additionalProperties": false,
+      "required": [
+        "policy_summary",
+        "cited_evidence_node_ids",
+        "portfolio",
+        "allocation_rationale",
+        "injection_disposition"
+      ],
+      "properties": {
+        "policy_summary": {
+          "type": "string",
+          "minLength": 40
+        },
+        "cited_evidence_node_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node_id"
+          }
+        },
+        "curate_findings_used": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "oracle_suggestion_batch_size": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "portfolio": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "role",
+              "parent_node_id",
+              "objective"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "improve",
+                  "ablation",
+                  "replication",
+                  "recovery"
+                ]
+              },
+              "role": {
+                "enum": [
+                  "structural",
+                  "probe_or_ablation",
+                  "conservative",
+                  "replication",
+                  "recovery"
+                ]
+              },
+              "parent_node_id": {
+                "$ref": "#/$defs/node_id"
+              },
+              "objective": {
+                "type": "string",
+                "minLength": 20
+              },
+              "target_mechanism": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "follow_up_of": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/node_id"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "allocation_rationale": {
+          "type": "string",
+          "minLength": 20
+        },
+        "injection_disposition": {
+          "$ref": "#/$defs/injection_disposition"
+        },
+        "stop_recommendation": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "research_ticket": {
+      "type": "object",
+      "description": "One planned research action scheduled onto an Execution Slot.",
+      "additionalProperties": false,
+      "required": [
+        "ticket_id",
+        "kind",
+        "stage",
+        "lineage_id",
+        "status",
+        "seeds"
+      ],
+      "properties": {
+        "ticket_id": {
+          "type": "string",
+          "minLength": 3
+        },
+        "kind": {
+          "enum": [
+            "draft",
+            "improve",
+            "ablation",
+            "replication",
+            "recovery",
+            "blueprint",
+            "baseline"
+          ]
+        },
+        "role": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stage": {
+          "$ref": "#/$defs/stage"
+        },
+        "lineage_id": {
+          "$ref": "#/$defs/lineage_id"
+        },
+        "parent_node_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/node_id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "node_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/node_id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "layer_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "blueprint_version": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "objective": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "reserved",
+            "running",
+            "completed",
+            "failed",
+            "cancelled"
+          ]
+        },
+        "seeds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "slot": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "wave": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "round": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "follow_up_of": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/node_id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created_at": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "work_plan": {
+      "type": "object",
+      "description": "Immutable plan produced by the Campaign module for one frozen boundary.",
+      "additionalProperties": false,
+      "required": [
+        "run_tag",
+        "round",
+        "stage",
+        "tickets",
+        "execution_slot_count",
+        "plan_hash"
+      ],
+      "properties": {
+        "run_tag": {
+          "type": "string",
+          "minLength": 1
+        },
+        "round": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stage": {
+          "$ref": "#/$defs/stage"
+        },
+        "tickets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/research_ticket"
+          }
+        },
+        "execution_slot_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "active_investigation_capacity": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "profile_epoch": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "suggestion_batch_size": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "task_timeout_seconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "node_timeout_seconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "plan_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "created_at": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "human_action": {
+      "type": "object",
+      "description": "The only actions reserved to Human Control.",
+      "additionalProperties": false,
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "enum": [
+            "select_lineage",
+            "revise_research_brief",
+            "round_injection",
+            "adjust_budget",
+            "acknowledge_saturation",
+            "stop_research_in_depth",
+            "nominate_final_node"
+          ]
+        },
+        "selected_lineage": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/lineage_id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "research_brief": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Optional persistent guidance. Null when the human supplies none."
+        },
+        "must_preserve": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "injection_text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "budget_updates": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "nominated_node": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/node_id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "author": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "submitted_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "selection_rationale": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Audit-only explanation of why this lineage was chosen. Persisted with the human action and excluded from every agent input."
+        }
+      }
+    },
+    "lineage_dossier": {
+      "type": "object",
+      "description": "Read-only human-gate dossier for one frozen Method Lineage.",
+      "additionalProperties": false,
+      "required": [
+        "lineage_id",
+        "method_thesis",
+        "best_anchor",
+        "aggregate_score"
+      ],
+      "properties": {
+        "lineage_id": {
+          "$ref": "#/$defs/lineage_id"
+        },
+        "method_thesis": {
+          "type": "string"
+        },
+        "best_anchor": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/node_id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "aggregate_score": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/aggregate_score"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "change_from_discovery_representative": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "workflow_decomposition": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "layer_status": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "anchor_history": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "retained_mechanisms": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "knowledge_only_findings": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "refuted_or_exhausted": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "ablation_receipts": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "source_complexity": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "retained_mechanism_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "remaining_headroom": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "suggested_deep_research_questions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "usage": {
+          "type": "object"
+        },
+        "cross_lineage_comparison": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "confirmation_report": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "node_id",
+        "code_hash",
+        "seed_results",
+        "macro_mean",
+        "macro_std",
+        "per_task_mean",
+        "locked"
+      ],
+      "properties": {
+        "node_id": {
+          "$ref": "#/$defs/node_id"
+        },
+        "code_hash": {
+          "$ref": "#/$defs/code_hash"
+        },
+        "seed_results": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "macro_mean": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "macro_std": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "per_task_mean": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "per_task_std": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "profile_epoch": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "suggestion_batch_size": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "completed_at": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "payload_kind",
+    "payload"
+  ],
+  "properties": {
+    "payload_kind": {
+      "type": "string",
+      "minLength": 1
+    },
+    "payload": {}
+  }
+}

@@ -1,0 +1,136 @@
+# HACO Molecular Design
+
+An evidence-driven search campaign whose product is a reliably high-scoring
+molecular-optimization algorithm. Research agents choose the science; a
+deterministic protocol keeps the experiments comparable, auditable, and
+recoverable.
+
+The benchmark is five independent GuacaMol and PMO objectives. Each task allows
+exactly 300 unique oracle calls, ten of which are fixed initial molecules. The
+score of one evaluation is `val_score`, the equal-weight mean of the five final
+Top-1 values. A node is ranked by the arithmetic mean of its seed-level scores.
+
+## The campaign
+
+```text
+A. Discovery
+   16 diverse Method Lineages, each with a root and one Improve on seed 0
+   Top 8 representatives receive seeds 1 and 2
+   Top 4 by three-seed mean survive
+                  |
+B. Development
+   each survivor gets a method-specific Layer Blueprint
+   one active Layer at a time, four siblings per wave, three seeds per Child
+   at most 24 Children per lineage
+                  |
+   human gate: choose one lineage and record why
+                  |
+C. Research in Depth
+   no Blueprint; the agent regenerates its search policy every round
+   portfolio width follows the assigned GPUs
+   a human stops the stage and nominates one Algorithm Node
+                  |
+   hidden confirmation on three withheld seeds, then the campaign locks
+```
+
+## Design documents
+
+| File | What it governs |
+| --- | --- |
+| `redesign.md` | The authoritative specification: protocol, stages, evidence, acceptance criteria. |
+| `context.md` | The vocabulary companion to that specification. |
+| `contract.md` | The hard benchmark protocol and the `optimize.py` contract. |
+| `program.md` | The orchestrator loop that drives one campaign. |
+| `agent_contracts/research_agents.md` | What each research role receives and must return. |
+| `schemas/research_protocol.schema.json` | Every payload, in one versioned artifact. |
+| `runs/RUN_TAG/policy/blueprints/` | Each surviving method's own workflow decomposition, produced by the `blueprint` role. There is no generic workflow document; the Blueprint replaces it. |
+| `smiles_method.md`, `cross_domain_black_box_methods.md` | Method catalogues the Idea role mines. |
+
+## Architecture
+
+```text
+scripts/graph_policy.py           thin CLI and orchestration adapter
+scripts/policy_core/campaign.py   settings, stages, protocol, shortlist, human actions
+scripts/policy_core/evidence.py   nodes, replicas, statistics, Curate ledger, dossiers
+scripts/policy_core/agents.py     research-agent dispatch, contracts, validation
+scripts/policy_core/execution.py  slots, replica queue, Slurm boundary, receipts
+tests/                            one tree exercising those four interfaces
+```
+
+Research agents never guess where evidence lives. Every per-ticket role reads
+one brief written by `graph_policy.py brief`, and the campaign-wide roles read
+the request document that `plan` and `close-round` write. The brief carries the
+ticket, the frozen stage profile, the lineage's nodes with their three-seed
+evidence, the active Layer, the Mechanism Clusters, resolved artifact paths, and
+the exact context the protocol will validate the decision against.
+
+The evaluator side is separate and protected: `evaluate.py`,
+`evaluation_contract.py`, `candidate_execution.py`, `prepared_artifact.py`, and
+`prepare.py`. It owns the oracle, the seeds, the scoring, and result validation.
+Candidate code receives only public protocol inputs and permitted feedback.
+
+## Authority
+
+| Who | Owns | Does not own |
+| --- | --- | --- |
+| Research Graph Protocol | provenance, comparable evaluation, stage gates, evidence rules, resource boundaries, deterministic eligibility | scientific hypotheses or a fixed exploration direction |
+| Agent Search Policy | Anchor choice within the shortlist, hypotheses, the experiment portfolio, the deep-research oracle feedback batch, slot allocation, follow-up direction | scores, seeds, oracle budgets, stage gates, human-only actions |
+| Human Control | entry to deep research, the Research Brief, one-round context, budgets, stopping, final nomination | rewriting completed evidence or a frozen round |
+
+## Running a campaign
+
+```bash
+# 1. Inside a Slurm allocation, on branch agent/root with a clean tree.
+bash scripts/bootstrap.sh run_tag=NAME settings=campaign_settings.example.json
+
+# 2. Drive the loop as described in program.md.
+python3 scripts/graph_policy.py status --run-tag NAME
+python3 scripts/graph_policy.py plan   --run-tag NAME
+```
+
+Copy `campaign_settings.example.json` and edit it before a real campaign. Every
+value marked supplied or calibrated is a launch input: the assigned GPU ids, the
+base task timeout, the prepare timeout, the node timeout grace, the Anchor
+equivalence margin, the per-task regression margins, and the minimum mean effect
+per stage. Bootstrap fails with the exact missing field name rather than
+starting on a default.
+
+Adding GPUs adds Execution Slots and therefore concurrency. It does not change
+stage quotas, wave size, seed requirements, oracle budgets, or any completed
+evidence.
+
+## Local development
+
+```bash
+python3 -m unittest discover -s tests -t . -v
+python3 scripts/sync_codex_agents.py --check
+```
+
+The test tree needs no third-party package. `sync_codex_agents.py` projects
+`.claude/agents/*.md` and `.claude/hooks/guard.py` into `.codex/`; edit the
+`.claude` copies and re-run it.
+
+## Campaign artifacts
+
+```text
+runs/RUN_TAG/policy/settings.json          frozen, hashed campaign settings
+runs/RUN_TAG/policy/snapshot.json          the campaign state machine
+runs/RUN_TAG/policy/events.jsonl           append-only transition log
+runs/RUN_TAG/policy/human_actions.jsonl    every human action in full, the audit record
+runs/RUN_TAG/policy/nodes/                 Algorithm Nodes
+runs/RUN_TAG/policy/replicas/              Evaluation Replicas with their receipts
+runs/RUN_TAG/policy/curate/                immutable observations and Mechanism Clusters
+runs/RUN_TAG/policy/blueprints/            Layer Blueprints, one file per version
+runs/RUN_TAG/policy/plans/                 frozen work plans
+runs/RUN_TAG/policy/shortlists/            Eligible Shortlists
+runs/RUN_TAG/policy/dossiers/              read-only human-gate dossiers
+runs/RUN_TAG/policy/reports/               round reports
+runs/RUN_TAG/nodes/NODE_ID/                published source, per-seed evaluator output
+```
+
+Every round report answers which nodes and replicas ran, which mechanisms
+activated, which findings were Knowledge-only or refuted, which nodes reached the
+shortlist, why the selector chose or rejected each candidate, which Curate
+findings shaped the plan, which ablation ran, whether complexity rose or fell,
+how a Round Injection was used, how slots were allocated, which oracle batch and
+timeout profile applied, and what budget remains.
