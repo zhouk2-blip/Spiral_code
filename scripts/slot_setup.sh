@@ -23,7 +23,7 @@ print(ticket["ticket_id"])
 print(ticket["kind"])
 print(ticket["lineage_id"])
 # A replication or baseline re-runs an existing node, so it inherits that
-# node's source; every other kind branches from its Parent.
+# node source; every other kind branches from its Parent.
 print(ticket.get("node_id") or ticket.get("parent_node_id") or "")
 ' "$ticket_file")
 ticket_id="${ticket[0]}"; kind="${ticket[1]}"; lineage="${ticket[2]}"; parent_node="${ticket[3]}"
