@@ -14,11 +14,29 @@ const DEVICE_COLORS = {
   cpu: "var(--cyan)",
   cuda: "var(--violet)",
 };
+const EVENT_DETAIL_KEYS = [
+  "ticket_id",
+  "node_id",
+  "lineage_id",
+  "layer_id",
+  "cluster_id",
+  "execution_status",
+  "mechanism_result",
+  "anchor_eligibility",
+  "role",
+  "kind",
+  "actor",
+  "action",
+  "reason",
+  "status",
+  "mechanism",
+];
 const { rankNodes } = window.HacoNodeSearch;
 
 const state = {
   snapshot: null,
   selectedNodeId: null,
+  detailNodeId: null,
   collapsed: new Set(),
   refreshTimer: null,
   requestInFlight: false,
@@ -71,11 +89,13 @@ const elements = {
   candidateBranch: document.getElementById("candidate-branch"),
   candidateArtifact: document.getElementById("candidate-artifact"),
   candidateTrust: document.getElementById("candidate-trust"),
+  candidateMethod: document.getElementById("candidate-method"),
   candidatePair: document.getElementById("candidate-pair"),
   candidateReferences: document.getElementById("candidate-references"),
   candidateHypothesis: document.getElementById("candidate-hypothesis"),
   candidateFinding: document.getElementById("candidate-finding"),
   taskTableBody: document.getElementById("task-table-body"),
+  taskTableNote: document.getElementById("task-table-note"),
   candidateChecks: document.getElementById("candidate-checks"),
   candidateLog: document.getElementById("candidate-log"),
   resourcePools: document.getElementById("resource-pools"),
@@ -129,7 +149,7 @@ function renderMethodReferences(references) {
   if (!Array.isArray(references) || !references.length) {
     const item = document.createElement("li");
     item.className = "reference-empty";
-    item.textContent = "Legacy node: no provenance recorded.";
+    item.textContent = "The Idea role recorded no reference for this Method Lineage.";
     elements.candidateReferences.append(item);
     return;
   }
@@ -138,7 +158,8 @@ function renderMethodReferences(references) {
     const item = document.createElement("li");
     const link = document.createElement("a");
     const url = String(reference?.url || "");
-    link.textContent = reference?.title || url || "Untitled reference";
+    link.textContent =
+      reference?.title || reference?.citation || url || "Untitled reference";
     if (/^https?:\/\//i.test(url)) {
       link.href = url;
       link.target = "_blank";
@@ -455,7 +476,7 @@ function renderTree(nodes) {
     const circle = createSvg("circle", {
       class: "node-core",
       r: radius,
-      fill: STATUS_COLORS[node.status] || STATUS_COLORS.unknown,
+      fill: STATUS_COLORS[node.status_key || node.status] || STATUS_COLORS.unknown,
       stroke: DEVICE_COLORS[node.device] || "var(--rule-bright)",
     });
     group.append(selectRing, circle);
@@ -599,6 +620,7 @@ async function renderInspector() {
     (candidate) => candidate.id === state.selectedNodeId,
   );
   if (!node) {
+    state.detailNodeId = null;
     elements.inspectorEmpty.hidden = false;
     elements.inspectorContent.hidden = true;
     elements.inspectorStatus.textContent = "No selection";
@@ -609,26 +631,42 @@ async function renderInspector() {
   elements.inspectorEmpty.hidden = true;
   elements.inspectorContent.hidden = false;
   elements.inspectorStatus.textContent = node.status;
-  elements.inspectorStatus.className = `status-chip status-${node.status}`;
+  elements.inspectorStatus.className = `status-chip status-${
+    node.status_key || "unknown"
+  }`;
   elements.candidateOperator.textContent = node.operator || "unknown";
   elements.candidateId.textContent = node.short_id || compactId(node.id);
   elements.candidateScore.textContent = formatScore(node.score);
   elements.candidateDevice.textContent = node.device || "not recorded";
   elements.candidateParent.textContent = compactId(node.parent);
-  elements.candidateBranch.textContent = node.branches?.join(", ") || "—";
+  elements.candidateBranch.textContent = node.branches?.join(" · ") || "—";
   elements.candidateArtifact.textContent = node.artifact_dir || "not finalized";
   elements.candidateTrust.textContent = node.research_trust || "not recorded";
-  elements.candidatePair.textContent = node.pair || "No method pair recorded.";
+  elements.candidateMethod.textContent =
+    node.method_name || "No bound Method Lineage recorded.";
+  elements.candidatePair.textContent = node.pair
+    ? `mechanism signature ${node.pair}`
+    : "No mechanism signature recorded.";
   renderMethodReferences(node.method_references);
   elements.candidateHypothesis.textContent =
     node.hypothesis || "No hypothesis recorded.";
   elements.candidateFinding.textContent = node.finding || "No analysis finding yet.";
-  renderTaskRows(node.tasks || []);
   renderCandidateChecks(node.checks || []);
-  elements.candidateLog.textContent = "Loading bounded log tail…";
+
+  // A live refresh re-reads the detail every few seconds. Only a genuine change
+  // of selection clears the table and the log; otherwise they would flicker.
+  const isNewSelection = state.detailNodeId !== node.id;
+  if (isNewSelection) {
+    setTaskTableMessage("Loading the evaluator's per-task result…");
+    elements.candidateLog.textContent = "Loading bounded log tail…";
+  }
 
   const runTag = state.snapshot?.run_tag;
-  if (!runTag) return;
+  if (!runTag) {
+    state.detailNodeId = null;
+    setTaskTableMessage("No campaign is selected.");
+    return;
+  }
   try {
     const response = await fetch(
       `/api/node?run_tag=${encodeURIComponent(runTag)}&node_id=${encodeURIComponent(
@@ -639,30 +677,71 @@ async function renderInspector() {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const detail = await response.json();
     if (state.selectedNodeId !== node.id) return;
-    const lines = detail.logs?.run || [];
-    elements.candidateLog.textContent = lines.length
-      ? lines.join("\n")
-      : "No finalized run.log is available.";
+    state.detailNodeId = node.id;
+    renderTaskRows(detail.tasks || []);
+    elements.candidateLog.textContent = formatLogTail(detail.logs);
   } catch (error) {
-    elements.candidateLog.textContent = `Could not load logs: ${error.message}`;
+    if (isNewSelection) {
+      setTaskTableMessage(`Could not load the per-task result: ${error.message}`);
+      elements.candidateLog.textContent = `Could not load logs: ${error.message}`;
+    }
   }
 }
 
+function formatLogTail(logs) {
+  const sections = (logs?.tail || []).filter((entry) => entry?.text);
+  if (sections.length) {
+    return sections
+      .map((entry) => `── ${entry.path}\n${entry.text}`)
+      .join("\n\n");
+  }
+  const paths = logs?.run || [];
+  return paths.length
+    ? `No readable log body. Recorded paths:\n${paths.join("\n")}`
+    : "No finalized run.log is available.";
+}
+
+function setTaskTableMessage(message) {
+  elements.taskTableBody.replaceChildren();
+  const row = document.createElement("tr");
+  const cell = document.createElement("td");
+  cell.colSpan = 6;
+  cell.textContent = message;
+  row.append(cell);
+  elements.taskTableBody.append(row);
+}
+
 function renderTaskRows(tasks) {
+  if (!tasks.length) {
+    setTaskTableMessage("No evaluator summary is recorded for this node.");
+    if (elements.taskTableNote) elements.taskTableNote.hidden = true;
+    return;
+  }
+  if (elements.taskTableNote) elements.taskTableNote.hidden = false;
   elements.taskTableBody.replaceChildren();
   tasks.forEach((task) => {
     const row = document.createElement("tr");
+    const scored = Number(task.seeds_scored ?? 0);
+    const recorded = Number(task.seeds_recorded ?? 0);
     const values = [
       task.task,
       task.status,
       formatScore(task.initial_top1, 3),
       formatScore(task.final_top1, 3),
       formatScore(task.auc, 3),
+      `${scored}/${recorded}`,
     ];
     values.forEach((value, index) => {
       const cell = document.createElement("td");
       cell.textContent = value;
-      if (index === 1) cell.className = `task-${task.status}`;
+      if (index === 1) {
+        cell.className = `task-${task.status}`;
+        if (task.errors?.length) cell.title = task.errors.join(" / ");
+      }
+      if (index === 5 && task.uncounted_seeds?.length) {
+        cell.className = "task-missing";
+        cell.title = `Not counted: seed ${task.uncounted_seeds.join(", ")}`;
+      }
       row.append(cell);
     });
     elements.taskTableBody.append(row);
@@ -784,6 +863,43 @@ function renderFindings(findings) {
   });
 }
 
+function humanizeEventName(name) {
+  const label = String(name || "campaign event").replace(/_/g, " ");
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+function truncate(value, limit) {
+  const text = String(value ?? "");
+  return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
+}
+
+function eventTime(event) {
+  if (event.at) {
+    const parsed = new Date(event.at);
+    if (!Number.isNaN(parsed.getTime())) return parsed.toLocaleTimeString();
+  }
+  if (event.epoch) return new Date(Number(event.epoch) * 1000).toLocaleTimeString();
+  return "unknown time";
+}
+
+function summarizeEventDetail(detail) {
+  if (!detail || typeof detail !== "object") return "";
+  const named = EVENT_DETAIL_KEYS.filter(
+    (key) => detail[key] !== undefined && detail[key] !== null && detail[key] !== "",
+  );
+  const keys = named.length ? named : Object.keys(detail).slice(0, 3);
+  return keys
+    .map((key) => {
+      const value = detail[key];
+      const rendered =
+        value !== null && typeof value === "object"
+          ? JSON.stringify(value)
+          : String(value);
+      return `${key}=${truncate(rendered, 72)}`;
+    })
+    .join(" · ");
+}
+
 function renderEvents(events) {
   elements.eventsList.replaceChildren();
   if (!events.length) {
@@ -796,19 +912,17 @@ function renderEvents(events) {
   events.forEach((event) => {
     const item = document.createElement("li");
     item.className = "event-item";
-    if (event.type === "worker_complete") {
-      item.innerHTML = `
-        Worker completed<br />
-        <code>slot-${escapeHtml(event.slot)} / ${escapeHtml(event.node)} / exit ${escapeHtml(
-          event.exit,
-        )}</code>
-      `;
-    } else {
-      const date = event.epoch
-        ? new Date(Number(event.epoch) * 1000).toLocaleTimeString()
-        : "unknown time";
-      item.innerHTML = `Subagent stopped<br /><code>${escapeHtml(date)}</code>`;
+    const meta = [eventTime(event)];
+    if (event.round !== undefined && event.round !== null) {
+      meta.push(`round ${event.round}`);
     }
+    if (event.stage) meta.push(event.stage);
+    const summary = summarizeEventDetail(event.detail);
+    item.innerHTML = `
+      <strong>${escapeHtml(humanizeEventName(event.event || event.type))}</strong>
+      <span class="event-meta">${escapeHtml(meta.join(" · "))}</span>
+      ${summary ? `<code>${escapeHtml(summary)}</code>` : ""}
+    `;
     elements.eventsList.append(item);
   });
 }
@@ -817,6 +931,7 @@ elements.refreshButton.addEventListener("click", () => fetchSnapshot());
 elements.liveToggle.addEventListener("change", scheduleRefresh);
 elements.runSelect.addEventListener("change", () => {
   state.selectedNodeId = null;
+  state.detailNodeId = null;
   state.collapsed.clear();
   elements.nodeSearchInput.value = "";
   closeNodeSearch();

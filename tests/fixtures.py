@@ -419,6 +419,18 @@ class Campaign:
             },
             "differentiation": "differs from the retrieval lineage by generating de novo",
             "first_improvement_direction": "calibrate the surrogate variance before acquisition",
+            "references": [
+                {
+                    "kind": "paper",
+                    "citation": f"The published method behind lineage {ticket['lineage_id']}.",
+                    "url": "https://example.invalid/method",
+                },
+                {
+                    "kind": "repository",
+                    "citation": "The authors' reference implementation.",
+                    "url": None,
+                },
+            ],
         }
 
 

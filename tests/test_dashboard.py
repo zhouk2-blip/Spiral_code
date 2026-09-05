@@ -1,11 +1,63 @@
 """The dashboard projects the protocol artifacts without interpreting them."""
 from __future__ import annotations
 
+import json
 import unittest
 from pathlib import Path
 
 from dashboard import server
 from tests import fixtures
+
+
+def publish_evaluator_summary(
+    repo: Path,
+    run_tag: str,
+    node_id: str,
+    seed: int,
+    scores: dict[str, float | None],
+    *,
+    failing_task: str = "",
+) -> None:
+    """Write one seed's evaluator summary exactly where the evaluator puts it."""
+    seed_dir = repo / "runs" / run_tag / "nodes" / node_id / f"seed-{seed}"
+    seed_dir.mkdir(parents=True, exist_ok=True)
+    tasks = []
+    for task in fixtures.TASKS:
+        final = scores.get(task)
+        if task == failing_task or final is None:
+            tasks.append(
+                {
+                    "schema_version": 1,
+                    "status": "buggy",
+                    "error_kind": "candidate",
+                    "error": "candidate did not exit after stop",
+                    "task": task,
+                    "seed": seed,
+                    "oracle_calls": 300,
+                    "wall_seconds": 12.0,
+                    "trajectory": f"trajectories/{task}.jsonl",
+                }
+            )
+            continue
+        tasks.append(
+            {
+                "schema_version": 1,
+                "status": "ok",
+                "task": task,
+                "seed": seed,
+                "oracle_calls": 300,
+                "initial_top1": round(final / 2, 12),
+                "final_top1": final,
+                "improvement": round(final / 2, 12),
+                "auc": round(final * 0.8, 12),
+                "trajectory": f"trajectories/{task}.jsonl",
+            }
+        )
+    (seed_dir / "summary.json").write_text(
+        json.dumps({"schema_version": 1, "seed": seed, "status": "ok", "tasks": tasks}),
+        encoding="utf-8",
+    )
+    (seed_dir / "run.log").write_text(f"seed {seed} finished\n", encoding="utf-8")
 
 
 class DashboardTest(unittest.TestCase):
@@ -65,6 +117,125 @@ class DashboardTest(unittest.TestCase):
             ["generator", "acquisition", "integration"],
         )
         self.assertIsInstance(snapshot["clusters"], dict)
+
+    def test_every_node_carries_its_lineage_method_provenance(self) -> None:
+        """The Idea role records citations once per lineage; the viewer shows them."""
+        snapshot = server.collect_snapshot(self.repo, "view")
+        lineages = snapshot["lineages"]
+        checked = 0
+        for node in snapshot["nodes"]:
+            proposal = (lineages.get(str(node["lineage_id"])) or {}).get(
+                "method_proposal"
+            ) or {}
+            expected = proposal.get("references") or []
+            self.assertEqual(len(node["method_references"]), len(expected))
+            if not expected:
+                continue
+            checked += 1
+            self.assertEqual(node["method_name"], proposal["method_name"])
+            self.assertIn(node["lineage_id"], node["branches"])
+            for reference, source in zip(node["method_references"], expected):
+                self.assertEqual(reference["title"], source["citation"])
+                self.assertEqual(reference["kind"], source["kind"])
+                self.assertEqual(reference["url"], source["url"] or "")
+                self.assertEqual(reference["supports"], proposal["method_name"])
+        self.assertTrue(checked, "no lineage published references to project")
+
+    def scored_node(self) -> tuple[dict, dict[int, dict]]:
+        """One node with an accepted replica, and the replicas the protocol kept."""
+        snapshot = server.collect_snapshot(self.repo, "view")
+        root = server.policy_root(self.repo, "view")
+        for node in snapshot["nodes"]:
+            replicas = {
+                int(replica["seed"]): replica
+                for replica in server.load_replicas(root, node["id"])
+                if replica["execution_status"] == "ok"
+            }
+            if replicas and node["per_task"]:
+                return node, replicas
+        self.fail("the fixture campaign recorded no accepted replica")
+
+    def test_the_task_table_carries_initial_final_and_auc(self) -> None:
+        """Those three numbers live only in the evaluator summary, not the node."""
+        node, replicas = self.scored_node()
+        for seed, replica in replicas.items():
+            publish_evaluator_summary(
+                self.repo, "view", node["id"], seed, replica["per_task_scores"]
+            )
+        detail = server.collect_node_detail(self.repo, "view", node["id"])
+        rows = {row["task"]: row for row in detail["tasks"]}
+        self.assertEqual(list(rows), list(fixtures.TASKS))
+        for task, protocol_mean in node["per_task"].items():
+            row = rows[task]
+            self.assertEqual(row["status"], "ok")
+            self.assertEqual(row["seeds_scored"], len(replicas))
+            self.assertAlmostEqual(row["final_top1"], protocol_mean)
+            self.assertAlmostEqual(row["initial_top1"], protocol_mean / 2)
+            self.assertAlmostEqual(row["auc"], protocol_mean * 0.8)
+        self.assertIn("finished", detail["logs"]["tail"][0]["text"])
+
+    def test_only_the_seeds_the_protocol_counted_enter_a_row(self) -> None:
+        """A replica the protocol rejected is shown but never averaged in."""
+        node, replicas = self.scored_node()
+        for seed, replica in replicas.items():
+            publish_evaluator_summary(
+                self.repo, "view", node["id"], seed, replica["per_task_scores"]
+            )
+        publish_evaluator_summary(
+            self.repo, "view", node["id"], 99, {task: 0.99 for task in fixtures.TASKS}
+        )
+        detail = server.collect_node_detail(self.repo, "view", node["id"])
+        for row in detail["tasks"]:
+            self.assertEqual(row["seeds_recorded"], len(replicas) + 1)
+            self.assertEqual(row["seeds_scored"], len(replicas))
+            self.assertEqual(row["uncounted_seeds"], [99])
+            self.assertAlmostEqual(row["final_top1"], node["per_task"][row["task"]])
+
+    def test_a_failed_task_reports_its_error_instead_of_a_score(self) -> None:
+        node, replicas = self.scored_node()
+        for seed, replica in replicas.items():
+            publish_evaluator_summary(
+                self.repo,
+                "view",
+                node["id"],
+                seed,
+                replica["per_task_scores"],
+                failing_task="deco_hop",
+            )
+        detail = server.collect_node_detail(self.repo, "view", node["id"])
+        failed = next(row for row in detail["tasks"] if row["task"] == "deco_hop")
+        self.assertEqual(failed["status"], "buggy")
+        self.assertEqual(failed["seeds_scored"], 0)
+        self.assertIsNone(failed["initial_top1"])
+        self.assertIsNone(failed["final_top1"])
+        self.assertIsNone(failed["auc"])
+        self.assertEqual(failed["errors"], ["candidate did not exit after stop"])
+
+    def test_a_node_without_evaluator_artifacts_reports_no_rows(self) -> None:
+        snapshot = server.collect_snapshot(self.repo, "view")
+        detail = server.collect_node_detail(self.repo, "view", snapshot["nodes"][0]["id"])
+        self.assertEqual(
+            [row["task"] for row in detail["tasks"]], list(fixtures.TASKS)
+        )
+        self.assertTrue(all(row["status"] == "missing" for row in detail["tasks"]))
+        self.assertTrue(all(row["auc"] is None for row in detail["tasks"]))
+
+    def test_the_resource_pool_is_keyed_by_device(self) -> None:
+        snapshot = server.collect_snapshot(self.repo, "view")
+        pool = snapshot["resources"]["cuda"]
+        self.assertEqual(pool["capacity"], len(snapshot["slots"]))
+        self.assertEqual(pool["used"] + pool["available"], pool["capacity"])
+        self.assertEqual(
+            pool["profile"]["cpu_cores"], self.campaign.snapshot["settings"]["slot_cpu_cores"]
+        )
+
+    def test_the_status_key_matches_the_protocol_status(self) -> None:
+        snapshot = server.collect_snapshot(self.repo, "view")
+        for node in snapshot["nodes"]:
+            self.assertIn(node["status_key"], {"ok", "buggy", "retryable", "unknown"})
+            self.assertEqual(
+                node["status"], server.STATUS_LABEL.get(node["status_key"], "UNKNOWN")
+            )
 
     def test_an_unknown_node_is_absent_rather_than_invented(self) -> None:
         self.assertIsNone(server.collect_node_detail(self.repo, "view", "n-000000000000"))

@@ -169,14 +169,15 @@
             <dl class="candidate-facts">
               <div><dt>Device</dt><dd id="candidate-device">—</dd></div>
               <div><dt>Parent</dt><dd id="candidate-parent">—</dd></div>
-              <div><dt>Branch</dt><dd id="candidate-branch">—</dd></div>
+              <div><dt>Lineage</dt><dd id="candidate-branch">—</dd></div>
               <div><dt>Artifacts</dt><dd id="candidate-artifact">—</dd></div>
               <div><dt>Research use</dt><dd id="candidate-trust">—</dd></div>
             </dl>
 
             <section class="inspector-section">
-              <h4>Method pair</h4>
-              <p id="candidate-pair">—</p>
+              <h4>Method</h4>
+              <p id="candidate-method">—</p>
+              <p id="candidate-pair" class="inspector-note">—</p>
             </section>
             <section class="inspector-section">
               <h4>Method provenance</h4>
@@ -193,6 +194,10 @@
 
             <section class="inspector-section">
               <h4>Five-task result</h4>
+              <p id="task-table-note" class="inspector-note">
+                Mean over the Evaluation Replicas the protocol counted. A rejected
+                replica is still listed under Seeds but never averaged in.
+              </p>
               <div class="table-wrap">
                 <table class="task-table">
                   <thead>
@@ -202,6 +207,7 @@
                       <th>Initial</th>
                       <th>Final</th>
                       <th>AUC</th>
+                      <th>Seeds</th>
                     </tr>
                   </thead>
                   <tbody id="task-table-body"></tbody>

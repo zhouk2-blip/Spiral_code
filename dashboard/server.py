@@ -24,6 +24,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from scripts.policy_core import ProtocolError, read_json, utc_now  # noqa: E402
 from scripts.policy_core.evidence import Ledger  # noqa: E402
+from scripts.policy_core.execution import iter_summaries  # noqa: E402
 
 STATIC_ROOT = Path(__file__).resolve().parent / "static"
 RUN_TAG_PATTERN = re.compile(r"[A-Za-z0-9._-]+")
@@ -35,6 +36,9 @@ CONTENT_TYPES = {
     ".json": "application/json; charset=utf-8",
 }
 STATUS_LABEL = {"ok": "OK", "buggy": "BUGGY", "retryable": "RETRYABLE"}
+STATUS_RANK = ("buggy", "retryable", "missing", "ok")
+LOG_TAIL_LINES = 240
+LOG_TAIL_BYTES = 96_000
 
 
 @dataclass(frozen=True)
@@ -130,25 +134,69 @@ def node_checks(record: Mapping[str, Any]) -> list[Check]:
     return checks
 
 
+def method_provenance(proposal: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The Idea role's citations for the Method Lineage this node belongs to.
+
+    The protocol records them once, on the lineage, because every node in a
+    lineage inherits the same bound method. The viewer therefore reads them from
+    the lineage rather than expecting each node to repeat them.
+    """
+    method_name = str(proposal.get("method_name") or "the bound method")
+    references = []
+    for reference in proposal.get("references") or []:
+        if not isinstance(reference, Mapping):
+            continue
+        citation = str(reference.get("citation") or "").strip()
+        url = reference.get("url")
+        references.append(
+            {
+                "title": citation or str(url or "Untitled reference"),
+                "citation": citation,
+                "url": str(url) if url else "",
+                "kind": str(reference.get("kind") or "reference"),
+                "supports": method_name,
+            }
+        )
+    return references
+
+
+def research_use(record: Mapping[str, Any]) -> str:
+    """How the protocol may use this node, in the protocol's own vocabulary."""
+    eligibility = str(record.get("anchor_eligibility") or "not recorded")
+    mechanism = str(record.get("mechanism_result") or "not analysed")
+    return f"{eligibility} anchor / mechanism {mechanism}"
+
+
 def project_node(
-    record: Mapping[str, Any], root: Path, anchors: Mapping[str, str]
+    record: Mapping[str, Any],
+    root: Path,
+    anchors: Mapping[str, str],
+    lineages: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     node_id = str(record["node_id"])
     aggregate = record.get("aggregate_score") or {}
     intent = record.get("research_intent") or {}
     activation = record.get("activation_evidence") or {}
+    execution_status = str(record.get("execution_status") or "unknown")
+    lineage_id = record.get("lineage_id")
+    lineage = ((lineages or {}).get(str(lineage_id or "")) or {}) if lineage_id else {}
+    proposal = lineage.get("method_proposal") or {}
+    method_name = str(proposal.get("method_name") or "")
+    signature = str(intent.get("mechanism_signature") or record.get("mechanism_signature") or "")
+    branches = [value for value in (lineage_id, method_name, record.get("layer_id")) if value]
     return {
         "id": node_id,
         "short_id": node_id[2:8],
         "parent": record.get("parent_id"),
-        "lineage_id": record.get("lineage_id"),
+        "lineage_id": lineage_id,
         "stage": record.get("stage"),
         "operator": record.get("role"),
         "layer_id": record.get("layer_id"),
         "profile_epoch": record.get("profile_epoch"),
         "code_hash": record.get("code_hash"),
         "device": "cuda",
-        "status": STATUS_LABEL.get(str(record.get("execution_status")), "UNKNOWN"),
+        "status": STATUS_LABEL.get(execution_status, "UNKNOWN"),
+        "status_key": execution_status if execution_status in STATUS_LABEL else "unknown",
         "score": aggregate.get("macro_mean"),
         "score_std": aggregate.get("macro_std"),
         "seeds": record.get("evaluations") or [],
@@ -160,13 +208,114 @@ def project_node(
         "is_anchor": node_id in set(anchors.values()),
         "hypothesis": str(intent.get("mechanism") or ""),
         "finding": str(activation.get("implementation_receipt") or ""),
-        "pair": str((intent.get("mechanism_signature") or "")),
+        "pair": signature,
+        "method_name": method_name,
+        "method_thesis": str(proposal.get("method_thesis") or ""),
+        "method_tags": proposal.get("method_tags") or {},
+        "method_references": method_provenance(proposal),
+        "branches": branches,
+        "research_trust": research_use(record),
         "retained_mechanisms": record.get("retained_mechanisms") or [],
         "source_complexity": record.get("source_complexity"),
         "oracle_calls": record.get("oracle_usage"),
         "checks": [check.as_dict() for check in node_checks(record)],
         "artifact_dir": str(root.parent / "nodes" / node_id),
     }
+
+
+def _mean(values: list[Any]) -> float | None:
+    numbers = [float(value) for value in values if isinstance(value, (int, float))]
+    return sum(numbers) / len(numbers) if numbers else None
+
+
+def _worst_status(statuses: list[str]) -> str:
+    for candidate in STATUS_RANK:
+        if candidate in statuses:
+            return candidate
+    return "missing"
+
+
+def node_task_table(
+    repo: Path,
+    run_tag: str,
+    node_id: str,
+    task_ids: list[str],
+    counted_seeds: set[int],
+) -> list[dict[str, Any]]:
+    """One row per benchmark task, with the evaluator's own per-task numbers.
+
+    ``initial_top1``, ``final_top1`` and ``auc`` are recorded by the evaluator in
+    ``runs/RUN_TAG/nodes/NODE_ID/seed-N/summary.json``; the node record keeps only
+    the macro score and the per-task final mean. A row averages exactly the seeds
+    the protocol counted, which is why its ``final_top1`` reproduces the node's
+    own ``per_task_mean``. A seed whose Evaluation Replica failed still appears
+    under ``per_seed``, marked uncounted, so nothing recorded is hidden.
+    """
+    artifact_root = repo / "runs" / run_tag / "nodes" / node_id
+    by_task: dict[str, list[dict[str, Any]]] = {}
+    for seed, summary in iter_summaries(artifact_root):
+        for entry in summary.get("tasks") or []:
+            if not isinstance(entry, Mapping):
+                continue
+            name = str(entry.get("task") or "")
+            if not name:
+                continue
+            status = str(entry.get("status") or "missing")
+            by_task.setdefault(name, []).append(
+                {
+                    "seed": seed,
+                    "status": status,
+                    "counted": seed in counted_seeds and status == "ok",
+                    "initial_top1": entry.get("initial_top1"),
+                    "final_top1": entry.get("final_top1"),
+                    "auc": entry.get("auc"),
+                    "improvement": entry.get("improvement"),
+                    "oracle_calls": entry.get("oracle_calls"),
+                    "error": str(entry.get("error") or ""),
+                }
+            )
+
+    ordered = [task for task in task_ids if task in by_task]
+    ordered += [task for task in sorted(by_task) if task not in set(task_ids)]
+    ordered += [task for task in task_ids if task not in by_task]
+
+    rows = []
+    for name in ordered:
+        seeds = sorted(by_task.get(name, []), key=lambda item: item["seed"])
+        counted = [item for item in seeds if item["counted"]]
+        rows.append(
+            {
+                "task": name,
+                "status": _worst_status([item["status"] for item in seeds]),
+                "seeds_scored": len(counted),
+                "seeds_recorded": len(seeds),
+                "uncounted_seeds": [item["seed"] for item in seeds if not item["counted"]],
+                "initial_top1": _mean([item["initial_top1"] for item in counted]),
+                "final_top1": _mean([item["final_top1"] for item in counted]),
+                "auc": _mean([item["auc"] for item in counted]),
+                "improvement": _mean([item["improvement"] for item in counted]),
+                "errors": sorted({item["error"] for item in seeds if item["error"]}),
+                "per_seed": seeds,
+            }
+        )
+    return rows
+
+
+def read_log_tail(path: Path) -> str:
+    """A bounded tail of one evaluator run log; the viewer never streams a file."""
+    try:
+        with path.open("rb") as handle:
+            handle.seek(0, 2)
+            size = handle.tell()
+            handle.seek(max(0, size - LOG_TAIL_BYTES))
+            body = handle.read()
+    except OSError:
+        return ""
+    text = body.decode("utf-8", errors="replace")
+    if size > LOG_TAIL_BYTES:
+        text = text.split("\n", 1)[-1]
+    lines = text.splitlines()[-LOG_TAIL_LINES:]
+    return "\n".join(lines)
 
 
 def layout(nodes: list[dict[str, Any]]) -> None:
@@ -235,9 +384,31 @@ def read_events(root: Path, count: int = 60) -> list[dict[str, Any]]:
     return list(reversed(events))
 
 
+def resource_pools(
+    snapshot: Mapping[str, Any], slots: list[dict[str, Any]]
+) -> dict[str, dict[str, Any]]:
+    """Capacity keyed by device, which is how the viewer reads a pool."""
+    settings = snapshot.get("settings") or {}
+    capacity = len(slots)
+    used = sum(1 for slot in slots if slot["state"] == "busy")
+    return {
+        "cuda": {
+            "capacity": capacity,
+            "used": used,
+            "available": max(0, capacity - used),
+            "profile": {
+                "cpu_cores": settings.get("slot_cpu_cores"),
+                "gpu_count": settings.get("slot_gpu_count"),
+                "memory_mb": settings.get("slot_memory_mb"),
+                "enforcement": settings.get("slot_resource_enforcement"),
+            },
+        }
+    }
+
+
 def read_slots(repo: Path, snapshot: Mapping[str, Any]) -> list[dict[str, Any]]:
     slots = []
-    for index in range(len(snapshot["settings"]["assigned_gpu_ids"])):
+    for index in range(len(snapshot["settings"].get("assigned_gpu_ids") or [])):
         record = read_json(repo / ".slots" / f"slot-{index}.json", {}) or {}
         ticket_id = record.get("ticket_id")
         ticket = (snapshot.get("tickets") or {}).get(str(ticket_id or ""), {})
@@ -294,7 +465,8 @@ def collect_snapshot(repo: Path, requested: str | None) -> dict[str, Any]:
         for lineage_id, lineage in (snapshot.get("lineages") or {}).items()
         if lineage.get("anchor")
     }
-    nodes = [project_node(record, root, anchors) for record in records.values()]
+    lineages = snapshot.get("lineages") or {}
+    nodes = [project_node(record, root, anchors, lineages) for record in records.values()]
     layout(nodes)
     on_path = anchor_path(snapshot, {node["id"]: node for node in nodes})
     for node in nodes:
@@ -304,8 +476,13 @@ def collect_snapshot(repo: Path, requested: str | None) -> dict[str, Any]:
     best = max(ranked, key=lambda node: node["score"], default=None)
     slots = read_slots(repo, snapshot) if snapshot.get("settings") else []
     issues = [
-        {"severity": check["severity"], "message": f"{node['short_id']}: {check['message']}",
-         "code": check["code"], "node_id": node["id"]}
+        {
+            "severity": check["severity"],
+            "label": node["short_id"],
+            "message": check["message"],
+            "code": check["code"],
+            "node_id": node["id"],
+        }
         for node in nodes
         for check in node["checks"]
         if check["severity"] in {"warn", "error"}
@@ -321,7 +498,7 @@ def collect_snapshot(repo: Path, requested: str | None) -> dict[str, Any]:
         "profile_epoch": snapshot.get("profile_epoch"),
         "research_direction": snapshot.get("research_direction"),
         "saturation_notice": snapshot.get("saturation_notice"),
-        "lineages": snapshot.get("lineages") or {},
+        "lineages": lineages,
         "anchors": anchors,
         "blueprints": blueprints,
         "blueprint_versions": {
@@ -331,10 +508,7 @@ def collect_snapshot(repo: Path, requested: str | None) -> dict[str, Any]:
         "clusters": _load_clusters(root),
         "nodes": nodes,
         "slots": slots,
-        "resources": [
-            {"device": slot["device"], "state": slot["state"], "slot": slot["slot"]}
-            for slot in slots
-        ],
+        "resources": resource_pools(snapshot, slots),
         "events": read_events(root),
         "issues": issues,
         "best_node_id": best["id"] if best else None,
@@ -367,7 +541,15 @@ def collect_node_detail(repo: Path, run_tag: str, node_id: str) -> dict[str, Any
         for lineage_id, lineage in (snapshot.get("lineages") or {}).items()
         if lineage.get("anchor")
     }
-    detail = project_node(record, root, anchors)
+    detail = project_node(record, root, anchors, snapshot.get("lineages") or {})
+    task_ids = [str(task) for task in ((snapshot.get("settings") or {}).get("task_ids") or [])]
+    replicas = load_replicas(root, node_id)
+    counted_seeds = {
+        int(replica["seed"])
+        for replica in replicas
+        if replica.get("execution_status") == "ok"
+    }
+    detail["tasks"] = node_task_table(repo, run_tag, node_id, task_ids, counted_seeds)
     detail["research_intent"] = record.get("research_intent")
     detail["activation_evidence"] = record.get("activation_evidence")
     detail["observation"] = read_json(root / "curate" / "observations" / f"{node_id}.json")
@@ -381,11 +563,16 @@ def collect_node_detail(repo: Path, run_tag: str, node_id: str) -> dict[str, Any
             "oracle_receipt": replica["oracle_receipt"],
             "resource_receipt": replica["resource_receipt"],
         }
-        for replica in load_replicas(root, node_id)
+        for replica in replicas
     ]
     logs = repo / "runs" / run_tag / "nodes" / node_id
+    log_paths = sorted(logs.glob("seed-*/run.log"))
     detail["logs"] = {
-        "run": sorted(str(path.relative_to(repo)) for path in logs.glob("seed-*/run.log"))
+        "run": [str(path.relative_to(repo)) for path in log_paths],
+        "tail": [
+            {"path": str(path.relative_to(repo)), "text": read_log_tail(path)}
+            for path in log_paths
+        ],
     }
     return detail
 
