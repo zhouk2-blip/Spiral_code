@@ -265,6 +265,7 @@ def node_task_table(
     node_id: str,
     task_ids: list[str],
     counted_seeds: set[int],
+    seed_kinds: Mapping[int, str] | None = None,
 ) -> list[dict[str, Any]]:
     """One row per benchmark task, with the evaluator's own per-task numbers.
 
@@ -274,7 +275,13 @@ def node_task_table(
     the protocol counted, which is why its ``final_top1`` reproduces the node's
     own ``per_task_mean``. A seed whose Evaluation Replica failed still appears
     under ``per_seed``, marked uncounted, so nothing recorded is hidden.
+
+    ``per_seed`` carries each seed's own numbers beside the mean, because a
+    three-seed mean hides whether the seeds agreed. It also carries
+    ``seed_kind``, so a reader can tell a Search Seed from a Confirmation Seed
+    rather than inferring it from the number.
     """
+    kinds = dict(seed_kinds or {})
     artifact_root = repo / "runs" / run_tag / "nodes" / node_id
     by_task: dict[str, list[dict[str, Any]]] = {}
     for seed, summary in iter_summaries(artifact_root):
@@ -288,6 +295,7 @@ def node_task_table(
             by_task.setdefault(name, []).append(
                 {
                     "seed": seed,
+                    "seed_kind": kinds.get(seed, "search"),
                     "status": status,
                     "counted": seed in counted_seeds and status == "ok",
                     "initial_top1": entry.get("initial_top1"),
@@ -573,7 +581,14 @@ def collect_node_detail(repo: Path, run_tag: str, node_id: str) -> dict[str, Any
         for replica in replicas
         if replica.get("execution_status") == "ok"
     }
-    detail["tasks"] = node_task_table(repo, run_tag, node_id, task_ids, counted_seeds)
+    detail["tasks"] = node_task_table(
+        repo,
+        run_tag,
+        node_id,
+        task_ids,
+        counted_seeds,
+        {int(replica["seed"]): str(replica.get("seed_kind") or "search") for replica in replicas},
+    )
     detail["research_intent"] = record.get("research_intent")
     detail["activation_evidence"] = record.get("activation_evidence")
     detail["observation"] = read_json(root / "curate" / "observations" / f"{node_id}.json")

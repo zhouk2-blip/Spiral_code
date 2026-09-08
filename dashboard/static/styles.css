@@ -1686,3 +1686,37 @@ footer {
   line-height: 1.55;
   white-space: pre;
 }
+
+/* Per-seed rows under each task mean ------------------------------------ */
+
+/* The task row carries the mean the protocol ranks by, so it leads; the seed
+   rows sit under it, subordinate but fully legible. */
+.task-table .task-row td {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.task-table .task-row td:first-child {
+  border-top: 1px solid var(--rule);
+}
+
+.task-table .seed-row td {
+  padding-top: 1px;
+  padding-bottom: 1px;
+  color: var(--ink-soft);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.task-table .seed-row td:first-child {
+  padding-left: 14px;
+  color: var(--ink-faint);
+  font-family: var(--mono);
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+/* A replica the mean excluded is dimmed, never hidden. */
+.task-table .seed-uncounted td {
+  color: var(--ink-faint);
+}

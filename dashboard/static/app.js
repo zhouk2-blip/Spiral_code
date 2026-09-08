@@ -895,6 +895,7 @@ function renderTaskRows(tasks) {
   elements.taskTableBody.replaceChildren();
   tasks.forEach((task) => {
     const row = document.createElement("tr");
+    row.className = "task-row";
     const scored = Number(task.seeds_scored ?? 0);
     const recorded = Number(task.seeds_recorded ?? 0);
     const values = [
@@ -918,6 +919,46 @@ function renderTaskRows(tasks) {
       }
       row.append(cell);
     });
+    elements.taskTableBody.append(row);
+    renderSeedRows(task);
+  });
+}
+
+//: The mean is the number the protocol ranks by, but it hides whether the
+//: seeds agreed. Each seed's own result sits under its task, and a seed the
+//: mean excluded is still shown, marked, rather than silently dropped.
+function renderSeedRows(task) {
+  (task.per_seed || []).forEach((entry) => {
+    const row = document.createElement("tr");
+    row.className = entry.counted ? "seed-row" : "seed-row seed-uncounted";
+
+    const label = document.createElement("td");
+    label.textContent =
+      entry.seed_kind === "confirmation"
+        ? `seed ${entry.seed} · confirmation`
+        : `seed ${entry.seed}`;
+    row.append(label);
+
+    const status = document.createElement("td");
+    status.textContent = entry.status;
+    status.className = `task-${entry.status}`;
+    if (entry.error) status.title = entry.error;
+    row.append(status);
+
+    [entry.initial_top1, entry.final_top1, entry.auc].forEach((value) => {
+      const cell = document.createElement("td");
+      cell.textContent = formatScore(value, 3);
+      row.append(cell);
+    });
+
+    const note = document.createElement("td");
+    if (!entry.counted) {
+      note.textContent = "uncounted";
+      note.className = "task-missing";
+      note.title = "Recorded, but not averaged into the task mean.";
+    }
+    row.append(note);
+
     elements.taskTableBody.append(row);
   });
 }

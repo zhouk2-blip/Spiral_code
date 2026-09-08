@@ -294,3 +294,53 @@ class DashboardTest(unittest.TestCase):
     def test_a_node_without_a_molecular_assessment_projects_none(self) -> None:
         snapshot = server.collect_snapshot(self.repo, "view")
         self.assertTrue(all("molecular" in node for node in snapshot["nodes"]))
+
+
+    def seeded_detail(self, *, extra_seed: int | None = None) -> dict:
+        """A node with published evaluator output on every counted seed."""
+        node, replicas = self.scored_node()
+        for seed, replica in replicas.items():
+            publish_evaluator_summary(
+                self.repo, "view", node["id"], seed, replica["per_task_scores"]
+            )
+        if extra_seed is not None:
+            publish_evaluator_summary(
+                self.repo,
+                "view",
+                node["id"],
+                extra_seed,
+                {task: 0.99 for task in fixtures.TASKS},
+            )
+        return server.collect_node_detail(self.repo, "view", node["id"])
+
+    def test_each_task_row_carries_every_seed_beside_the_mean(self) -> None:
+        """A multi-seed mean hides disagreement, so each seed stays visible."""
+        detail = self.seeded_detail()
+        rows = [row for row in detail["tasks"] if row["per_seed"]]
+        self.assertTrue(rows)
+        for row in rows:
+            self.assertEqual(len(row["per_seed"]), row["seeds_recorded"])
+            for entry in row["per_seed"]:
+                self.assertIn("seed", entry)
+                self.assertIn("final_top1", entry)
+                self.assertIn(entry["seed_kind"], {"search", "confirmation"})
+
+    def test_the_task_mean_averages_exactly_the_counted_seeds(self) -> None:
+        """The row's mean must reproduce from the seeds the row itself shows."""
+        detail = self.seeded_detail(extra_seed=99)
+        for row in detail["tasks"]:
+            counted = [item for item in row["per_seed"] if item["counted"]]
+            self.assertEqual(len(counted), row["seeds_scored"])
+            values = [item["final_top1"] for item in counted if item["final_top1"] is not None]
+            self.assertTrue(values)
+            self.assertAlmostEqual(row["final_top1"], sum(values) / len(values), places=9)
+
+    def test_a_seed_the_mean_excluded_is_still_listed(self) -> None:
+        """Hiding a rejected replica would hide evidence the campaign recorded."""
+        detail = self.seeded_detail(extra_seed=99)
+        for row in detail["tasks"]:
+            listed = {item["seed"] for item in row["per_seed"]}
+            self.assertEqual(row["uncounted_seeds"], [99])
+            self.assertIn(99, listed)
+            excluded = next(item for item in row["per_seed"] if item["seed"] == 99)
+            self.assertFalse(excluded["counted"])
