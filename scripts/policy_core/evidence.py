@@ -139,6 +139,7 @@ class Ledger:
         if analysis is not None:
             report = validate_payload("analysis_report", dict(analysis), label="analysis report")
             node["activation_evidence"] = {
+                "finding_summary": report["finding_summary"],
                 "observable_measurements": report["observable_measurements"],
                 "implementation_receipt": report.get("implementation_receipt"),
                 "falsifier_status": report["falsifier_status"],
@@ -151,6 +152,12 @@ class Ledger:
             )
             node["retained_mechanisms"] = list(
                 report.get("retained_mechanisms") or node.get("retained_mechanisms") or []
+            )
+
+        molecular = completed_result.get("molecular")
+        if molecular is not None:
+            node["molecular_assessment"] = validate_payload(
+                "molecular_report", dict(molecular), label="molecular report"
             )
 
         self._refresh(node, snapshot)
@@ -223,6 +230,8 @@ class Ledger:
             "implementation_receipt": (node.get("activation_evidence") or {}).get(
                 "implementation_receipt"
             ),
+            "finding_summary": (node.get("activation_evidence") or {}).get("finding_summary"),
+            "molecular_assessment": node.get("molecular_assessment"),
             "activation_evidence": node.get("activation_evidence"),
             "mechanism_result": node.get("mechanism_result") or "inconclusive",
             "replica_scores": {
@@ -442,6 +451,7 @@ class Ledger:
             "evaluations": [],
             "aggregate_score": None,
             "activation_evidence": None,
+            "molecular_assessment": None,
             "mechanism_result": None,
             "anchor_eligibility": None,
             "retained_mechanisms": list(result.get("retained_mechanisms") or []),

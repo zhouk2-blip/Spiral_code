@@ -318,6 +318,7 @@
       "required": [
         "activation_observables",
         "applicability_conditions",
+        "approach",
         "expected_score_effect",
         "falsifier",
         "implementation_change",
@@ -331,6 +332,9 @@
         "observed_bottleneck": {
           "type": "string",
           "minLength": 20
+        },
+        "approach": {
+          "$ref": "#/$defs/intent_approach"
         },
         "mechanism": {
           "type": "string",
@@ -812,6 +816,13 @@
         },
         "task_safe": {
           "type": "boolean"
+        },
+        "molecular_assessment": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "The molecular role's assessment of the SMILES this node proposed."
         }
       }
     },
@@ -821,6 +832,7 @@
       "additionalProperties": false,
       "required": [
         "falsifier_status",
+        "finding_summary",
         "mechanism_result",
         "node_id",
         "observable_measurements",
@@ -833,6 +845,9 @@
         },
         "mechanism_result": {
           "$ref": "#/$defs/mechanism_result"
+        },
+        "finding_summary": {
+          "$ref": "#/$defs/finding_summary"
         },
         "observable_measurements": {
           "type": "array",
@@ -879,7 +894,8 @@
         },
         "implementation_receipt": {
           "type": "string",
-          "minLength": 10
+          "minLength": 10,
+          "description": "The forensic provenance trail: where in the source and the logs the mechanism can be seen executing. It is an audit record, not a summary, and is never the text a human reads first."
         },
         "falsifier_status": {
           "enum": [
@@ -1347,6 +1363,20 @@
         "recorded_at": {
           "type": "string",
           "minLength": 1
+        },
+        "finding_summary": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "The Analyze role's human-readable finding, carried into the ledger."
+        },
+        "molecular_assessment": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "The molecular role's assessment, carried into the ledger."
         }
       }
     },
@@ -2325,6 +2355,234 @@
         "completed_at": {
           "type": "string",
           "minLength": 1
+        }
+      }
+    },
+    "intent_approach": {
+      "type": "object",
+      "description": "The plan in plain language, written before the run, in two halves: the method this node takes as its reference, and what this node does on top of it. It is what a reader sees first on the dashboard, so it carries no code identifiers it does not need and no pre-registration bookkeeping.",
+      "additionalProperties": false,
+      "required": [
+        "method_basis",
+        "novelty"
+      ],
+      "properties": {
+        "method_basis": {
+          "type": "string",
+          "minLength": 40,
+          "description": "The reference this node builds on, and how that reference actually works. For a root, the proposed method and the published work it is anchored in. For a Child, the Parent Algorithm Node: what its algorithm does, including the mechanisms earlier Children already added. Explain it in the terms a researcher outside this lineage would use, not by node id or file layout."
+        },
+        "novelty": {
+          "type": "string",
+          "minLength": 40,
+          "description": "What this node adds on top of that reference, and why it is new. For a root, what this implementation commits to that the published method leaves open. For a Child, the one mechanism it adds to the Parent and what makes it different from what siblings have already tried."
+        }
+      }
+    },
+    "finding_summary": {
+      "type": "object",
+      "description": "The human-readable finding, written after the run. The change itself is already stated by the Research Intent's approach, so this carries only what came of making it. Only the headline is length-bound, because it is a one-line dashboard element; the body is as long as the result needs.",
+      "additionalProperties": false,
+      "required": [
+        "headline",
+        "results",
+        "insights"
+      ],
+      "properties": {
+        "headline": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 160,
+          "description": "One line naming the outcome, readable on its own in a list."
+        },
+        "results": {
+          "type": "string",
+          "minLength": 20,
+          "description": "What came of the change: what the observables and the scores did, in real quantities and real directions."
+        },
+        "insights": {
+          "type": "string",
+          "minLength": 20,
+          "description": "What the campaign now understands that it did not before, and what the result still leaves open."
+        }
+      }
+    },
+    "molecular_report": {
+      "type": "object",
+      "description": "Molecular output assessment. It reads the SMILES the node actually proposed and describes the chemistry they show. It never scores, never selects, and never names a benchmark objective inside transferable guidance, because the optimizer it feeds is task-agnostic by contract.",
+      "additionalProperties": false,
+      "required": [
+        "node_id",
+        "headline",
+        "chemistry_quality",
+        "per_task",
+        "transferable_gaps"
+      ],
+      "properties": {
+        "node_id": {
+          "$ref": "#/$defs/node_id"
+        },
+        "headline": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 160,
+          "description": "One line on what this node's molecules look like."
+        },
+        "overall_character": {
+          "type": "string",
+          "minLength": 40,
+          "description": "The chemistry the generator produced, across every task."
+        },
+        "chemistry_quality": {
+          "type": "object",
+          "description": "Compact judgements the dashboard renders as chips. Each is the agent's reading of the molecules it was shown, not a computed metric.",
+          "additionalProperties": false,
+          "required": [
+            "ring_systems",
+            "aromaticity",
+            "synthetic_plausibility",
+            "drug_likeness",
+            "structural_diversity"
+          ],
+          "properties": {
+            "ring_systems": {
+              "enum": [
+                "absent",
+                "sparse",
+                "typical",
+                "rich"
+              ],
+              "description": "How much ring chemistry the emitted molecules carry."
+            },
+            "aromaticity": {
+              "enum": [
+                "absent",
+                "sparse",
+                "typical",
+                "rich"
+              ],
+              "description": "How much aromatic character the emitted molecules carry."
+            },
+            "synthetic_plausibility": {
+              "enum": [
+                "implausible",
+                "questionable",
+                "plausible"
+              ],
+              "description": "Whether a chemist would call these makeable."
+            },
+            "drug_likeness": {
+              "enum": [
+                "absent",
+                "weak",
+                "moderate",
+                "strong"
+              ],
+              "description": "How close the molecules sit to ordinary medicinal chemistry."
+            },
+            "structural_diversity": {
+              "enum": [
+                "collapsed",
+                "narrow",
+                "moderate",
+                "broad"
+              ],
+              "description": "Whether the search explored or converged on one motif."
+            }
+          }
+        },
+        "per_task": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "description": "One entry per benchmark task whose trajectory was read.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "task",
+              "generated_character",
+              "missing_features",
+              "cited_smiles"
+            ],
+            "properties": {
+              "task": {
+                "type": "string",
+                "minLength": 1
+              },
+              "generated_character": {
+                "type": "string",
+                "minLength": 20,
+                "description": "What the molecules for this task actually look like."
+              },
+              "score_gradient_reading": {
+                "type": "string",
+                "minLength": 20,
+                "description": "What separates the higher-scoring molecules from the lower ones, read from the trajectory alone."
+              },
+              "missing_features": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10,
+                "items": {
+                  "type": "string",
+                  "minLength": 10
+                },
+                "description": "Chemical features the objective appears to reward that these molecules do not show."
+              },
+              "liabilities": {
+                "type": "array",
+                "maxItems": 10,
+                "items": {
+                  "type": "string",
+                  "minLength": 10
+                },
+                "description": "Features present that a chemist would object to."
+              },
+              "cited_smiles": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 12,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Molecules quoted as evidence. Every one must appear in the molecular digest the brief supplied."
+              }
+            }
+          }
+        },
+        "transferable_gaps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "description": "The task-agnostic part, and the only part a later Research Intent may act on. A gap that names a benchmark objective is rejected.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "gap",
+              "evidence",
+              "generator_implication"
+            ],
+            "properties": {
+              "gap": {
+                "type": "string",
+                "minLength": 15,
+                "description": "One chemical capability the generator does not show."
+              },
+              "evidence": {
+                "type": "string",
+                "minLength": 20,
+                "description": "What in the molecules supports that reading."
+              },
+              "generator_implication": {
+                "type": "string",
+                "minLength": 20,
+                "description": "What a task-agnostic generator would have to change, stated without naming any objective."
+              }
+            }
+          }
         }
       }
     }

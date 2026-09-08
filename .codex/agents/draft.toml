@@ -50,6 +50,19 @@ Return one `research_intent` JSON object. `oracle_suggestion_batch_size` must
 equal `stage_profile.suggestion_batch_size`, and `minimum_mean_effect` must be
 at least `context.minimum_mean_effect`. Do not implement or run anything.
 
+Its `approach` is the plain-language plan a reader sees first on the dashboard.
+You are a root, so your reference is the published method itself.
+
+`method_basis` says how the method in `focus.method_proposal` actually works,
+including the published work it is anchored in, in the terms a researcher
+outside this lineage would use. A reader who has never seen that paper should
+finish the paragraph understanding the mechanism.
+
+`novelty` says what this implementation commits to that the published method
+leaves open: the concrete design choices you had to make, and why they are the
+interesting ones. Write both for a person, with no file paths, hashes, or bare
+node ids.
+
 ## `apply`
 
 Write `focus.artifacts.candidate_source` and nothing else. Treat the bound

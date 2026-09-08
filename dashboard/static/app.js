@@ -92,8 +92,19 @@ const elements = {
   candidateMethod: document.getElementById("candidate-method"),
   candidatePair: document.getElementById("candidate-pair"),
   candidateReferences: document.getElementById("candidate-references"),
+  candidateApproach: document.getElementById("candidate-approach"),
   candidateHypothesis: document.getElementById("candidate-hypothesis"),
+  candidateHypothesisWrap: document.getElementById("candidate-hypothesis-wrap"),
   candidateFinding: document.getElementById("candidate-finding"),
+  candidateFindingHeadline: document.getElementById("candidate-finding-headline"),
+  candidateReceiptWrap: document.getElementById("candidate-receipt-wrap"),
+  candidateReceipt: document.getElementById("candidate-receipt"),
+  molecularHeadline: document.getElementById("candidate-molecular-headline"),
+  molecularChips: document.getElementById("candidate-molecular-chips"),
+  molecularCharacter: document.getElementById("candidate-molecular-character"),
+  molecularGaps: document.getElementById("candidate-molecular-gaps"),
+  molecularTasksWrap: document.getElementById("candidate-molecular-tasks-wrap"),
+  molecularTasks: document.getElementById("candidate-molecular-tasks"),
   taskTableBody: document.getElementById("task-table-body"),
   taskTableNote: document.getElementById("task-table-note"),
   candidateChecks: document.getElementById("candidate-checks"),
@@ -142,6 +153,169 @@ function formatScore(value, digits = 4) {
 function compactId(value) {
   if (!value || value === "root") return value || "—";
   return String(value).slice(0, 10);
+}
+
+function labelledBlocks(target, pairs) {
+  pairs.forEach(([label, text]) => {
+    if (!text) return;
+    const block = document.createElement("p");
+    const lead = document.createElement("strong");
+    lead.textContent = `${label}. `;
+    block.append(lead, document.createTextNode(String(text)));
+    target.append(block);
+  });
+}
+
+//: The plan, before the run: the method this node builds on, and what it does
+//: that is new. The pre-registered mechanism is the protocol's own wording and
+//: stays folded away, because it is a contract, not an explanation.
+function renderApproach(node) {
+  elements.candidateApproach.replaceChildren();
+  const approach = node.approach;
+
+  if (approach) {
+    // A root builds on a published method; every later node builds on its Parent.
+    // Naming the reference is the whole point of the field, so the label says which.
+    const reference = node.parent ? "Parent method" : "Method referenced";
+    labelledBlocks(elements.candidateApproach, [
+      [reference, approach.method_basis],
+      ["What is new", approach.novelty],
+    ]);
+  } else {
+    const note = document.createElement("p");
+    note.className = node.hypothesis ? "inspector-note" : "";
+    note.textContent = node.hypothesis
+      ? "This node was pre-registered before the approach existed. Only its mechanism was recorded."
+      : "No approach recorded.";
+    elements.candidateApproach.append(note);
+  }
+
+  const mechanism = String(node.hypothesis || "");
+  elements.candidateHypothesisWrap.hidden = !mechanism;
+  elements.candidateHypothesis.textContent = mechanism;
+}
+
+//: The result, after the run. The implementation receipt is the audit trail
+//: behind it and stays folded away, because it is provenance, not a finding.
+function renderFinding(node) {
+  const summary = node.finding_summary;
+  elements.candidateFindingHeadline.textContent =
+    summary?.headline || "No analysis finding yet.";
+  elements.candidateFinding.replaceChildren();
+
+  if (summary) {
+    labelledBlocks(elements.candidateFinding, [
+      ["Results", summary.results],
+      ["Insights", summary.insights],
+    ]);
+  } else if (node.implementation_receipt) {
+    const note = document.createElement("p");
+    note.className = "inspector-note";
+    note.textContent =
+      "This node was analysed before the readable finding existed. Only its implementation receipt was recorded.";
+    elements.candidateFinding.append(note);
+  }
+
+  const receipt = String(node.implementation_receipt || "");
+  elements.candidateReceiptWrap.hidden = !receipt;
+  elements.candidateReceipt.textContent = receipt;
+}
+
+const CHEM_CHIPS = [
+  ["ring_systems", "rings"],
+  ["aromaticity", "aromatic"],
+  ["synthetic_plausibility", "synthesis"],
+  ["drug_likeness", "drug-like"],
+  ["structural_diversity", "diversity"],
+];
+
+//: What the algorithm actually generated, in words. The transferable gaps are
+//: the part a later Research Intent may act on, so they lead.
+function renderMolecular(molecular) {
+  elements.molecularChips.replaceChildren();
+  elements.molecularGaps.replaceChildren();
+  elements.molecularTasks.replaceChildren();
+
+  if (!molecular) {
+    elements.molecularHeadline.textContent =
+      "No molecular assessment for this node.";
+    elements.molecularCharacter.textContent = "";
+    elements.molecularTasksWrap.hidden = true;
+    return;
+  }
+
+  elements.molecularHeadline.textContent = molecular.headline || "—";
+  elements.molecularCharacter.textContent = molecular.overall_character || "";
+
+  const quality = molecular.chemistry_quality || {};
+  CHEM_CHIPS.forEach(([key, label]) => {
+    const value = quality[key];
+    if (!value) return;
+    const chip = document.createElement("span");
+    chip.className = `chem-chip chem-${String(value).replace(/_/g, "-")}`;
+    chip.textContent = `${label}: ${value}`;
+    elements.molecularChips.append(chip);
+  });
+
+  (molecular.transferable_gaps || []).forEach((gap) => {
+    const item = document.createElement("div");
+    item.className = "gap-item";
+    const title = document.createElement("strong");
+    title.textContent = gap.gap || "";
+    item.append(title);
+    [gap.evidence, gap.generator_implication].forEach((text) => {
+      if (!text) return;
+      const line = document.createElement("p");
+      line.textContent = String(text);
+      item.append(line);
+    });
+    elements.molecularGaps.append(item);
+  });
+
+  const tasks = molecular.per_task || [];
+  elements.molecularTasksWrap.hidden = !tasks.length;
+  tasks.forEach((task) => {
+    const block = document.createElement("div");
+    block.className = "molecular-task";
+
+    const name = document.createElement("h5");
+    name.textContent = task.task || "";
+    block.append(name);
+
+    [task.generated_character, task.score_gradient_reading].forEach((text) => {
+      if (!text) return;
+      const line = document.createElement("p");
+      line.textContent = String(text);
+      block.append(line);
+    });
+
+    [
+      ["Missing", task.missing_features],
+      ["Liabilities", task.liabilities],
+    ].forEach(([label, values]) => {
+      if (!Array.isArray(values) || !values.length) return;
+      const heading = document.createElement("p");
+      heading.className = "inspector-note";
+      heading.textContent = label;
+      block.append(heading);
+      const list = document.createElement("ul");
+      list.className = "gap-bullets";
+      values.forEach((value) => {
+        const entry = document.createElement("li");
+        entry.textContent = String(value);
+        list.append(entry);
+      });
+      block.append(list);
+    });
+
+    if (Array.isArray(task.cited_smiles) && task.cited_smiles.length) {
+      const smiles = document.createElement("pre");
+      smiles.className = "smiles-list";
+      smiles.textContent = task.cited_smiles.join("\n");
+      block.append(smiles);
+    }
+    elements.molecularTasks.append(block);
+  });
 }
 
 function renderMethodReferences(references) {
@@ -648,9 +822,9 @@ async function renderInspector() {
     ? `mechanism signature ${node.pair}`
     : "No mechanism signature recorded.";
   renderMethodReferences(node.method_references);
-  elements.candidateHypothesis.textContent =
-    node.hypothesis || "No hypothesis recorded.";
-  elements.candidateFinding.textContent = node.finding || "No analysis finding yet.";
+  renderApproach(node);
+  renderFinding(node);
+  renderMolecular(node.molecular);
   renderCandidateChecks(node.checks || []);
 
   // A live refresh re-reads the detail every few seconds. Only a genuine change

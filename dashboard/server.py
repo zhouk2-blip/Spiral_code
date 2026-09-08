@@ -167,6 +167,22 @@ def research_use(record: Mapping[str, Any]) -> str:
     return f"{eligibility} anchor / mechanism {mechanism}"
 
 
+def finding_text(activation: Mapping[str, Any]) -> str:
+    """The node's finding as prose, preferring the summary written for people.
+
+    A node analysed before the ``finding_summary`` field existed has only its
+    implementation receipt. Showing that is worse than showing nothing, so it is
+    labelled for what it is rather than passed off as a finding.
+    """
+    summary = activation.get("finding_summary")
+    if isinstance(summary, Mapping):
+        parts = [str(summary.get(key) or "").strip() for key in ("results", "insights")]
+        joined = "\n\n".join(part for part in parts if part)
+        if joined:
+            return joined
+    return ""
+
+
 def project_node(
     record: Mapping[str, Any],
     root: Path,
@@ -206,8 +222,16 @@ def project_node(
         "mechanism_result": record.get("mechanism_result"),
         "anchor_eligibility": record.get("anchor_eligibility"),
         "is_anchor": node_id in set(anchors.values()),
+        # The plan, written before the run: the method it builds on and what is
+        # new here. A node pre-registered before the field existed has only its
+        # mechanism prose, which is carried separately rather than relabelled.
+        "approach": intent.get("approach") or None,
         "hypothesis": str(intent.get("mechanism") or ""),
-        "finding": str(activation.get("implementation_receipt") or ""),
+        # The finding a person reads, and the audit trail behind it, kept apart.
+        "finding_summary": activation.get("finding_summary") or None,
+        "finding": finding_text(activation),
+        "implementation_receipt": str(activation.get("implementation_receipt") or ""),
+        "molecular": record.get("molecular_assessment") or None,
         "pair": signature,
         "method_name": method_name,
         "method_thesis": str(proposal.get("method_thesis") or ""),

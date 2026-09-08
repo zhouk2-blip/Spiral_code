@@ -137,7 +137,8 @@ def validate_payload(kind: str, payload: Any, *, label: str | None = None) -> An
     The repository ships no ``jsonschema`` dependency, so this implements the
     subset the protocol schema uses: ``type``, ``enum``, ``const``, ``oneOf``,
     ``$ref``, ``required``, ``properties``, ``additionalProperties``, ``items``,
-    ``prefixItems``, ``pattern``, and the numeric and length bounds.
+    ``prefixItems``, ``pattern``, ``minLength``, ``maxLength``, and the numeric
+    and item-count bounds.
     """
     document = _schema_document()
     definitions = document["$defs"]
@@ -213,6 +214,11 @@ def _check(
         minimum_length = schema.get("minLength")
         if minimum_length is not None and len(value) < int(minimum_length):
             errors.append(f"{path} must be at least {minimum_length} characters")
+        maximum_length = schema.get("maxLength")
+        if maximum_length is not None and len(value) > int(maximum_length):
+            errors.append(
+                f"{path} must be at most {maximum_length} characters, not {len(value)}"
+            )
 
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         for key, ok, text in (

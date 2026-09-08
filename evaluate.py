@@ -190,6 +190,7 @@ def evaluate_task(
                 {
                     "type": "init",
                     "protocol_version": 1,
+                    "suggestion_batch_size": int(config["suggestion_batch_size"]),
                     "seed": seed,
                     "initial_observations": [
                         {"smiles": smiles, "score": score}

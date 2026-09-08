@@ -59,6 +59,22 @@ per-seed delta against its own Parent.
    or came back Knowledge-only, either choose differently or set
    `revisited_cluster` and explain in `revisit_rationale` what changed.
 
+6. Write `approach`, the plain-language plan. Two fields, and they are what a
+   reader sees first on the dashboard:
+   - `method_basis`: **your Parent**, and how its algorithm actually works. Not
+     the original paper, unless the Parent is the lineage root: the reference
+     you are improving on is the node in `focus.parent`, including whatever
+     mechanisms earlier Children already added to it. Describe it in the terms a
+     researcher outside this lineage would use, not by node id or file layout.
+   - `novelty`: what you add on top of that Parent, and why it is new. Name the
+     one mechanism, and say what distinguishes it from what `focus.siblings`
+     have already tried.
+
+   Write both for a person, not for the validator. No SHA values, no line
+   numbers, no bare node ids where a phrase would do. `mechanism` and
+   `implementation_change` stay exactly as precise as they are now; `approach`
+   is the account a reader can follow without opening a file.
+
 Return one `research_intent` JSON object.
 
 A predicted score increase is not a hypothesis. The claim is: this change

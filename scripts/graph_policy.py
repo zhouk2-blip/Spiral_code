@@ -26,9 +26,16 @@ from scripts.policy_core import (  # noqa: E402
     append_jsonl,
     read_json,
     utc_now,
+    validate_payload,
     write_json,
 )
-from scripts.policy_core import agents, campaign, evidence, execution  # noqa: E402
+from scripts.policy_core import (  # noqa: E402
+    agents,
+    campaign,
+    evidence,
+    execution,
+    molecules,
+)
 
 
 class Paths:
@@ -282,6 +289,18 @@ def agent_context(
             "analyze",
             node_id=node_id,
             research_intent=ticket.get("research_intent"),
+            # The molecular assessment, when this ticket already has one, so the
+            # finding can speak about the chemistry as well as the mechanism.
+            molecular_assessment=read_json(
+                paths.root / "responses" / f"{ticket['ticket_id']}-molecular.json"
+            ),
+        )
+    if role == "molecular":
+        return agents.context_for(
+            "molecular",
+            node_id=node_id,
+            task_ids=list(settings["task_ids"]),
+            molecular_digest=molecular_digest(paths, ticket, settings),
         )
     if role == "idea":
         return agents.context_for(
@@ -295,6 +314,27 @@ def agent_context(
             ],
         )
     raise ProtocolError(f"role {role} is dispatched by plan or close-round, not per ticket")
+
+
+def molecular_digest(
+    paths: Paths, ticket: Mapping[str, Any], settings: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The molecules this ticket's node proposed, read from its own staging output.
+
+    Confirmation Seeds are withheld from the whole search, so a seed the campaign
+    hides never reaches the digest either.
+    """
+    slot = ticket.get("slot")
+    if slot is None:
+        return {"tasks": [], "tasks_without_trajectories": list(settings["task_ids"])}
+    staging = paths.repo / ".worktrees" / f"slot-{int(slot)}" / "runs" / "staging"
+    hidden = {str(seed) for seed in settings["confirmation_seeds"]}
+    seed_dirs = [
+        path
+        for path in sorted(staging.glob("seed-*"))
+        if path.is_dir() and path.name.split("-", 1)[-1] not in hidden
+    ]
+    return molecules.node_digest(seed_dirs, tasks=list(settings["task_ids"]))
 
 
 def agent_focus(
@@ -348,6 +388,18 @@ def agent_focus(
                 if worktree and (worktree / "runs" / "staging").is_dir()
                 else []
             ),
+            # The proposed molecules behind the scalar score, one file per task.
+            "this_node_trajectories": (
+                sorted(
+                    str(path)
+                    for path in (worktree / "runs" / "staging").glob("seed-*/trajectories/*.jsonl")
+                )
+                if worktree and (worktree / "runs" / "staging").is_dir()
+                else []
+            ),
+            "parent_trajectories": _trajectory_files(
+                paths, parent_id, snapshot["settings"]["confirmation_seeds"]
+            ),
             "curate_observations": str(paths.root / "curate" / "observations"),
             "mechanism_clusters": str(paths.root / "curate" / "clusters"),
             "blueprint": (
@@ -378,6 +430,19 @@ def _node_dir(paths: Paths, node_id: Any) -> str | None:
         return None
     directory = paths.run / "nodes" / str(node_id)
     return str(directory) if directory.is_dir() else None
+
+
+def _trajectory_files(paths: Paths, node_id: Any, hidden: Sequence[int] = ()) -> list[str]:
+    """One published node's per-task trajectories, never a Confirmation Seed."""
+    if not node_id:
+        return []
+    directory = paths.run / "nodes" / str(node_id)
+    withheld = {str(seed) for seed in hidden}
+    return sorted(
+        str(path)
+        for path in directory.glob("seed-*/trajectories/*.jsonl")
+        if path.parent.parent.name.split("-", 1)[-1] not in withheld
+    )
 
 
 def _seed_artifacts(paths: Paths, node_id: Any, hidden: Sequence[int] = ()) -> list[dict[str, str]]:
@@ -422,7 +487,7 @@ def brief_command(paths: Paths, slot: int, role: str | None = None) -> dict[str,
     ledger = paths.ledger()
     view = ledger.view("campaign", snapshot)
     node_id = None
-    if resolved == "analyze":
+    if resolved in {"analyze", "molecular"}:
         source = paths.repo / ".worktrees" / f"slot-{int(slot)}" / "optimize.py"
         lock = source.parent / "runs" / "staging" / "requirements.lock"
         if not source.is_file():
@@ -614,6 +679,8 @@ def assemble_command(paths: Paths, slot: int) -> dict[str, Any]:
         research_intent=intent,
         replicas=replicas,
         analysis=read_json(staging / "analysis.json"),
+        molecular=read_json(staging / "molecular.json")
+        or read_json(paths.root / "responses" / f"{ticket['ticket_id']}-molecular.json"),
         profile_epoch=epoch,
     )
     write_json(staging / "result.json", result)
@@ -661,6 +728,21 @@ def record_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, 
                     "analyze",
                     node_id=expected_node_id,
                     research_intent=result["research_intent"],
+                ),
+            )
+        if result.get("molecular"):
+            # The digest the role was shown lives with the ticket, so the same
+            # citation rule that governed the decision governs the recording.
+            agents.validate(
+                "molecular",
+                result["molecular"],
+                agents.context_for(
+                    "molecular",
+                    node_id=expected_node_id,
+                    task_ids=list(snapshot["settings"]["task_ids"]),
+                    molecular_digest=molecular_digest(
+                        paths, ticket, snapshot["settings"]
+                    ),
                 ),
             )
 
@@ -952,6 +1034,209 @@ def report_command(paths: Paths, output_dir: Path | None) -> dict[str, Any]:
         return {"report": str(path), "round": snapshot["round"]}
 
 
+# --------------------------------------------------------------------------
+# Backfill
+# --------------------------------------------------------------------------
+
+#: What one backfill request asks for, and the schema each answer is held to.
+BACKFILL_PAYLOADS = {
+    "approach": "intent_approach",
+    "finding_summary": "finding_summary",
+    "molecular": "molecular_report",
+}
+
+
+def _published_seed_dirs(paths: Paths, node_id: str, hidden: Sequence[int]) -> list[Path]:
+    withheld = {str(seed) for seed in hidden}
+    directory = paths.run / "nodes" / str(node_id)
+    return [
+        path
+        for path in sorted(directory.glob("seed-*"))
+        if path.is_dir() and path.name.split("-", 1)[-1] not in withheld
+    ]
+
+
+def _backfill_missing(node: Mapping[str, Any]) -> list[str]:
+    """Which reader-facing artifacts this node record does not yet carry."""
+    activation = node.get("activation_evidence") or {}
+    missing = []
+    if not (node.get("research_intent") or {}).get("approach"):
+        missing.append("approach")
+    if not activation.get("finding_summary"):
+        missing.append("finding_summary")
+    if not node.get("molecular_assessment"):
+        missing.append("molecular")
+    return missing
+
+
+def backfill_brief_command(
+    paths: Paths, node_id: str | None = None, output_dir: Path | None = None
+) -> dict[str, Any]:
+    """Write one request per Algorithm Node missing a reader-facing artifact.
+
+    A campaign recorded before ``approach``, ``finding_summary``, and the
+    ``molecular`` role existed carries every fact those artifacts re-present, but
+    not the artifacts. This builds the same brief the live roles receive, sourced
+    from the published node directory instead of a live Execution Slot.
+
+    Nothing here decides anything. The request carries only what the record
+    already holds, so a backfilled artifact restates evidence and never adds a
+    claim the campaign did not earn.
+    """
+    snapshot = load_snapshot(paths)
+    settings = snapshot["settings"]
+    ledger = paths.ledger()
+    directory = Path(output_dir) if output_dir else paths.root / "backfill"
+    written = []
+    for path in sorted(ledger.nodes_dir.glob("n-*.json")):
+        node = read_json(path)
+        if not isinstance(node, dict):
+            continue
+        if node_id and node["node_id"] != node_id:
+            continue
+        missing = _backfill_missing(node)
+        if not missing:
+            continue
+        target = str(node["node_id"])
+        lineage = (snapshot.get("lineages") or {}).get(str(node.get("lineage_id")), {})
+        seed_dirs = _published_seed_dirs(paths, target, settings["confirmation_seeds"])
+        digest = molecules.node_digest(seed_dirs, tasks=list(settings["task_ids"]))
+        request = {
+            "kind": "backfill",
+            "node_id": target,
+            "missing": missing,
+            "payload_kinds": {name: BACKFILL_PAYLOADS[name] for name in missing},
+            "context": {
+                "node_id": target,
+                "task_ids": list(settings["task_ids"]),
+                "method_proposal": lineage.get("method_proposal"),
+                "research_intent": node.get("research_intent"),
+                "activation_evidence": node.get("activation_evidence"),
+                "mechanism_result": node.get("mechanism_result"),
+                "anchor_eligibility": node.get("anchor_eligibility"),
+                "execution_status": node.get("execution_status"),
+                "aggregate_score": node.get("aggregate_score"),
+                "role": node.get("role"),
+                "stage": node.get("stage"),
+                "lineage_id": node.get("lineage_id"),
+                "molecular_digest": digest,
+            },
+            "artifacts": {
+                "node_dir": str(paths.run / "nodes" / target),
+                "trajectories": sorted(
+                    str(item)
+                    for seed_dir in seed_dirs
+                    for item in (seed_dir / "trajectories").glob("*.jsonl")
+                ),
+                "source": str(paths.run / "nodes" / target / "optimize.py"),
+            },
+            "response_path": str(directory / f"{target}.response.json"),
+            "requested_at": utc_now(),
+        }
+        request_path = directory / f"{target}.request.json"
+        write_json(request_path, request)
+        written.append({"node_id": target, "missing": missing, "request": str(request_path)})
+    return {"requests": written, "directory": str(directory), "count": len(written)}
+
+
+def backfill_apply_command(
+    paths: Paths, node_id: str | None = None, output_dir: Path | None = None
+) -> dict[str, Any]:
+    """Validate the backfill answers and fold them into the recorded evidence.
+
+    Every answer is held to the same schema and the same citation rule the live
+    role would face: a molecular report may quote only molecules the digest
+    showed, and its transferable guidance may not name a benchmark objective.
+    An answer that fails is refused outright rather than partially applied.
+    """
+    snapshot = load_snapshot(paths)
+    settings = snapshot["settings"]
+    ledger = paths.ledger()
+    directory = Path(output_dir) if output_dir else paths.root / "backfill"
+    applied = []
+    for request_path in sorted(directory.glob("n-*.request.json")):
+        request = read_json(request_path)
+        if not isinstance(request, dict):
+            continue
+        target = str(request["node_id"])
+        if node_id and target != node_id:
+            continue
+        answer = read_json(Path(request["response_path"]))
+        if not isinstance(answer, dict):
+            continue
+        node = ledger._require_node(target)
+        changed = []
+
+        if "approach" in answer:
+            node["research_intent"]["approach"] = validate_payload(
+                "intent_approach", dict(answer["approach"]), label=f"{target} approach"
+            )
+            validate_payload(
+                "research_intent", node["research_intent"], label=f"{target} research intent"
+            )
+            changed.append("approach")
+
+        if "finding_summary" in answer:
+            activation = node.get("activation_evidence")
+            if not isinstance(activation, dict):
+                raise ProtocolError(
+                    f"node {target} carries no activation evidence, so it has no finding "
+                    "to summarise; a node without an Analyze report is not backfilled"
+                )
+            activation["finding_summary"] = validate_payload(
+                "finding_summary",
+                dict(answer["finding_summary"]),
+                label=f"{target} finding summary",
+            )
+            changed.append("finding_summary")
+
+        if "molecular" in answer:
+            seed_dirs = _published_seed_dirs(paths, target, settings["confirmation_seeds"])
+            node["molecular_assessment"] = agents.validate(
+                "molecular",
+                answer["molecular"],
+                agents.context_for(
+                    "molecular",
+                    node_id=target,
+                    task_ids=list(settings["task_ids"]),
+                    molecular_digest=molecules.node_digest(
+                        seed_dirs, tasks=list(settings["task_ids"])
+                    ),
+                ),
+            )
+            changed.append("molecular")
+
+        if not changed:
+            continue
+        validate_payload("algorithm_node", node, label=f"node {target}")
+        write_json(ledger.nodes_dir / f"{target}.json", node)
+        _refresh_observation(ledger, target, node)
+        applied.append({"node_id": target, "applied": changed})
+    return {"applied": applied, "count": len(applied)}
+
+
+def _refresh_observation(
+    ledger: evidence.Ledger, node_id: str, node: Mapping[str, Any]
+) -> None:
+    """Carry a backfilled artifact into the immutable Curate observation.
+
+    The observation is immutable in what it *claims*: its mechanism result,
+    scores, and eligibility are untouched. These fields re-present evidence the
+    observation already carries, so refreshing them adds no claim.
+    """
+    path = ledger.observations_dir / f"{node_id}.json"
+    observation = read_json(path)
+    if not isinstance(observation, dict):
+        return
+    activation = node.get("activation_evidence") or {}
+    observation["finding_summary"] = activation.get("finding_summary")
+    observation["molecular_assessment"] = node.get("molecular_assessment")
+    observation["research_intent"] = node["research_intent"]
+    observation["activation_evidence"] = node.get("activation_evidence")
+    validate_payload("curate_observation", observation, label=f"{node_id} observation")
+    write_json(path, observation)
+
+
 def status_command(paths: Paths) -> dict[str, Any]:
     snapshot = load_snapshot(paths)
     view = paths.ledger().view("campaign", snapshot)
@@ -1133,6 +1418,13 @@ def build_parser() -> argparse.ArgumentParser:
     command("confirm", help="publish the hidden confirmation report")
     reporting = command("report", help="write the operational round report")
     reporting.add_argument("--output-dir", type=Path)
+    for name, help_text in (
+        ("backfill-brief", "write one request per node missing a reader-facing artifact"),
+        ("backfill-apply", "validate the backfill answers and fold them into the evidence"),
+    ):
+        sub = command(name, help=help_text)
+        sub.add_argument("--node-id")
+        sub.add_argument("--output-dir", type=Path)
     command("status", help="print the current campaign state")
     return parser
 
@@ -1158,6 +1450,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             "dossiers": lambda: dossiers_command(paths),
             "confirm": lambda: confirm_command(paths),
             "report": lambda: report_command(paths, args.output_dir),
+            "backfill-brief": lambda: backfill_brief_command(
+                paths, args.node_id, args.output_dir
+            ),
+            "backfill-apply": lambda: backfill_apply_command(
+                paths, args.node_id, args.output_dir
+            ),
             "status": lambda: status_command(paths),
         }
         payload = handlers[args.command]()

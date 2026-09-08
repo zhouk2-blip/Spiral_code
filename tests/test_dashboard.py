@@ -239,3 +239,58 @@ class DashboardTest(unittest.TestCase):
 
     def test_an_unknown_node_is_absent_rather_than_invented(self) -> None:
         self.assertIsNone(server.collect_node_detail(self.repo, "view", "n-000000000000"))
+
+
+    def test_the_finding_a_person_reads_is_the_summary_not_the_receipt(self) -> None:
+        """The receipt is provenance. It is carried, but it is not the finding."""
+        snapshot = server.collect_snapshot(self.repo, "view")
+        analysed = [node for node in snapshot["nodes"] if node["finding_summary"]]
+        self.assertTrue(analysed)
+        node = analysed[0]
+        self.assertIn("headline", node["finding_summary"])
+        self.assertIn("Batch entropy rose", node["finding"])
+        self.assertNotIn("acquisition.py line 88", node["finding"])
+        self.assertIn("acquisition.py line 88", node["implementation_receipt"])
+
+    def test_the_finding_carries_the_outcome_and_not_the_change(self) -> None:
+        """The approach states the change; repeating it in the finding is waste."""
+        snapshot = server.collect_snapshot(self.repo, "view")
+        node = next(item for item in snapshot["nodes"] if item["finding_summary"])
+        self.assertEqual(
+            sorted(node["finding_summary"]), ["headline", "insights", "results"]
+        )
+
+    def test_the_approach_is_projected_beside_the_pre_registered_mechanism(self) -> None:
+        snapshot = server.collect_snapshot(self.repo, "view")
+        node = next(item for item in snapshot["nodes"] if item["approach"])
+        self.assertIn("Gaussian-process surrogate", node["approach"]["method_basis"])
+        self.assertIn("how much they would teach", node["approach"]["novelty"])
+        # The protocol's own wording is kept, but it is no longer the headline.
+        self.assertIn("information-gain", node["hypothesis"])
+
+    def test_a_node_analysed_before_the_summary_existed_shows_no_finding(self) -> None:
+        """Passing a hash trail off as a finding is worse than showing nothing."""
+        self.assertEqual(server.finding_text({"implementation_receipt": "sha256 abc"}), "")
+        self.assertEqual(server.finding_text({}), "")
+        self.assertEqual(
+            server.finding_text({"finding_summary": {"headline": "only a headline"}}), ""
+        )
+
+    def test_the_molecular_assessment_reaches_the_node_projection(self) -> None:
+        node_path = next((self.campaign.ledger.nodes_dir).glob("n-*.json"))
+        record = json.loads(node_path.read_text())
+        record["molecular_assessment"] = fixtures.molecular_report(record["node_id"])
+        node_path.write_text(json.dumps(record))
+
+        snapshot = server.collect_snapshot(self.repo, "view")
+        projected = next(
+            node for node in snapshot["nodes"] if node["id"] == record["node_id"]
+        )
+        self.assertEqual(
+            projected["molecular"]["chemistry_quality"]["aromaticity"], "absent"
+        )
+        self.assertTrue(projected["molecular"]["transferable_gaps"])
+
+    def test_a_node_without_a_molecular_assessment_projects_none(self) -> None:
+        snapshot = server.collect_snapshot(self.repo, "view")
+        self.assertTrue(all("molecular" in node for node in snapshot["nodes"]))

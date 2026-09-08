@@ -25,8 +25,8 @@ GPUs, validates the settings artifact, and creates one Execution Slot per GPU.
 
 ```text
 plan  ..  next --slot N  ..  slot_setup  ..  subagent  ..  slot_run per seed
-      ..  slot_parse      ..  analyze     ..  slot_finalize (record)
-      ..  close-round
+      ..  slot_parse      ..  molecular   ..  analyze
+      ..  slot_finalize (record)          ..  close-round
 ```
 
 ### 1. Plan
@@ -104,18 +104,34 @@ The first smoke validates the real CUDA and Candidate-to-Evaluator path. Seeds
 run one at a time on the slot; the slot belongs to this ticket until it is
 recorded.
 
-### 6. Analyze
+### 6. Molecular assessment
 
-Write the analyze brief once every seed has run, so it can point at this node's
-own per-seed output:
+Both post-run roles need every seed finished first. Run this one before
+`analyze`, so the finding can speak about the chemistry as well as the mechanism:
+
+`python3 scripts/graph_policy.py brief --run-tag RUN_TAG --slot N --role molecular`
+
+Run the `molecular` subagent once per node. It reads the per-task trajectories,
+describes what the generated molecules are, and names the chemistry they lack.
+Its `transferable_gaps` are task-agnostic by contract, because the optimizer
+they eventually reach never learns which objective it is optimizing.
+
+Write its JSON to `runs/staging/molecular.json`. The role is skipped for a
+ticket whose seeds all failed, since there are no molecules to read.
+
+### 7. Analyze
+
+Write the analyze brief after the molecular report exists, so the brief carries
+it:
 
 `python3 scripts/graph_policy.py brief --run-tag RUN_TAG --slot N --role analyze`
 
 Run the `analyze` subagent once per node, across all of its seeds. It measures
 every pre-registered activation observable and returns `mechanism_result`. It
-never decides eligibility.
+also writes `finding_summary`, the human-readable finding the dashboard shows.
+It never decides eligibility.
 
-### 7. Record
+### 8. Record
 
 Write the `analyze` subagent's JSON to `runs/staging/analysis.json`, then run
 `scripts/slot_finalize.sh N RUN_TAG`.
@@ -127,7 +143,7 @@ payload or a receipt. It then commits the source, publishes the node directory,
 calls `graph_policy.py record`, releases the Execution Slot, and removes the
 worktree.
 
-### 8. Close the round
+### 9. Close the round
 
 `python3 scripts/graph_policy.py close-round --run-tag RUN_TAG`
 

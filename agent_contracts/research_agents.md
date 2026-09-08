@@ -59,7 +59,10 @@ mode and returns one line, `implemented_intent: <mechanism>`.
 
 The intent's `mechanism` describes what the root does that the paradigm
 requires. `observed_bottleneck` describes the benchmark difficulty the method
-addresses, since there is no parent to observe yet.
+addresses, since there is no parent to observe yet. Its `approach` explains the
+method to a reader: a root has no Parent, so `method_basis` is the proposed
+method and the published work it is anchored in, and `novelty` is what this
+implementation commits to that the published method leaves open.
 `oracle_suggestion_batch_size` must equal the value in the supplied stage
 profile.
 
@@ -82,6 +85,12 @@ The intent is a **causal claim**, not a score target:
 
 - `observed_bottleneck` — the behaviour in the Parent's evidence you are
   responding to, cited by node;
+- `approach` — the plain-language plan, in two parts. `method_basis` is the
+  **Parent** and how its algorithm works, including mechanisms earlier Children
+  already added, not the lineage's original paper. `novelty` is the one
+  mechanism you add on top of it and what distinguishes it from what siblings
+  have tried. This is what the dashboard shows a human reader first, so it
+  carries no hashes, paths, or bare node ids;
 - `mechanism` — the one thing you are changing about how the method works;
 - `implementation_change` — how that mechanism enters the code;
 - `activation_observables` — what intermediate behaviour must move if the
@@ -114,12 +123,16 @@ edits `optimize.py`.
 Repair the recorded failure only. Preserve the method identity. A repair is not
 a research Child and must not smuggle in a mechanism change.
 
+Its `approach` says so plainly: `method_basis` is the node being repaired,
+unchanged, and `novelty` is the repair itself, named as a recovery rather than a
+new mechanism.
+
 ## `analyze` — activation evidence
 
 **Receives** the node's replicas, its bound Research Intent, the Parent's
 artifacts, and the run logs.
 
-**Returns** `analysis_report`: `node_id`, `mechanism_result`,
+**Returns** `analysis_report`: `node_id`, `mechanism_result`, `finding_summary`,
 `observable_measurements`, `implementation_receipt`, `falsifier_status`,
 `possible_failure_causes`, optionally `applicability_conditions`,
 `mechanism_signature`, and `retained_mechanisms`.
@@ -138,6 +151,69 @@ scored materially worse is `confirmed` and Knowledge-only, not a failure.
 
 Do not invent numeric deltas. Trusted code derives every score value from the
 Evaluation Replicas.
+
+### The two findings
+
+The report carries two accounts of the same result, for two readers.
+
+`implementation_receipt` is the forensic trail: hashes, paths, line numbers, log
+references. It is an audit record and it is never the text a human reads first.
+
+`finding_summary` is the human-readable finding, and it is what the dashboard
+shows. The change itself belongs to the Research Intent's `approach`, which
+states the reference this node built on and what it added, and which the
+dashboard renders directly above it, so the finding carries only what came of
+making that change. Three fields: `headline`, one line readable on its own in a
+list; `results`, what the observables and the scores did; `insights`, what the
+campaign now understands that it did not and what is still open. No hashes, no
+paths, no line numbers.
+
+Only `headline` is length-bound, because it is a one-line element. The body
+fields are as long as the result needs; the summary exists to be readable, not
+to be short.
+
+When the `molecular` role has assessed the same node, its report reaches Analyze
+as `context.molecular_assessment`. Use it where the chemistry explains the
+score, and do not restate its per-task detail.
+
+## `molecular` — what the algorithm actually generated
+
+**Receives** the node's molecular digest, its per-task trajectories, the
+Parent's trajectories, and the Parent node.
+
+**Returns** `molecular_report`: `node_id`, `headline`, `chemistry_quality`,
+`per_task`, `transferable_gaps`, and optionally `overall_character`.
+
+Every other role reasons about the algorithm. This one reasons about its output.
+It answers: **what do the generated molecules look like, and what chemistry are
+they missing?**
+
+The digest is a bounded excerpt of what the optimizer proposed: per task, the
+best, worst, final, and initial molecules with their scores, the score span, and
+deterministic string-level counters over the whole proposal set. The counters
+are SMILES-text readings, not RDKit perception, and they exist so the agent's
+prose stays checkable: claiming rich ring systems over a set whose
+`ring_closure_rate` is near zero is a wrong answer.
+
+The full trajectories may be read freely, but every SMILES quoted in
+`cited_smiles` must appear in the digest. A molecule that appears in no
+trajectory the role was shown is rejected.
+
+### The task-agnostic rule
+
+The optimizer never learns which objective it is optimizing, and `contract.md`
+forbids candidate source from naming a task slug or branching on hidden task
+identity. Guidance phrased as one objective's answer is therefore guidance
+nobody may legally act on.
+
+`per_task` is descriptive, names its task, and is rendered for a human.
+`transferable_gaps` is prescriptive, feeds `improve`, and is **rejected if it
+names any benchmark objective**. Each gap states a property of the generator:
+what it cannot currently produce, what in the molecules shows that, and what a
+task-agnostic generator would have to change.
+
+**May not** score, rank, select, judge activation, edit source, or invent a
+molecule, a count, or a score.
 
 ## `blueprint` — decompose one method's workflow
 

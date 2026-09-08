@@ -434,5 +434,140 @@ class AnchorSelectorContractTest(unittest.TestCase):
             agents.validate("anchor_selector", broken, context)
 
 
+class AnalysisFindingTest(unittest.TestCase):
+    """The finding a person reads is a contract field, not a convention."""
+
+    def setUp(self) -> None:
+        self.node_id = "n-000000000001"
+        self.context = agents.context_for("analyze", node_id=self.node_id)
+
+    def test_a_report_without_a_readable_finding_is_refused(self) -> None:
+        report = fixtures.analysis(self.node_id)
+        report.pop("finding_summary")
+        with self.assertRaises(ProtocolError):
+            agents.validate("analyze", report, self.context)
+
+    def test_every_part_of_the_finding_is_required(self) -> None:
+        for field in ("headline", "results", "insights"):
+            with self.subTest(field=field):
+                report = fixtures.analysis(self.node_id)
+                report["finding_summary"].pop(field)
+                with self.assertRaises(ProtocolError):
+                    agents.validate("analyze", report, self.context)
+
+    def test_the_finding_does_not_restate_the_change(self) -> None:
+        """The approach already told the reader what changed; this is the outcome."""
+        report = fixtures.analysis(self.node_id)
+        report["finding_summary"]["what_changed"] = "the acquisition was replaced"
+        with self.assertRaises(ProtocolError):
+            agents.validate("analyze", report, self.context)
+
+    def test_the_headline_stays_one_line_but_the_body_does_not(self) -> None:
+        report = fixtures.analysis(self.node_id)
+        report["finding_summary"]["headline"] = "h" * 300
+        with self.assertRaises(ProtocolError):
+            agents.validate("analyze", report, self.context)
+
+        generous = fixtures.analysis(self.node_id)
+        generous["finding_summary"]["results"] = "detail. " * 900
+        agents.validate("analyze", generous, self.context)
+
+
+class MolecularContractTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.node_id = "n-000000000001"
+        self.context = agents.context_for(
+            "molecular",
+            node_id=self.node_id,
+            task_ids=list(fixtures.TASKS),
+            molecular_digest=fixtures.molecular_digest(),
+        )
+
+    def test_a_production_shaped_report_validates(self) -> None:
+        payload = agents.validate(
+            "molecular", fixtures.molecular_report(self.node_id), self.context
+        )
+        self.assertEqual(payload["chemistry_quality"]["aromaticity"], "absent")
+
+    def test_it_must_name_the_node_the_ticket_produced(self) -> None:
+        with self.assertRaises(AgentContractError):
+            agents.validate(
+                "molecular", fixtures.molecular_report("n-0000000000ff"), self.context
+            )
+
+    def test_an_invented_molecule_is_refused(self) -> None:
+        report = fixtures.molecular_report(self.node_id)
+        report["per_task"][0]["cited_smiles"] = ["c1ccccc1NCCO"]
+        with self.assertRaises(AgentContractError):
+            agents.validate("molecular", report, self.context)
+
+    def test_a_task_the_digest_does_not_cover_is_refused(self) -> None:
+        report = fixtures.molecular_report(self.node_id)
+        report["per_task"][0]["task"] = "median_2"
+        with self.assertRaises(AgentContractError):
+            agents.validate("molecular", report, self.context)
+
+    def test_transferable_guidance_may_not_name_an_objective(self) -> None:
+        """The optimizer is task-agnostic, so task-specific guidance is unusable."""
+        for field in ("gap", "evidence", "generator_implication"):
+            with self.subTest(field=field):
+                report = fixtures.molecular_report(self.node_id)
+                report["transferable_gaps"][0][field] = (
+                    "the drd2_docking objective rewards a basic piperazine nitrogen"
+                )
+                with self.assertRaises(AgentContractError):
+                    agents.validate("molecular", report, self.context)
+
+    def test_a_per_task_block_may_name_its_own_task(self) -> None:
+        """Description is for a human reader and is allowed to be specific."""
+        report = fixtures.molecular_report(self.node_id)
+        report["per_task"][0]["generated_character"] = (
+            "The drd2_docking molecules are long acyclic chains with no ring closure."
+        )
+        agents.validate("molecular", report, self.context)
+
+    def test_it_may_not_carry_a_score_or_a_selection(self) -> None:
+        report = fixtures.molecular_report(self.node_id, macro_mean=0.51)
+        with self.assertRaises(ProtocolError):
+            agents.validate("molecular", report, self.context)
+
+
+class ResearchIntentApproachTest(unittest.TestCase):
+    """The plan a person reads is a contract field, not a convention."""
+
+    def setUp(self) -> None:
+        self.context = agents.context_for(
+            "improve",
+            evidence_view={"nodes": {}, "clusters": {}},
+            suggestion_batch_size=10,
+            minimum_mean_effect=0.001,
+        )
+
+    def test_an_intent_without_an_approach_is_refused(self) -> None:
+        payload = fixtures.intent()
+        payload.pop("approach")
+        with self.assertRaises(ProtocolError):
+            agents.validate("improve", payload, self.context)
+
+    def test_both_halves_of_the_approach_are_required(self) -> None:
+        for field in ("method_basis", "novelty"):
+            with self.subTest(field=field):
+                payload = fixtures.intent()
+                payload["approach"].pop(field)
+                with self.assertRaises(ProtocolError):
+                    agents.validate("improve", payload, self.context)
+
+    def test_a_one_word_approach_is_refused(self) -> None:
+        payload = fixtures.intent()
+        payload["approach"]["novelty"] = "faster"
+        with self.assertRaises(ProtocolError):
+            agents.validate("improve", payload, self.context)
+
+    def test_the_approach_has_no_length_ceiling(self) -> None:
+        payload = fixtures.intent()
+        payload["approach"]["method_basis"] = "the surrogate is refit each round. " * 200
+        agents.validate("improve", payload, self.context)
+
+
 if __name__ == "__main__":
     unittest.main()

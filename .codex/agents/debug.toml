@@ -48,5 +48,10 @@ Write your JSON to the `response_path` the brief names.
 Return one `research_intent` whose `mechanism` is the repair, then edit
 `focus.artifacts.candidate_source`.
 
+Its `approach` describes the repair honestly. `method_basis` is the node being
+repaired, and how its algorithm works, unchanged by you. `novelty` is the repair
+itself, and it should say plainly that this is a recovery rather than a new
+mechanism, because that is what a reader of the dashboard needs to know.
+
 A repair is not a research Child. If the only way to make the node run is to
 change what the method does, say so instead of doing it."""

@@ -1546,3 +1546,143 @@ footer {
     animation-duration: 0.01ms !important;
   }
 }
+
+/* Finding and molecular assessment -------------------------------------- */
+
+.finding-headline {
+  margin: 0 0 8px;
+  color: var(--ink) !important;
+  font-size: 13px !important;
+  font-weight: 600;
+  line-height: 1.45 !important;
+}
+
+.finding-body p {
+  margin: 0 0 8px;
+}
+
+.finding-body strong {
+  color: var(--ink-faint);
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+}
+
+.chem-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 8px 0;
+}
+
+.chem-chip {
+  padding: 2px 7px;
+  border: 1px solid var(--rule-bright);
+  border-radius: 2px;
+  color: var(--ink-soft);
+  background: var(--surface-soft);
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+/* The reading, not the value: a collapsed search and an implausible molecule
+   are the two states a reader must not miss. */
+.chem-chip.chem-rich,
+.chem-chip.chem-strong,
+.chem-chip.chem-broad,
+.chem-chip.chem-plausible {
+  border-color: var(--phosphor-soft);
+  color: var(--phosphor);
+}
+
+.chem-chip.chem-typical,
+.chem-chip.chem-moderate {
+  border-color: var(--rule-bright);
+  color: var(--cyan);
+}
+
+.chem-chip.chem-sparse,
+.chem-chip.chem-weak,
+.chem-chip.chem-narrow,
+.chem-chip.chem-questionable {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.chem-chip.chem-absent,
+.chem-chip.chem-collapsed,
+.chem-chip.chem-implausible {
+  border-color: var(--red);
+  color: var(--red);
+}
+
+.gap-list {
+  margin-top: 10px;
+}
+
+.gap-item {
+  margin-bottom: 10px;
+  padding-left: 9px;
+  border-left: 2px solid var(--rule-bright);
+}
+
+.gap-item strong {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.gap-item p {
+  margin: 0 0 3px;
+  font-size: 11px !important;
+}
+
+.gap-bullets {
+  margin: 3px 0 6px;
+  padding-left: 16px;
+  color: var(--ink-soft);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.molecular-task {
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.molecular-task:last-child {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.molecular-task h5 {
+  margin: 0 0 5px;
+  color: var(--cyan);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 0.06em;
+}
+
+.smiles-list {
+  margin: 6px 0 0;
+  padding: 7px 8px;
+  max-height: 150px;
+  overflow: auto;
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  color: var(--phosphor);
+  background: var(--surface-soft);
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 1.55;
+  white-space: pre;
+}

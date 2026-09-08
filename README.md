@@ -54,6 +54,7 @@ scripts/policy_core/campaign.py   settings, stages, protocol, shortlist, human a
 scripts/policy_core/evidence.py   nodes, replicas, statistics, Curate ledger, dossiers
 scripts/policy_core/agents.py     research-agent dispatch, contracts, validation
 scripts/policy_core/execution.py  slots, replica queue, Slurm boundary, receipts
+scripts/policy_core/molecules.py  the generated SMILES behind the scalar score
 tests/                            one tree exercising those four interfaces
 ```
 
@@ -63,6 +64,39 @@ the request document that `plan` and `close-round` write. The brief carries the
 ticket, the frozen stage profile, the lineage's nodes with their three-seed
 evidence, the active Layer, the Mechanism Clusters, resolved artifact paths, and
 the exact context the protocol will validate the decision against.
+
+## Two findings per node
+
+`analyze` returns both accounts of one result. `implementation_receipt` is the
+forensic trail of hashes, paths, and line numbers, kept as the audit record.
+`finding_summary` is the human-readable finding the dashboard shows: a headline,
+what changed, what happened, and what it means. Only the headline is
+length-bound; the summary exists to be readable, not to be short.
+
+`molecular` is the one role that reasons about output rather than method. It
+reads the per-task trajectories of proposed SMILES, describes what the algorithm
+actually generated, and names the chemistry it lacks. Its `per_task` blocks are
+descriptive and name their task for the human reader. Its `transferable_gaps`
+feed `improve` and may not name any benchmark objective, because the optimizer
+never learns which one it is solving.
+
+The Research Intent carries the matching half. Its `approach` states, before the
+run, how the method this node builds on works and what this node does
+differently. The dashboard shows it directly above the finding, which is why the
+finding never restates the change.
+
+A campaign recorded before these fields existed is completed in place:
+
+```bash
+python3 scripts/graph_policy.py backfill-brief --run-tag NAME
+# answer each runs/NAME/policy/backfill/NODE.request.json
+python3 scripts/graph_policy.py backfill-apply --run-tag NAME
+```
+
+The request carries only what the record already holds, and every answer meets
+the same contracts the live roles face. A backfilled artifact re-presents
+evidence; it never adds a claim the campaign did not earn, and it never touches
+what an observation claims.
 
 The evaluator side is separate and protected: `evaluate.py`,
 `evaluation_contract.py`, `candidate_execution.py`, `prepared_artifact.py`, and
@@ -125,6 +159,7 @@ runs/RUN_TAG/policy/plans/                 frozen work plans
 runs/RUN_TAG/policy/shortlists/            Eligible Shortlists
 runs/RUN_TAG/policy/dossiers/              read-only human-gate dossiers
 runs/RUN_TAG/policy/reports/               round reports
+runs/RUN_TAG/policy/backfill/              reader-facing artifacts added after a schema change
 runs/RUN_TAG/nodes/NODE_ID/                published source, per-seed evaluator output
 ```
 

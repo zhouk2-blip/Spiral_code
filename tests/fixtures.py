@@ -65,6 +65,17 @@ def intent(
 ) -> dict[str, Any]:
     payload = {
         "observed_bottleneck": "the parent revisits a narrow scaffold family after batch four",
+        "approach": {
+            "method_basis": (
+                "The parent fits a Gaussian-process surrogate to the scored molecules "
+                "and proposes whichever candidate the surrogate rates highest."
+            ),
+            "novelty": (
+                "This node ranks candidates by how much they would teach the surrogate "
+                "instead of how good the surrogate already thinks they are, which no "
+                "sibling in this lineage has tried."
+            ),
+        },
         "mechanism": mechanism,
         "implementation_change": "score candidates by expected information gain before ranking",
         "oracle_suggestion_batch_size": batch_size,
@@ -99,6 +110,17 @@ def analysis(node_id: str, *, result: str = "confirmed", observables: Sequence[s
             }
             for name in observables
         ],
+        "finding_summary": {
+            "headline": "Information-gain acquisition raised batch entropy without moving score",
+            "results": (
+                "Batch entropy rose against the Parent on every seed, and the "
+                "three-seed mean score did not separate from it."
+            ),
+            "insights": (
+                "Acquisition diversity is not what limits this lineage, so the next "
+                "experiment should look at the generator rather than the ranker."
+            ),
+        },
         "implementation_receipt": "acquisition.py line 88 logs the information-gain branch on every batch",
         "falsifier_status": "not_triggered" if result == "confirmed" else "triggered",
         "possible_failure_causes": [] if result == "confirmed" else ["the branch never executed"],
@@ -106,6 +128,83 @@ def analysis(node_id: str, *, result: str = "confirmed", observables: Sequence[s
         "mechanism_signature": "information-gain-acquisition",
         "retained_mechanisms": ["information-gain-acquisition"],
     }
+
+
+#: Molecules a digest fixture shows, so a test can quote them legitimately.
+CITABLE_SMILES = ("Clc1cc(N2CCNCC2)c2cc1-2", "CCC(C)(C)Br", "C=CC=C=NC(CC)=C(NO)C")
+
+
+def molecular_digest(task: str = "drd2_docking") -> dict[str, Any]:
+    return {
+        "tasks": [
+            {
+                "task": task,
+                "seeds": ["0"],
+                "molecules_read": 3,
+                "best_molecules": [
+                    {"smiles": CITABLE_SMILES[0], "score": 0.04, "evaluation": 93}
+                ],
+                "worst_molecules": [
+                    {"smiles": CITABLE_SMILES[2], "score": 0.001, "evaluation": 205}
+                ],
+                "final_molecules": [],
+                "initial_molecules": [
+                    {"smiles": CITABLE_SMILES[1], "score": 0.003, "evaluation": 1}
+                ],
+                "string_level_counters": {"ring_closure_rate": 0.29},
+            }
+        ],
+        "tasks_without_trajectories": [],
+    }
+
+
+def molecular_report(node_id: str, **overrides: Any) -> dict[str, Any]:
+    report = {
+        "node_id": node_id,
+        "headline": "Acyclic allene-rich molecules with almost no aromatic content",
+        "overall_character": (
+            "The optimizer proposes long acyclic chains carrying cumulated double "
+            "bonds, while its own best molecules are small aromatic amines."
+        ),
+        "chemistry_quality": {
+            "ring_systems": "sparse",
+            "aromaticity": "absent",
+            "synthetic_plausibility": "implausible",
+            "drug_likeness": "weak",
+            "structural_diversity": "narrow",
+        },
+        "per_task": [
+            {
+                "task": "drd2_docking",
+                "generated_character": (
+                    "Mostly acyclic chains of forty to ninety characters carrying "
+                    "cumulated double bonds and no ring closure."
+                ),
+                "score_gradient_reading": (
+                    "The highest-scoring molecule is a small chlorinated aromatic "
+                    "carrying a piperazine; the lowest are open chains."
+                ),
+                "missing_features": ["fused aromatic ring systems", "basic amine centres"],
+                "liabilities": ["cumulated double bonds a chemist would reject"],
+                "cited_smiles": [CITABLE_SMILES[0], CITABLE_SMILES[2]],
+            }
+        ],
+        "transferable_gaps": [
+            {
+                "gap": "the generator emits almost no closed ring systems",
+                "evidence": (
+                    "Ring closure appears in under a third of proposals, while the "
+                    "best-scoring molecules all carry rings."
+                ),
+                "generator_implication": (
+                    "A proposal step that cannot close rings cannot reach the "
+                    "chemistry its own reward signal prefers."
+                ),
+            }
+        ],
+    }
+    report.update(overrides)
+    return report
 
 
 def summary(
