@@ -13,3 +13,6 @@ runs/
 .slots/
 .resources/
 .candidate-cache/
+
+# static export of the dashboard (dashboard/export_site.py)
+site/

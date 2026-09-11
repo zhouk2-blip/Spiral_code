@@ -32,6 +32,10 @@ const EVENT_DETAIL_KEYS = [
   "mechanism",
 ];
 const { rankNodes } = window.HacoNodeSearch;
+// A static export (dashboard/export_site.py) defines window.HACO_STATIC and the
+// page then reads pre-rendered JSON instead of the live server; with `inline`
+// the same data arrives as window.HACO_STATIC_DATA so file:// works too.
+const STATIC_SITE = window.HACO_STATIC || null;
 
 const state = {
   snapshot: null,
@@ -381,16 +385,52 @@ function updateRunOptions(runTags, selected) {
   elements.runSelect.value = selected || "";
 }
 
+async function loadJson(url) {
+  const response = await fetch(url, { cache: "no-store" });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.json();
+}
+
+function staticDataRoot() {
+  return (STATIC_SITE?.data_root || "data").replace(/\/+$/, "");
+}
+
+async function loadSnapshot(runTag) {
+  if (!STATIC_SITE) {
+    const query = runTag ? `?run_tag=${encodeURIComponent(runTag)}` : "";
+    return loadJson(`/api/state${query}`);
+  }
+  const tag = runTag || STATIC_SITE.default_run || STATIC_SITE.run_tags?.[0] || "";
+  if (STATIC_SITE.inline) {
+    const run = window.HACO_STATIC_DATA?.runs?.[tag];
+    if (!run) throw new Error(`no exported campaign ${tag || "(none)"}`);
+    return run.state;
+  }
+  return loadJson(`${staticDataRoot()}/${encodeURIComponent(tag)}/state.json`);
+}
+
+async function loadNodeDetail(runTag, nodeId) {
+  if (!STATIC_SITE) {
+    return loadJson(
+      `/api/node?run_tag=${encodeURIComponent(runTag)}&node_id=${encodeURIComponent(nodeId)}`,
+    );
+  }
+  if (STATIC_SITE.inline) {
+    const detail = window.HACO_STATIC_DATA?.runs?.[runTag]?.nodes?.[nodeId];
+    if (!detail) throw new Error("node detail was not exported");
+    return detail;
+  }
+  return loadJson(
+    `${staticDataRoot()}/${encodeURIComponent(runTag)}/nodes/${encodeURIComponent(nodeId)}.json`,
+  );
+}
+
 async function fetchSnapshot({ preserveSelection = true } = {}) {
   if (state.requestInFlight) return;
   state.requestInFlight = true;
-  setConnection("", "Syncing");
-  const selectedRun = elements.runSelect.value;
-  const query = selectedRun ? `?run_tag=${encodeURIComponent(selectedRun)}` : "";
+  setConnection("", STATIC_SITE ? "Loading" : "Syncing");
   try {
-    const response = await fetch(`/api/state${query}`, { cache: "no-store" });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const snapshot = await response.json();
+    const snapshot = await loadSnapshot(elements.runSelect.value);
     state.snapshot = snapshot;
     updateRunOptions(snapshot.run_tags || [], snapshot.run_tag);
     if (
@@ -404,10 +444,17 @@ async function fetchSnapshot({ preserveSelection = true } = {}) {
         null;
     }
     renderAll();
-    setConnection("connected", snapshot.run_tag ? "Live snapshot" : "Waiting");
-    elements.updatedAt.textContent = `Updated ${new Date(
-      snapshot.generated_at,
-    ).toLocaleTimeString()}`;
+    if (STATIC_SITE) {
+      setConnection("connected", "Archived campaign");
+      elements.updatedAt.textContent = `Exported ${new Date(
+        snapshot.generated_at,
+      ).toLocaleString()}`;
+    } else {
+      setConnection("connected", snapshot.run_tag ? "Live snapshot" : "Waiting");
+      elements.updatedAt.textContent = `Updated ${new Date(
+        snapshot.generated_at,
+      ).toLocaleTimeString()}`;
+    }
   } catch (error) {
     setConnection("failed", `Disconnected: ${error.message}`);
   } finally {
@@ -418,6 +465,7 @@ async function fetchSnapshot({ preserveSelection = true } = {}) {
 function scheduleRefresh() {
   clearInterval(state.refreshTimer);
   state.refreshTimer = null;
+  if (STATIC_SITE) return;
   if (elements.liveToggle.checked) {
     state.refreshTimer = window.setInterval(() => fetchSnapshot(), REFRESH_INTERVAL_MS);
   }
@@ -433,7 +481,9 @@ function renderAll() {
   renderEvents(snapshot.events || []);
   renderInspector();
   renderNodeSearch();
-  elements.repoPath.textContent = snapshot.repo || "Repository unavailable";
+  elements.repoPath.textContent = STATIC_SITE
+    ? `Campaign ${snapshot.run_tag || "—"}`
+    : snapshot.repo || "Repository unavailable";
 }
 
 function closeNodeSearch() {
@@ -842,14 +892,7 @@ async function renderInspector() {
     return;
   }
   try {
-    const response = await fetch(
-      `/api/node?run_tag=${encodeURIComponent(runTag)}&node_id=${encodeURIComponent(
-        node.id,
-      )}`,
-      { cache: "no-store" },
-    );
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const detail = await response.json();
+    const detail = await loadNodeDetail(runTag, node.id);
     if (state.selectedNodeId !== node.id) return;
     state.detailNodeId = node.id;
     renderTaskRows(detail.tasks || []);
@@ -1262,6 +1305,26 @@ window.addEventListener("resize", () => {
   if (state.layoutBounds) fitTree();
 });
 
+function applyStaticMode() {
+  if (!STATIC_SITE) return;
+  document.body.classList.add("static-site");
+  elements.liveToggle.checked = false;
+  elements.liveToggle.disabled = true;
+  const eyebrow = document.getElementById("masthead-eyebrow");
+  const title = document.getElementById("masthead-title");
+  const footerRole = document.getElementById("footer-role");
+  if (eyebrow) eyebrow.textContent = STATIC_SITE.eyebrow || "Molecular design / research record";
+  if (title && STATIC_SITE.title) {
+    title.textContent = STATIC_SITE.title;
+    document.title = STATIC_SITE.title;
+  }
+  if (footerRole) footerRole.textContent = "Static export of the campaign record";
+  elements.inspectorEmpty.textContent =
+    "Select a node to examine its method, finding, molecular feature, and five-task result.";
+  updateRunOptions(STATIC_SITE.run_tags || [], STATIC_SITE.default_run);
+}
+
+applyStaticMode();
 fetchSnapshot({ preserveSelection: false }).then(() => {
   window.setTimeout(fitTree, 30);
 });

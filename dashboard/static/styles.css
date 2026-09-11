@@ -1720,3 +1720,23 @@ footer {
 .task-table .seed-uncounted td {
   color: var(--ink-faint);
 }
+
+/* ---------------------------------------------------------------------- */
+/* Static export: the research record without the operations plane.       */
+/* ---------------------------------------------------------------------- */
+
+.static-site #refresh-button,
+.static-site .live-switch,
+.static-site .metric-ops,
+.static-site .fact-ops,
+.static-site .section-ops {
+  display: none !important;
+}
+
+.static-site .metric-strip {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.static-site .metric:nth-child(2) {
+  border-right: 0;
+}

@@ -12,17 +12,18 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%23080b0b' stroke='%23b8ef5b' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2369d7d0'/%3E%3C/svg%3E"
     />
-    <link rel="stylesheet" href="/styles.css" />
-    <script src="/node_search.js" defer></script>
-    <script src="/app.js" defer></script>
+    <link rel="stylesheet" href="styles.css" />
+    <!-- site-config -->
+    <script src="node_search.js" defer></script>
+    <script src="app.js" defer></script>
   </head>
   <body>
     <div class="noise" aria-hidden="true"></div>
     <main class="app-shell">
       <header class="masthead">
         <div class="identity">
-          <span class="eyebrow">Molecular design / research telemetry</span>
-          <h1>HACO <span>Molecular Observatory</span></h1>
+          <span id="masthead-eyebrow" class="eyebrow">Molecular design / research telemetry</span>
+          <h1 id="masthead-title">HACO <span>Molecular Observatory</span></h1>
         </div>
         <div class="live-controls">
           <label class="run-picker">
@@ -55,12 +56,12 @@
           <strong id="metric-nodes">0</strong>
           <small id="metric-running">0 currently running</small>
         </article>
-        <article class="metric">
+        <article class="metric metric-ops">
           <span class="metric-label">Execution leases</span>
           <strong id="metric-leases">0</strong>
           <small id="metric-capacity">0 total capacity</small>
         </article>
-        <article class="metric metric-alert">
+        <article class="metric metric-alert metric-ops">
           <span class="metric-label">Integrity findings</span>
           <strong id="metric-issues">0</strong>
           <small id="metric-issue-level">No inconsistencies</small>
@@ -170,7 +171,7 @@
               <div><dt>Device</dt><dd id="candidate-device">—</dd></div>
               <div><dt>Parent</dt><dd id="candidate-parent">—</dd></div>
               <div><dt>Lineage</dt><dd id="candidate-branch">—</dd></div>
-              <div><dt>Artifacts</dt><dd id="candidate-artifact">—</dd></div>
+              <div class="fact-ops"><dt>Artifacts</dt><dd id="candidate-artifact">—</dd></div>
               <div><dt>Research use</dt><dd id="candidate-trust">—</dd></div>
             </dl>
 
@@ -195,7 +196,7 @@
               <h4>Finding</h4>
               <p id="candidate-finding-headline" class="finding-headline">—</p>
               <div id="candidate-finding" class="finding-body"></div>
-              <details id="candidate-receipt-wrap" class="log-section" hidden>
+              <details id="candidate-receipt-wrap" class="log-section section-ops" hidden>
                 <summary>Implementation receipt</summary>
                 <pre id="candidate-receipt"></pre>
               </details>
@@ -237,12 +238,12 @@
               </div>
             </section>
 
-            <section class="inspector-section">
+            <section class="inspector-section section-ops">
               <h4>Integrity checks</h4>
               <div id="candidate-checks" class="check-list"></div>
             </section>
 
-            <details class="log-section">
+            <details id="candidate-log-wrap" class="log-section section-ops">
               <summary>Run log tail</summary>
               <pre id="candidate-log">Select a finalized node to load logs.</pre>
             </details>
@@ -250,7 +251,7 @@
         </aside>
       </section>
 
-      <section class="lower-grid">
+      <section class="lower-grid section-ops">
         <article class="panel slots-panel">
           <div class="panel-heading">
             <div>
@@ -285,7 +286,7 @@
       </section>
 
       <footer>
-        <span>Read-only observability plane</span>
+        <span id="footer-role">Read-only observability plane</span>
         <span id="repo-path">Repository not connected</span>
       </footer>
     </main>

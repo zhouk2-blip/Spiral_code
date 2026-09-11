@@ -133,6 +133,27 @@ Adding GPUs adds Execution Slots and therefore concurrency. It does not change
 stage quotas, wave size, seed requirements, oracle budgets, or any completed
 evidence.
 
+## Viewing a campaign
+
+```bash
+# Live, read-only dashboard over runs/RUN_TAG/policy (polls every few seconds).
+bash scripts/dashboard.sh --run-tag NAME --port 8765
+
+# Static export of the research record, ready for GitHub Pages or a zip file.
+bash scripts/export_site.sh --out site                      # every campaign
+bash scripts/export_site.sh --out site --run-tag NAME --title "How SPIRAL found X"
+bash scripts/export_site.sh --out site --inline             # also opens from file://
+```
+
+The export runs the same projections as the live server once and writes them as
+JSON next to a copy of the frontend, so the two never diverge. It keeps the
+discovery tree, the best lineage, each node's method and provenance, the finding,
+the molecular feature, and the five-task result. It strips the operations plane:
+build slots, resource pools, events, integrity findings, run logs, and
+implementation receipts (`--keep-logs` retains the bounded log tails). The `site/`
+directory is git-ignored; publish it from a separate repository, or serve it
+locally with `python3 -m http.server --directory site`.
+
 ## Local development
 
 ```bash
