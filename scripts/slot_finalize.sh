@@ -40,6 +40,6 @@ python3 scripts/graph_policy.py record --run-tag "$run_tag" \
   --ticket "$ticket_id" --input "$node_dir/result.json"
 
 git worktree remove --force "$WT"
-git branch -D "node/$run_tag/$ticket_id" >/dev/null 2>&1 || true
+# Keep the node branch: child tickets branch from its source.ref, and `git push --all` publishes it.
 rm -f "$marker" "$ticket_file" ".slots/slot-$N.state"
 echo "slot_finalize ok: slot=$N ticket=$ticket_id node=$node_id"
