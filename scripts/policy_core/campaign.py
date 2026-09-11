@@ -474,7 +474,8 @@ def _discovery_tickets(
         root = _node(view, lineage.get("root_node"))
         improve = _node(view, lineage.get("first_improve_node"))
         repair = lineage.get("recovery_target")
-        if root is None:
+        if root is None or not _is_ok(root):
+            repair = repair or (root or {}).get("node_id")
             pairs_complete = False
             tickets.append(
                 _ticket(
@@ -488,7 +489,8 @@ def _discovery_tickets(
                 )
             )
             continue
-        if improve is None:
+        if improve is None or not _is_ok(improve):
+            repair = repair or (improve or {}).get("node_id")
             pairs_complete = False
             tickets.append(
                 _ticket(
@@ -1720,7 +1722,15 @@ def complete_ticket(
         return updated
     if execution_status == "ok":
         lineage["recovery_target"] = None
-        if not lineage.get("root_node") and ticket["kind"] in {"draft", "recovery"}:
+        if updated["stage"] == "discovery" and ticket["kind"] == "recovery":
+            # Discovery already distinguishes root repair from Improve repair
+            # through the ticket's structural role. Replace the repaired member
+            # even when replication left its failed predecessor in the pair.
+            pair_key = (
+                "first_improve_node" if ticket.get("role") == "structural" else "root_node"
+            )
+            lineage[pair_key] = node_id
+        elif not lineage.get("root_node") and ticket["kind"] in {"draft", "recovery"}:
             lineage["root_node"] = node_id
         elif (
             updated["stage"] == "discovery"
