@@ -178,6 +178,10 @@ def export_site(
         manifest["bytes"] += _write_js_global(
             out / "site-data.js", "HACO_STATIC_DATA", inline_data
         )
+    else:
+        # A leftover site-data.js from an earlier --inline export is dead weight
+        # and misleads anyone reading the output directory.
+        (out / "site-data.js").unlink(missing_ok=True)
 
     index = (out / "index.html").read_text(encoding="utf-8")
     if CONFIG_MARKER not in index:
