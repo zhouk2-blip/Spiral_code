@@ -23,6 +23,7 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import shutil
 import sys
@@ -42,6 +43,7 @@ from dashboard.server import (  # noqa: E402
 from scripts.policy_core import utc_now  # noqa: E402
 
 STATIC_FILES = ("index.html", "app.js", "node_search.js", "styles.css")
+LINKED_ASSETS = ("app.js", "node_search.js", "styles.css")
 CONFIG_MARKER = "<!-- site-config -->"
 DATA_DIR = "data"
 OPERATIONAL_SNAPSHOT_KEYS = {
@@ -111,6 +113,19 @@ def collect_campaign(
         if detail is not None:
             details[node_id] = sanitize_detail(detail, keep_logs=keep_logs)
     return snapshot, details
+
+
+def _asset_version(out: Path, names: tuple[str, ...]) -> str:
+    """Short digest over every asset index.html links to.
+
+    Pinning the links to it stops a browser pairing a cached index.html with
+    assets from a different export, which is how a stale site-config.js once
+    survived alongside an index.html that no longer loaded site-data.js.
+    """
+    digest = hashlib.sha256()
+    for name in sorted(names):
+        digest.update((out / name).read_bytes())
+    return digest.hexdigest()[:12]
 
 
 def export_site(
@@ -186,10 +201,13 @@ def export_site(
     index = (out / "index.html").read_text(encoding="utf-8")
     if CONFIG_MARKER not in index:
         raise SystemExit("export_site: index.html has no site-config marker")
-    tags = ['<script src="site-config.js"></script>']
-    if inline:
-        tags.append('<script src="site-data.js"></script>')
-    (out / "index.html").write_text(index.replace(CONFIG_MARKER, "\n    ".join(tags)), "utf-8")
+    generated = ("site-config.js", "site-data.js") if inline else ("site-config.js",)
+    version = _asset_version(out, LINKED_ASSETS + generated)
+    tags = [f'<script src="{name}?v={version}"></script>' for name in generated]
+    index = index.replace(CONFIG_MARKER, "\n    ".join(tags))
+    for name in LINKED_ASSETS:
+        index = index.replace(f'"{name}"', f'"{name}?v={version}"')
+    (out / "index.html").write_text(index, "utf-8")
     manifest["out"] = str(out)
     return manifest
 

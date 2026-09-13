@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -78,8 +79,15 @@ class ExportSiteTest(unittest.TestCase):
             self.assertTrue((self.out / name).is_file(), name)
         self.assertTrue((self.out / ".nojekyll").exists())
         index = (self.out / "index.html").read_text("utf-8")
-        self.assertIn('<script src="site-config.js"></script>', index)
+        self.assertRegex(index, r'<script src="site-config\.js\?v=[0-9a-f]{12}"></script>')
         self.assertNotIn(export_site.CONFIG_MARKER, index)
+        # Every asset link carries the same version so a cached index.html can
+        # never pull assets from a different export.
+        versions = set(re.findall(r'(?:src|href)="[^"]+\?v=([0-9a-f]{12})"', index))
+        self.assertEqual(len(versions), 1, versions)
+        version = versions.pop()
+        for name in export_site.LINKED_ASSETS:
+            self.assertIn(f'{name}?v={version}"', index)
         self.assertNotIn('href="/', index)
         self.assertNotIn('src="/', index)
         config_js = (self.out / "site-config.js").read_text("utf-8")
@@ -94,7 +102,7 @@ class ExportSiteTest(unittest.TestCase):
         export_site.export_site(self.repo, self.out, inline=True)
         self.assertFalse((self.out / "data").exists())
         index = (self.out / "index.html").read_text("utf-8")
-        self.assertIn('<script src="site-data.js"></script>', index)
+        self.assertRegex(index, r'<script src="site-data\.js\?v=[0-9a-f]{12}"></script>')
         data_js = (self.out / "site-data.js").read_text("utf-8")
         self.assertTrue(data_js.startswith("window.HACO_STATIC_DATA = "))
         self.assertNotIn("</script", data_js)
