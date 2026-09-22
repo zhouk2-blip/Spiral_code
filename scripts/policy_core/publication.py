@@ -215,6 +215,11 @@ def _number(value):
     return f'{value:.6f}' if isinstance(value, (int, float)) else '未提供'
 
 
+def report_text(value):
+    # Chemical SMILES such as [NH+](C) are text, not Markdown hyperlinks.
+    return str(value).replace('[', r'\[').replace(']', r'\]')
+
+
 def describe_node(repo, row, destination, manifest):
     run = repo / 'runs' / row['run_tag']; nid = row['node_id']; node = run / 'nodes' / nid
     metadata = read_json(run / 'policy/nodes' / (nid + '.json'))
@@ -242,7 +247,7 @@ def describe_node(repo, row, destination, manifest):
                           intent.get('expected_score_effect', {}).get('minimum_mean_effect'))
     write_json(destination / 'comparison.json', compared)
     title = finding.get('headline') or intent.get('mechanism') or nid
-    lines = [f'# {nid}', '', str(title), '',
+    lines = [f'# {nid}', '', report_text(title), '',
         f'Run: [{row["run_tag"]}](../../README.md) · Lineage: `{row["lineage_id"]}` · '
         f'归档执行状态: `{row["status"]}` · 实际 seed: `{row["seeds"]}`', '',
         f'代码 Parent: [{parent_id}](../{parent_id}/README.md)' if parent_id else '代码 Parent: 无（root 实现）。', '',
@@ -281,9 +286,9 @@ def describe_node(repo, row, destination, manifest):
             rec = model['symbols'][name]; start = rec['line']-1; end = min(rec['end_line'], start+22)
             lines += [f'[`{name}`](optimize.py#L{rec["line"]})：', '', '```python',
                       '\n'.join(source_lines[start:end]), '```', '']
-    lines += ['## 登记预期（不是已验证结论）', '', str(intent.get('mechanism','未提供登记机制。')), '',
+    lines += ['## 登记预期（不是已验证结论）', '', report_text(intent.get('mechanism','未提供登记机制。')), '',
               '**预期分数效果：** ' + json.dumps(intent.get('expected_score_effect', {}),ensure_ascii=False), '',
-              '**预先登记的反例条件：** ' + str(intent.get('falsifier','未提供。')), '',
+              '**预先登记的反例条件：** ' + report_text(intent.get('falsifier','未提供。')), '',
               '## 实际评估', '', '| Seed | 执行状态 | 最终宏平均 | 评估结果 | 轨迹与日志 |', '| --- | --- | ---: | --- | --- |']
     for seed in row['seeds']:
         replica = replicas[str(seed)]
@@ -301,16 +306,16 @@ def describe_node(repo, row, destination, manifest):
               '两者保留原值；触发的具体层次应结合登记条件和测量理解。', '']
     for label,key in [('观察到的结果','results'),('解释与未决问题','insights')]:
         if finding.get(key):
-            lines += [f'**{label}（原分析报告）：**', '', str(finding[key]), '']
+            lines += [f'**{label}（原分析报告）：**', '', report_text(finding[key]), '']
     if not finding:
         lines += ['原归档没有可用的 finding_summary；本页不补造机制结论。', '']
         for measurement in analysis.get('observable_measurements', []):
             lines += [f'**原报告的测量：{measurement.get("name", "未命名")}**', '',
-                      str(measurement.get('value', '未提供观察值。')), '',
-                      '**该测量的 Parent 对照：** ' + str(measurement.get('parent_value', '未提供。')), '']
+                      report_text(measurement.get('value', '未提供观察值。')), '',
+                      '**该测量的 Parent 对照：** ' + report_text(measurement.get('parent_value', '未提供。')), '']
     if analysis.get('applicability_conditions'):
         lines += ['**原报告限定的适用条件：**', '']
-        lines += ['- ' + str(c) for c in analysis['applicability_conditions']]
+        lines += ['- ' + report_text(c) for c in analysis['applicability_conditions']]
         lines.append('')
     lines += ['这些段落引用归档报告，不把源码存在、局部激活、分数变化或组合成功互相等同。'
               '最新 ledger 摘要另存 [evidence/node.json](evidence/node.json)，可能包含后续 replication 分析。', '',

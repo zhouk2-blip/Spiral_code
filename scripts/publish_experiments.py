@@ -16,6 +16,10 @@ if str(REPO) not in sys.path:sys.path.insert(0,str(REPO))
 from scripts.policy_core import ProtocolError,read_json,write_json
 from scripts.policy_core import publication
 
+COMMIT_BYTES=175*1024*1024
+LARGE_COMMIT_BYTES=256*1024*1024
+PUSH_BYTES=200*1024*1024
+
 
 def git(root,*args,check=True):
     done=subprocess.run(['git','-C',str(root),*args],text=True,capture_output=True)
@@ -35,6 +39,11 @@ def ensure_repo(repo,work,remote):
         git(export,'config','pack.threads','2')
         git(export,'config','pack.windowMemory','128m')
         git(export,'config','pack.packSizeLimit','256m')
+        # Most bytes are already compressed logs. Avoid expensive binary
+        # delta searches and a second high-compression pass over these blobs.
+        git(export,'config','core.compression','1')
+        git(export,'config','pack.compression','1')
+        git(export,'config','pack.window','0')
     if git(export,'symbolic-ref','--short','HEAD')!='experiments':
         raise ProtocolError('publication worktree must be on experiments')
     configured=git(repo,'remote','get-url',remote,check=False)
@@ -45,11 +54,30 @@ def ensure_repo(repo,work,remote):
     return export
 
 
-def commit(export,paths,message,stored_bytes=0):
+def _commit_group(export,paths,message,stored_bytes=0):
     git(export,'add','--',*paths)
     if git(export,'diff','--cached','--quiet',check=False).returncode==0:return None
-    git(export,'commit','-m',message+f'\n\nPublished-bytes: {stored_bytes}')
+    git(export,'commit','--quiet','-m',message+f'\n\nPublished-bytes: {stored_bytes}')
     return git(export,'rev-parse','HEAD')
+
+
+def commit(export,paths,message,stored_bytes=0):
+    # A single failed node can contain several GB of logs. File-size limits
+    # alone are insufficient: keep each new commit small enough to push too.
+    if stored_bytes<=LARGE_COMMIT_BYTES:
+        return _commit_group(export,paths,message,stored_bytes)
+    groups=[];size=0;last=None
+    for relative in paths:
+        path=export/relative
+        files=sorted(p for p in path.rglob('*') if p.is_file()) if path.is_dir() else [path]
+        for file in files:
+            length=file.stat().st_size
+            if groups and size+length>COMMIT_BYTES:
+                last=_commit_group(export,groups,message,size) or last
+                groups=[];size=0
+            groups.append(str(file.relative_to(export)));size+=length
+    if groups:last=_commit_group(export,groups,message,size) or last
+    return last
 
 
 def build(args,work):
@@ -70,12 +98,12 @@ def build(args,work):
                 # node but died before committing it. Always stage completed
                 # paths; commit() is a no-op for an already committed export.
                 size=done['stored_bytes']
-                if pending_paths and pending_bytes+size>175*1024*1024:
+                if pending_paths and pending_bytes+size>COMMIT_BYTES:
                     commit(export,pending_paths,'Publish finalized node archives',pending_bytes)
                     pending_paths=[];pending_bytes=0
                 pending_paths.append(f'runs/{row["run_tag"]}/nodes/{row["node_id"]}')
                 pending_bytes+=size
-                if len(pending_paths)>=32 or pending_bytes>=175*1024*1024:
+                if len(pending_paths)>=32 or pending_bytes>=COMMIT_BYTES:
                     commit(export,pending_paths,'Publish finalized node archives',pending_bytes)
                     pending_paths=[];pending_bytes=0
                 print(f'{len(built)+len(errors)}/{len(rows)} {row["run_tag"]}/{row["node_id"]}: '
@@ -134,7 +162,7 @@ def push(export,work,*,replace=False):
         record=record.strip()
         if not record:continue
         sha,body=record.split('\t',1);match=re.search(r'Published-bytes: (\d+)',body);size=int(match[1]) if match else 0
-        if batch and total+size>200*1024*1024:
+        if batch and total+size>PUSH_BYTES:
             checkpoints.append(batch[-1]);batch=[];total=0
         batch.append(sha);total+=size
     if batch:checkpoints.append(batch[-1])

@@ -137,6 +137,20 @@ class PublicationTest(unittest.TestCase):
             publisher.build(self.args, self.work)
         self.assertIn(f'runs/demo/nodes/{nid}/optimize.py', publisher.git(export, 'ls-tree', '-r', '--name-only', 'HEAD'))
 
+    def test_large_single_node_is_split_into_retryable_push_commits(self):
+        export = publisher.ensure_repo(self.repo, self.work, 'origin')
+        node = export / 'runs/demo/nodes/n-large'
+        node.mkdir(parents=True)
+        for index in range(5):
+            (node / f'log.part-{index}').write_bytes(bytes([index]) * 1024)
+        with patch.object(publisher, 'LARGE_COMMIT_BYTES', 2048), \
+             patch.object(publisher, 'COMMIT_BYTES', 2048), \
+             patch.object(publisher, 'PUSH_BYTES', 2048):
+            publisher.commit(export, ['runs/demo/nodes/n-large'], 'Large node', 5120)
+            self.assertEqual(publisher.git(export, 'rev-list', '--count', 'HEAD'), '3')
+            self.assertEqual(publisher.push(export, self.work)['pushes'], 3)
+        self.assertEqual(len(publisher.git(self.remote, 'ls-tree', '-r', '--name-only', 'experiments').splitlines()), 5)
+
 
 if __name__ == '__main__':
     unittest.main()
