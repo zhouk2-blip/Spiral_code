@@ -1,5 +1,7 @@
 """Complete node branches are tested against local bare remotes, never an oracle."""
 import json
+import os
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -92,6 +94,8 @@ class ExperimentBranchesTest(unittest.TestCase):
         self.assertTrue(all(r['action'] == 'unchanged' for r in publisher.push_branches(export, self.work, again)['published']))
         publisher.update_branch_indexes(self.args, self.work, mapping, pushed)
         publisher.push(export, self.work)
+        publisher.git(self.remote, 'config', 'uploadpack.allowFilter', 'true')
+        publisher.git(self.remote, 'config', 'uploadpack.allowAnySHA1InWant', 'true')
         verified = branches.verify_remote(export, self.work, 'origin', self.repo)
         self.assertEqual(verified['verified_branches'], 2)
         self.assertFalse(verified['framework_has_runs'])
@@ -119,8 +123,30 @@ class ExperimentBranchesTest(unittest.TestCase):
         actual_git(self.remote, 'update-ref', '-d', 'refs/heads/' + branch)
         self.assertEqual(len(publisher.push_branches(export, self.work, prepared)['published']), 1)
 
+    def test_large_branch_uses_uploaded_transport_ancestor_under_receive_pack_limit(self):
+        _, node = self.mapped_archive()
+        # Incompressible payload represents a large already-compressed log.
+        (node / 'payload.bin').write_bytes(os.urandom(256 * 1024))
+        _, prepared = self.ready()
+        state = prepared[0]
+        export = self.work / 'repository'
+        self.assertEqual(publisher.git(export, 'rev-parse', state['commit'] + '^'), state['transport_base'])
+        publisher.git(self.remote, 'config', 'receive.maxInputSize', '65536')
+        # The original orphan layout resends the payload and exceeds this
+        # limit; the prepared transport ancestry sends only small new objects.
+        orphan = branches._git(export, 'commit-tree', state['tree'], data=b'Old orphan layout\n')
+        rejected = publisher.git(export, 'push', 'origin', orphan + ':refs/heads/orphan', check=False)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn('pack exceeds maximum allowed size', rejected.stderr)
+        result = publisher.push_branches(export, self.work, prepared)
+        self.assertEqual(result['failed'], [])
+        self.assertEqual(len(result['published']), 1)
+
     def test_append_replica_updates_both_ticket_branches_without_changing_first_result(self):
         nid, node = self.mapped_archive()
+        original_ticket = read_json(node / 'result.json')['ticket_id']
+        original_response = self.run / 'policy/responses' / (original_ticket + '-analyze.json')
+        write_json(original_response, {'finding': 'Original ticket analysis.'})
         self.args.replace = False; self.args.node_id = None; self.args.ticket = None
         publisher.publish_complete(self.args, self.work)
         first = (node / 'result.json').read_bytes()
@@ -129,6 +155,8 @@ class ExperimentBranchesTest(unittest.TestCase):
         write_json(attempt / 'result.json', {**read_json(node / 'result.json'), 'ticket_id': replica,
                                            'role': 'replication', 'seeds': [1]})
         write_json(attempt / 'assembled.json', {'ticket_id': replica, 'node_id': nid})
+        write_json(self.run / 'policy/responses' / (replica + '-analyze.json'),
+                   {'finding': 'Additional seed analysis, not a new algorithm.'})
         write_json(node / 'seed-1/summary.json', {'status': 'ok', 'val_score': 0.6})
         write_json(self.run / f'policy/replicas/{nid}/seed-1.json', {'execution_status': 'ok', 'macro_score': 0.6, 'seed': 1})
         self.args.node_id = [nid]
@@ -138,6 +166,10 @@ class ExperimentBranchesTest(unittest.TestCase):
             branch = f'node/demo/{tid}'
             self.assertIn('seed-1/summary.json', publisher.git(self.remote, 'ls-tree', '-r', '--name-only', branch))
             self.assertIn('0.550000', publisher.git(self.remote, 'show', branch + ':README.md'))
+            self.assertIn('Original ticket analysis.', publisher.git(self.remote, 'show',
+                branch + f':ticket-history/{original_ticket}/analyze.json'))
+            self.assertIn('Additional seed analysis', publisher.git(self.remote, 'show',
+                branch + f':ticket-history/{replica}/analyze.json'))
         readme = publisher.git(self.remote, 'show', f'node/demo/{replica}:README.md')
         self.assertIn('Additional evaluation of the same Algorithm Node', readme)
         self.assertEqual((node / 'result.json').read_bytes(), first)
@@ -159,6 +191,18 @@ class ExperimentBranchesTest(unittest.TestCase):
         self.assertEqual(retried['jobs'][0]['attempts'], 2)
         self.assertEqual(publish.call_args.args[0].node_id, [nid])
         self.assertEqual(queue.retry(self.repo, self.work, self.args)['jobs'], [])
+
+    def test_automatic_worker_is_awaited_in_its_own_directory(self):
+        script = self.repo / 'scripts/publish_experiments.py'
+        script.parent.mkdir()
+        script.write_text('# test worker\n')
+        self.work.mkdir()
+        with patch.object(queue.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1)) as run:
+            outcome = queue.launch(self.repo)
+        self.assertTrue(outcome['launched'])
+        self.assertEqual(outcome['exit_code'], 1)
+        self.assertEqual(run.call_args.kwargs['cwd'], self.work)
+        self.assertEqual(run.call_args.args[0][-1], 'retry')
 
 
 if __name__ == '__main__':

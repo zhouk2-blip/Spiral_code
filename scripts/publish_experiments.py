@@ -226,6 +226,8 @@ def verify(export,work,repo,selected_nodes=None):
 
 def prepare_branches(args,work,mapping):
     export=work/'repository';prepared=[];errors=[]
+    history_paths=branches.build_ticket_histories(args.repo,export,work,mapping,getattr(args,'selected_nodes',None))
+    if history_paths:commit(export,history_paths,'Preserve ticket-specific analyses and supplementary evaluation records')
     selected=getattr(args,'selected_nodes',None)
     for tag,run in mapping['runs'].items():
         for entry in run['entries']:
@@ -234,6 +236,7 @@ def prepare_branches(args,work,mapping):
                 state=branches.prepare_branch(export,work,entry,mapping,args.repository_url,REPO/'scripts/restore_experiments.py')
                 branches.validate_branch(export,state)
                 prepared.append(state)
+                if len(prepared)%32==0:print(f'Validated {len(prepared)} complete experiment branches',flush=True)
             except Exception as exc:
                 errors.append({'branch':entry['branch'],'node_id':entry['node_id'],'reason':str(exc)})
     result={'prepared':prepared,'errors':errors,
@@ -244,6 +247,11 @@ def prepare_branches(args,work,mapping):
 
 def push_branches(export,work,prepared):
     """Publish only complete verified trees, with durable per-ref leases."""
+    # Flattening runs/RUN/nodes/NODE into the branch root is a large tree
+    # rename. Git's default sparse walk can resend existing log blobs at the
+    # new paths, exceeding GitHub's receive limit. Walk the transport ancestor
+    # fully so its already uploaded blobs are excluded by object identity.
+    git(export,'config','pack.useSparse','false')
     remote={ref:sha for sha,ref in (line.split() for line in git(export,'ls-remote','--heads','origin').splitlines())}
     pending=[];published=[];errors=[]
     for supplied in prepared:
@@ -289,6 +297,8 @@ def update_branch_indexes(args,work,mapping,pushed):
     receipts=read_json(export/'branch-publications.json',{'format_version':1,'branches':{}})
     for state in pushed['published']:
         receipts['branches'][state['branch']]={k:state[k] for k in ('run_tag','ticket_id','node_id','kind','branch','commit','tree','archive_tree')}
+        if state.get('transport_base'):
+            receipts['branches'][state['branch']]['transport_base']=state['transport_base']
     write_json(export/'branch-publications.json',receipts)
     old_mapping=read_json(export/'branch-mapping.json',{'format_version':1,'runs':{}})
     old_mapping['runs'].update(mapping['runs']);write_json(export/'branch-mapping.json',old_mapping)

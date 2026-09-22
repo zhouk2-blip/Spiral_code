@@ -50,14 +50,17 @@ an oracle, changes an Anchor or advances a campaign.
 
 The normal sequence is evaluation, Molecular/Analyze reports, durable server
 archive, successful `graph_policy.record`, durable publication job, worktree
-cleanup, detached publisher, explicit branch push. The trigger lives in
+cleanup, independent publisher, explicit branch push. The trigger lives in
 `scripts/node_archive.py:_finalize`, invoked by `scripts/slot_finalize.sh`.
 Jobs are stored in `.experiment-publish/queue/RUN/TICKET.json`; the independent
-worker writes `.experiment-publish/automatic.log`. It holds no experiment slot.
+worker writes `.experiment-publish/automatic.log`. It holds no experiment slot
+or finalization lock. Finalization waits for the separate publisher process
+after releasing these resources, so a command wrapper cannot silently reap a
+detached worker when the parent command exits.
 A failed upload remains `pending` with its error and attempt count. Interrupted
 `publishing` jobs are retryable. `retry` exits nonzero when jobs remain pending.
 The queue and publication locks prevent workers from modifying the same export
-repository concurrently. Archiving never waits for GitHub.
+repository concurrently. Archiving and result recording finish before contacting GitHub.
 
 The publisher uses `.experiment-publish/repository`, a separate Git repository.
 It does not switch the framework checkout or an active experiment worktree.
@@ -73,7 +76,17 @@ a concurrent change is reported instead of silently overwritten with a new
 lease. Successful batches update complete experiment branches atomically.
 Prepared branch commits are validated before publication. Large shared artifacts
 are transported through bounded aggregate commits before the complete branch
-roots are exposed. Only `experiments` and the selected, verified `node/...`
+roots are exposed. A new publication commit uses that aggregate commit as its
+Git transport parent, allowing Git to reuse the uploaded objects even for a
+multi-gigabyte node. Its root tree contains only the corresponding experiment.
+The publisher also disables Git's sparse pack traversal: path relocation can
+otherwise resend already uploaded blobs. The regression suite reproduces the
+failure with a small local receive-pack limit. See the
+[Git pack.useSparse documentation](https://git-scm.com/docs/git-config#Documentation/git-config.txt-packuseSparse).
+This transport relationship is separate from the scientific Code Parent and
+original source provenance, which remain in the archived metadata. Previous
+publication commits remain identifiable through receipts; identical root
+content keeps its existing publication commit. Only `experiments` and the selected, verified `node/...`
 branches are changed; `agent/root` and unrelated branches are untouched.
 
 If the publication work directory is lost, rebuild from the server archives.
@@ -107,6 +120,12 @@ attempts, and `publication-record.json` identifies its particular ticket. Some
 historical publishers overwrote root reports during replication. When the
 original report no longer exists, the README states the gap and does not present
 cumulative evidence as the exclusive result of the earlier ticket.
+Surviving ticket-specific Analyze and Molecular responses are additionally
+published under `ticket-history/TICKET/`, including supplemental replication
+audits. Its index records original policy paths and SHA-256 hashes. These
+responses remain distinct from the raw node `result.json`; a missing assembled
+result is not fabricated from a response. Every branch of the same node keeps
+all of that node's surviving ticket reports, with direct links for its own ticket.
 
 Original `source.ref` and `source.sha` are copied byte for byte. A historical
 `node/...` ref now points at a results publication, whose commit is distinct from

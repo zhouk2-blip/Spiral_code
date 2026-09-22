@@ -40,17 +40,22 @@ def enqueue(repo, run_tag, ticket_id, node_id, result_path):
 
 
 def launch(repo):
-    """Start a detached worker after the experiment slot has been released."""
+    """Run the worker after slot release, in an independent working directory.
+
+    Wait for the subprocess: execution wrappers may reap detached descendants
+    when their parent command exits. An interrupted worker leaves its durable
+    publishing/pending job available to retry without evaluating again.
+    """
     work = repo / '.experiment-publish'
     script = repo / 'scripts/publish_experiments.py'
     if not script.is_file():
         return {'launched': False, 'reason': 'publisher script unavailable; durable job remains pending'}
     try:
         with (work / 'automatic.log').open('ab') as log:
-            process = subprocess.Popen([sys.executable, '-B', '-u', str(script), '--repo', str(repo), 'retry'],
+            process = subprocess.run([sys.executable, '-B', '-u', str(script), '--repo', str(repo), 'retry'],
                 cwd=work, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                 start_new_session=True, close_fds=True)
-        return {'launched': True, 'pid': process.pid}
+        return {'launched': True, 'exit_code': process.returncode}
     except OSError as exc:
         return {'launched': False, 'reason': str(exc)}
 

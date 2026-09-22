@@ -87,7 +87,14 @@ def finalize(repo: Path, run_tag: str, slot: int):
     paths.slots.mkdir(parents=True, exist_ok=True)
     with (paths.slots / f'slot-{slot}.archive.lock').open('a+b') as lock:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-        return _finalize(paths, slot)
+        outcome = _finalize(paths, slot)
+    # Recording already released the execution slot. Also release the local
+    # finalization lock before waiting for the independent upload process.
+    launched = publication_queue.launch(repo)
+    queued = read_json(repo / '.experiment-publish/queue' / run_tag /
+                       (outcome['publication']['ticket_id'] + '.json'), {})
+    outcome['publication'].update(launched, status=queued.get('status', 'pending'))
+    return outcome
 
 
 def _finalize(paths, slot):
@@ -152,7 +159,7 @@ def _finalize(paths, slot):
     ticket_file.unlink(missing_ok=True)
     (paths.slots / f'slot-{slot}.state').unlink(missing_ok=True)
     marker_path.unlink(missing_ok=True)
-    outcome['publication'] = {'status': job['status'], **publication_queue.launch(repo)}
+    outcome['publication'] = {'status': job['status'], 'ticket_id': marker['ticket_id']}
     return outcome
 
 

@@ -28,7 +28,7 @@ EXCLUDED_DIRS = {'.git', '.venv', 'venv', '__pycache__', 'wheelhouse', '.wheelho
                  '.cache', 'cache', 'downloads', '.candidate-cache', 'staging', 'tmp'}
 REQUIRED = ('optimize.py', 'requirements.lock', 'assembled.json', 'result.json', 'source.ref', 'source.sha')
 GENERATED = {'README.md', 'FILES.md', 'publication.json', 'source-map.json', 'comparison.json', 'parent.diff',
-             'evidence', 'publication-record.json', 'restore_archives.py'}
+             'evidence', 'publication-record.json', 'restore_archives.py', 'ticket-history'}
 
 
 def run_settings(run):

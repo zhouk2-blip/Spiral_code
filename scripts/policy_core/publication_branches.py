@@ -11,6 +11,9 @@ import re
 import subprocess
 from collections import defaultdict
 from pathlib import Path
+import os
+import shutil
+import tempfile
 from urllib.parse import quote
 
 from . import ProtocolError, read_json, write_json
@@ -178,6 +181,86 @@ def canonical_branches(mapping):
     return result
 
 
+def build_ticket_histories(repo, export, work, mapping, selected_nodes=None):
+    """Preserve surviving ticket reports even when a root report was replaced.
+
+    These are additive policy-response artifacts, kept separate from the raw
+    node archive and its result.json. Only exact, already mapped ticket IDs
+    select responses; scientific conclusions are not regenerated.
+    """
+    grouped = defaultdict(list)
+    for tag, run in mapping['runs'].items():
+        for entry in run['entries']:
+            grouped[(tag, entry['node_id'])].append(entry)
+    paths = []
+    for (tag, nid), entries in sorted(grouped.items()):
+        if selected_nodes is not None and (tag, nid) not in selected_nodes:
+            continue
+        node = export / 'runs' / tag / 'nodes' / nid
+        if not (node / 'publication.json').exists():
+            continue
+        sources = {}; skipped = []
+        for entry in entries:
+            tid = entry['ticket_id']; responses = repo / 'runs' / tag / 'policy/responses'
+            candidates = [responses / (tid + '-analyze.json'), responses / (tid + '-molecular.json')]
+            if entry['kind'] in {'replication', 'baseline'}:
+                for pattern in (tid + '-analyze.audit.*', tid + '-audit.*', tid + '-molecular.audit.*'):
+                    candidates.extend(sorted(responses.glob(pattern)))
+            for source in sorted(set(candidates)):
+                if not source.is_file():
+                    continue
+                if source.is_symlink():
+                    raise ProtocolError('ticket history source is a symlink: ' + str(source))
+                if source.name in {tid + '-analyze.json', tid + '-molecular.json'}:
+                    report = read_json(source, {})
+                    if report.get('node_id') and report['node_id'] != nid:
+                        skipped.append({'ticket_id': tid, 'source': str(source.relative_to(repo)),
+                                        'reason': 'response node_id contradicts recorded ticket identity'})
+                        continue
+                sources[str(source.relative_to(repo))] = {'ticket_id': tid, 'stamp': publication.fingerprint(source)}
+        if not sources and not skipped:
+            continue
+        target = node / 'ticket-history'
+        cache = work / 'cache/ticket-history' / tag / (nid + '.json')
+        old = read_json(cache, {})
+        if old.get('sources') == sources and old.get('skipped') == skipped and (target / 'index.json').exists():
+            paths.append(str(target.relative_to(export))); continue
+        work.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix='ticket-history-', dir=work) as temporary:
+            prepared = Path(temporary) / 'history'; prepared.mkdir()
+            files = []
+            for relative, record in sorted(sources.items()):
+                source = repo / relative; tid = record['ticket_id']
+                name = source.name.removeprefix(tid + '-')
+                file, _ = publication.copy_artifact(source, prepared, tid + '/' + name)
+                files.append({**file, 'ticket_id': tid, 'server_path': relative})
+            index = {'format_version': 1, 'run_tag': tag, 'node_id': nid, 'files': files, 'skipped': skipped,
+                     'note': 'Original ticket-specific response artifacts. The raw node result and original provenance are not replaced.'}
+            write_json(prepared / 'index.json', index)
+            lines = ['# Ticket-specific reports and supplementary evaluations', '',
+                     'These original policy responses are mapped by exact recorded ticket identity. '
+                     'They supplement the node archive, whose root report may belong to a different or later ticket. '
+                     'A surviving Analyze response is not a reconstructed result.json. '
+                     'Original server paths and SHA-256 hashes are in [index.json](index.json).', '',
+                     '| Ticket | Original artifact | Published file(s) |', '| --- | --- | --- |']
+            for file in files:
+                links = ' · '.join(f'[{Path(s["path"]).name}]({s["path"]})' for s in file['stored'])
+                lines.append(f'| `{file["ticket_id"]}` | `{file["server_path"]}` | {links} |')
+            if skipped:
+                lines += ['', '## Unresolved report identities', '']
+                lines += [f'- `{s["source"]}`: {s["reason"]}.' for s in skipped]
+            (prepared / 'README.md').write_text('\n'.join(lines) + '\n')
+            for relative, record in sources.items():
+                if publication.fingerprint(repo / relative) != record['stamp']:
+                    raise ProtocolError('ticket history changed during export: ' + relative)
+            if target.exists():
+                shutil.rmtree(target)
+            os.replace(prepared, target)
+            write_json(cache, {'sources': sources, 'skipped': skipped})
+        paths.append(str(target.relative_to(export)))
+    return paths
+
+
 def branch_documents(export, entry, mapping, repository_url, restore_source):
     """Small additive overlay on the already verified, compressed node tree."""
     tag = entry['run_tag']; nid = entry['node_id']
@@ -229,6 +312,19 @@ def branch_documents(export, entry, mapping, repository_url, restore_source):
         f'- [Run summary]({aggregate}) · [Full node archive in the aggregate]({branch_url(repository_url, "experiments")}/runs/{tag}/nodes/{nid}).', '']
     if entry['ticket_result_path']:
         heading += [f'The archived result for this ticket is [{entry["ticket_result_path"]}]({entry["ticket_result_path"]}).', '']
+    history = read_json(node / 'ticket-history/index.json', {})
+    if history:
+        heading += ['[Surviving ticket-specific Analyze/Molecular reports and supplementary evaluations](ticket-history/README.md) '
+                    'are preserved separately from the root archive reports.', '']
+        for file in history.get('files', []):
+            if file['ticket_id'] == entry['ticket_id'] and file['path'].endswith(('/analyze.json', '/molecular.json')):
+                heading += ['- This ticket: ' + ' · '.join(
+                    f'[{Path(s["path"]).name}](ticket-history/{s["path"]})' for s in file['stored']) + '.']
+        heading.append('')
+        archived_ticket = read_json(node / 'result.json', {}).get('ticket_id')
+        if archived_ticket != entry['ticket_id']:
+            heading += [f'**Report scope:** root `result.json` and its archived analysis belong to `{archived_ticket}`. '
+                        'Use the ticket-specific response links above for this branch ticket; the root reports and node-wide scores below are not exclusively its results.', '']
     heading += [f'**Record limitation:** {item}' for item in entry['limitations']]
     heading += ['', 'Multiple tickets can refer to this same implementation. All surviving seed files and attempts are included; '
                 'the current archive and later ledger analyses do not reconstruct an overwritten earlier report.', '',
@@ -259,15 +355,23 @@ def prepare_branch(export, work, entry, mapping, repository_url, restore_source)
     tree = _git(export, 'mktree', data=''.join(f'{value}\t{path}\n' for path, value in sorted(tree_entries.items())).encode())
     state_path = work / 'branches' / entry['run_tag'] / (entry['ticket_id'] + '.json')
     previous = read_json(state_path, {})
-    if previous.get('tree') == tree and not _git(export, 'cat-file', '-e', previous['commit'], check=False).returncode:
+    if (previous.get('tree') == tree and (previous.get('transport_base') or previous.get('remote_commit'))
+            and not _git(export, 'cat-file', '-e', previous['commit'], check=False).returncode):
         return previous
-    parent = previous.get('commit')
-    commit = _git(export, 'commit-tree', tree, *(['-p', parent] if parent else []),
+    # An orphan publication has no common ancestor with the aggregate. Git
+    # send-pack can resend its multi-GB blobs despite their presence on the
+    # server. Use the uploaded aggregate as the publication transport parent
+    # so normal reachability excludes those objects. This Git relationship is
+    # separate from the scientific Code Parent stored in the node metadata.
+    # The branch's root tree still contains only this experiment's archive.
+    transport_base = _git(export, 'rev-parse', 'HEAD')
+    commit = _git(export, 'commit-tree', tree, '-p', transport_base,
                   data=f'Publish {entry["branch"]}: {entry["node_id"]}\n'.encode())
     _git(export, 'update-ref', 'refs/heads/' + entry['branch'], commit)
     state = {'run_tag': entry['run_tag'], 'ticket_id': entry['ticket_id'], 'node_id': entry['node_id'],
              'branch': entry['branch'], 'kind': entry['kind'], 'tree': tree, 'commit': commit,
-             'archive_tree': archive_tree, 'status': 'prepared', 'previous_publication': previous.get('remote_commit')}
+             'archive_tree': archive_tree, 'transport_base': transport_base,
+             'status': 'prepared', 'previous_publication': previous.get('remote_commit')}
     # Keep the observed lease across retries and crashes. A failed push is not
     # authorization to reread and overwrite somebody else's intervening edit.
     if 'expected_remote' in previous:
@@ -295,6 +399,13 @@ def validate_branch(export, state):
         obj, name = line.split('\t', 1)
         if name not in {'README.md', 'publication.json'} and branch_names.get(name) != obj:
             raise ProtocolError('branch artifact differs from verified archive: ' + name)
+    if 'ticket-history/index.json' in names:
+        history = json.loads(_git(export, 'show', commit + ':ticket-history/index.json'))
+        for file in history['files']:
+            for stored in file['stored']:
+                path = export / 'runs' / state['run_tag'] / 'nodes' / state['node_id'] / 'ticket-history' / stored['path']
+                if path.stat().st_size != stored['size'] or publication.digest(path) != stored['sha256']:
+                    raise ProtocolError('ticket history artifact failed hash verification: ' + str(path))
     readme = _git(export, 'show', commit + ':README.md')
     if re.search(r'[\u4e00-\u9fff]', readme) or '../../README.md' in readme:
         raise ProtocolError('README language or branch-root links are invalid')
@@ -360,7 +471,11 @@ def verify_remote(export, work, remote, framework):
     # Fetch the small verification blobs together instead of opening one SSH
     # connection per file via the partial-clone lazy fetch mechanism.
     if metadata_oids:
-        _git(target, 'fetch', '--no-tags', '--filter=blob:none', 'origin', '--stdin',
+        # Match Git's promisor-object fetch: blob IDs are not commit tips for
+        # negotiation or FETCH_HEAD. Normal fetch can reject missing blobs as
+        # "bad revision" while checking connectivity on a partial clone.
+        _git(target, '-c', 'fetch.negotiationAlgorithm=noop', 'fetch', 'origin',
+             '--no-tags', '--no-write-fetch-head', '--recurse-submodules=no', '--filter=blob:none', '--stdin',
              data=('\n'.join(sorted(metadata_oids)) + '\n').encode())
     for branch, paths in remote_files.items():
         manifest = json.loads(_git(target, 'cat-file', 'blob', paths['publication.json']))
