@@ -27,7 +27,8 @@ PART_BYTES = 40 * 1024 * 1024
 EXCLUDED_DIRS = {'.git', '.venv', 'venv', '__pycache__', 'wheelhouse', '.wheelhouse',
                  '.cache', 'cache', 'downloads', '.candidate-cache', 'staging', 'tmp'}
 REQUIRED = ('optimize.py', 'requirements.lock', 'assembled.json', 'result.json', 'source.ref', 'source.sha')
-GENERATED = {'README.md', 'FILES.md', 'publication.json', 'source-map.json', 'comparison.json', 'parent.diff', 'evidence'}
+GENERATED = {'README.md', 'FILES.md', 'publication.json', 'source-map.json', 'comparison.json', 'parent.diff',
+             'evidence', 'publication-record.json', 'restore_archives.py'}
 
 
 def run_settings(run):
@@ -121,7 +122,7 @@ def inventory(repo: Path, run_tags: list[str] | None = None) -> dict[str, Any]:
 def source_model(source: str) -> dict[str, Any]:
     """Static, inspectable symbols and calls; never execute candidate code."""
     tree = ast.parse(source)
-    symbols, classes = {}, {}
+    symbols, classes, bindings = {}, {}, {}
     for item in tree.body:
         if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
             symbols[item.name] = item
@@ -130,6 +131,12 @@ def source_model(source: str) -> dict[str, Any]:
             for child in item.body:
                 if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     symbols[f'{item.name}.{child.name}'] = child
+        elif isinstance(item, (ast.Assign, ast.AnnAssign)) and item.value is not None:
+            targets = item.targets if isinstance(item, ast.Assign) else [item.target]
+            for target in targets:
+                bindings[ast.unparse(target)] = {'line': item.lineno, 'value': ast.unparse(item.value),
+                    'ast_hash': canonical_hash(ast.dump(item, include_attributes=False))}
+    module_bindings = bindings
     edges = set(); records = {}
     for name, item in symbols.items():
         owner = name.rsplit('.', 1)[0] if '.' in name else None
@@ -156,16 +163,22 @@ def source_model(source: str) -> dict[str, Any]:
         records[name] = {'line': item.lineno, 'end_line': item.end_lineno, 'calls': sorted(calls),
                          'docstring': ast.get_docstring(item), 'ast_hash': canonical_hash(ast.dump(item, include_attributes=False))}
     return {'module_docstring': ast.get_docstring(tree), 'symbols': records,
+            'module_bindings': module_bindings,
             'classes': {k: {'line': v.lineno, 'bases': [ast.unparse(b) for b in v.bases]} for k, v in classes.items()},
             'edges': sorted(edges)}
 
 
 def changed_symbols(model, parent_model):
     previous = (parent_model or {}).get('symbols', {})
+    previous_bindings = (parent_model or {}).get('module_bindings', {})
+    bindings = model.get('module_bindings', {})
     return {'added': sorted(set(model['symbols']) - set(previous)),
             'modified': sorted(n for n in set(model['symbols']) & set(previous)
                                if model['symbols'][n]['ast_hash'] != previous[n]['ast_hash']),
-            'removed': sorted(set(previous) - set(model['symbols']))}
+            'removed': sorted(set(previous) - set(model['symbols'])),
+            'module_changed': sorted(n for n, value in bindings.items()
+                                     if value['ast_hash'] != previous_bindings.get(n, {}).get('ast_hash')),
+            'module_removed': sorted(set(previous_bindings) - set(bindings))}
 
 
 def mermaid(model, changes):
@@ -202,7 +215,7 @@ def mermaid(model, changes):
     for a, b in sorted(used_edges):
         lines.append(f'  {ids[a]} --> {ids[b]}')
     for a, b in sorted(indirect)[:20]:
-        lines.append(f'  {ids[a]} -. "经辅助函数" .-> {ids[b]}')
+        lines.append(f'  {ids[a]} -. "via helper calls" .-> {ids[b]}')
     lines.append('```')
     return '\n'.join(lines), selected
 
@@ -212,7 +225,7 @@ def _text(value):
 
 
 def _number(value):
-    return f'{value:.6f}' if isinstance(value, (int, float)) else '未提供'
+    return f'{value:.6f}' if isinstance(value, (int, float)) else 'not recorded'
 
 
 def report_text(value):
@@ -249,90 +262,100 @@ def describe_node(repo, row, destination, manifest):
     title = finding.get('headline') or intent.get('mechanism') or nid
     lines = [f'# {nid}', '', report_text(title), '',
         f'Run: [{row["run_tag"]}](../../README.md) · Lineage: `{row["lineage_id"]}` · '
-        f'归档执行状态: `{row["status"]}` · 实际 seed: `{row["seeds"]}`', '',
-        f'代码 Parent: [{parent_id}](../{parent_id}/README.md)' if parent_id else '代码 Parent: 无（root 实现）。', '',
-        '## 最终源码中的方法', '',
-        '本页静态解析归档的 [optimize.py](optimize.py)，不执行候选代码。'
-        '源码自述、实现结构与实验结论分别展示；静态调用关系不代表某条分支在实验中一定执行。', '']
+        f'Archived execution status: `{row["status"]}` · Archived seeds: `{row["seeds"]}`', '',
+        f'Code Parent: [{parent_id}](../{parent_id}/README.md)' if parent_id else 'Code Parent: none (root implementation).', '',
+        '## Method in the final source', '',
+        'This page statically parses the archived [optimize.py](optimize.py) without executing candidate code. '
+        'Source descriptions, implementation structure and experimental conclusions are presented separately. A static call relationship does not establish that a branch executed in an experiment.', '']
     if model['module_docstring']:
-        lines += ['源码的模块说明（保留作者原文，具体变体以下方函数与差异为准）：', '',
+        lines += ['Module description from the source (original author text; the functions and differences below identify the actual variant):', '',
                   '> ' + model['module_docstring'].replace('\n', '\n> '), '']
     classes = model['classes']
     if classes:
-        lines += ['最终实现的主要组件：' + '、'.join(f'[`{c}`](optimize.py#L{v["line"]})' for c,v in classes.items()) + '。', '']
-    lines += ['下表取自最终函数体中的调用表达式，可直接定位实际的生成、建模、选择和更新步骤。', '',
-              '| 实现步骤 | 最终源码调用的操作（节选） |', '| --- | --- |']
+        lines += ['Components in the final implementation: ' + ', '.join(f'[`{c}`](optimize.py#L{v["line"]})' for c,v in classes.items()) + '.', '']
+    lines += ['These call expressions come from the final function bodies and link to the implemented generation, modeling, selection and update steps.', '',
+              '| Implementation step | Operations called by the final source (selection) |', '| --- | --- |']
     ignored = {'len', 'range', 'float', 'int', 'str', 'print', 'list', 'dict', 'set', 'sum', 'min', 'max'}
     for name in displayed:
         record = model['symbols'][name]
         calls = [c for c in record['calls'] if c not in ignored and not re.search(r'log|hash|diagnostic|receipt',c)]
         lines.append(f'| [`{name}`](optimize.py#L{record["line"]}) | ' + ', '.join(f'`{_text(c)}`' for c in calls[:10]) + ' |')
-    lines += ['', '## 源码架构', '', diagram, '',
-              '实线为源码中可解析的直接调用，虚线为经辅助函数到达的调用。'
-              '完整符号、行号和调用边见 [source-map.json](source-map.json)；外部库行为不从该图推断。', '',
-              '## 相对 Parent 的实际改动', '']
+    lines += ['', '## Source architecture', '', diagram, '',
+              'Solid edges are statically resolved direct calls; dotted edges pass through helper functions. '
+              'See [source-map.json](source-map.json) for all symbols, line numbers and edges. The graph does not infer the behavior of external libraries.', '',
+              '## Changes from the Parent', '']
     if parent_source is None:
-        lines += ['Root 没有 Parent 差异。' if not parent_id else 'Parent 源码未归档，无法生成可靠代码差异。', '']
+        lines += ['A root implementation has no Parent diff.' if not parent_id else 'The Parent source is unavailable, so a reliable source diff cannot be generated.', '']
     else:
-        lines += ['按函数 AST 比较最终源码，排除仅注释或格式变化。完整逐行差异见 [parent.diff](parent.diff)。', '']
-        for kind, label in [('added','新增'),('modified','修改'),('removed','移除')]:
-            lines.append(f'- {label}：' + (', '.join(f'`{n}`' for n in changes[kind]) or '无') + '。')
+        lines += ['Function ASTs compare the final source while excluding comment-only and formatting-only changes. The complete line-by-line diff is in [parent.diff](parent.diff).', '']
+        for kind, label in [('added','Added'),('modified','Modified'),('removed','Removed')]:
+            lines.append(f'- {label}: ' + (', '.join(f'`{n}`' for n in changes[kind]) or 'none') + '.')
         candidates = sorted(changes['added'] + changes['modified'],
             key=lambda n: (bool(re.search(r'diagnostic|receipt|audit|hash|log',n)),
                            model['symbols'][n]['end_line'] - model['symbols'][n]['line']))
-        lines += ['', '最终实现中的改动片段（仅源码事实；不据此认定效果）：', '']
+        lines += ['', 'Changed implementation excerpts (source facts, not evidence of experimental benefit):', '']
         source_lines = source.splitlines()
         for name in candidates[:3]:
             rec = model['symbols'][name]; start = rec['line']-1; end = min(rec['end_line'], start+22)
-            lines += [f'[`{name}`](optimize.py#L{rec["line"]})：', '', '```python',
+            lines += [f'[`{name}`](optimize.py#L{rec["line"]}): ', '', '```python',
                       '\n'.join(source_lines[start:end]), '```', '']
-    lines += ['## 登记预期（不是已验证结论）', '', report_text(intent.get('mechanism','未提供登记机制。')), '',
-              '**预期分数效果：** ' + json.dumps(intent.get('expected_score_effect', {}),ensure_ascii=False), '',
-              '**预先登记的反例条件：** ' + report_text(intent.get('falsifier','未提供。')), '',
-              '## 实际评估', '', '| Seed | 执行状态 | 最终宏平均 | 评估结果 | 轨迹与日志 |', '| --- | --- | ---: | --- | --- |']
+    if changes['module_changed']:
+        lines += ['Added or changed module-level assignments from the final source (follow the source link for long expressions):', '',
+                  '| Name | Final assignment expression |', '| --- | --- |']
+        for name in changes['module_changed']:
+            value = model['module_bindings'][name]
+            expression = value['value'] if len(value['value']) <= 400 else value['value'][:400] + ' …'
+            lines.append(f'| [`{_text(name)}`](optimize.py#L{value["line"]}) | `{_text(expression)}` |')
+        lines.append('')
+    if changes['module_removed']:
+        lines += ['Removed module-level assignments: ' + ', '.join(f'`{n}`' for n in changes['module_removed']) + '.', '']
+    lines += ['## Registered expectations (not validated conclusions)', '', report_text(intent.get('mechanism','No registered mechanism was recorded.')), '',
+              '**Expected score effect:** ' + json.dumps(intent.get('expected_score_effect', {}),ensure_ascii=False), '',
+              '**Preregistered falsifier:** ' + report_text(intent.get('falsifier','not recorded.')), '',
+              '## Recorded evaluations', '', '| Seed | Execution status | Final macro score | Evaluation result | Trajectories and logs |', '| --- | --- | ---: | --- | --- |']
     for seed in row['seeds']:
         replica = replicas[str(seed)]
         summary = read_json(node/f'seed-{seed}/summary.json', {})
-        lines.append(f'| {seed} | {_text(replica.get("execution_status",summary.get("status","未提供")))} | '
+        lines.append(f'| {seed} | {_text(replica.get("execution_status",summary.get("status","not recorded")))} | '
                      f'{_number(replica.get("macro_score",summary.get("val_score")))} | '
                      f'[summary](seed-{seed}/summary.json) | [seed-{seed}](seed-{seed}/) |')
-    lines += ['', f'完整 Child 面板：`{compared["child_complete"]}`；完整 Parent 配对：`{compared["paired_complete"]}`；'
-              f'有效匹配 seed：`{compared["matched_seeds"]}`；配对均值差：`{_number(compared["paired_mean_delta"])}`。', '',
-              '数值由原始 replica 记录计算，条件不匹配的 seed 不进入配对。'
-              '结果详见 [comparison.json](comparison.json)。不完整面板不被写成完整贡献证明。', '',
-              '## 实验结论与限制', '',
-              f'原始 Analyze verdict：`{analysis.get("mechanism_result","未提供")}`；'
-              f'falsifier 状态：`{analysis.get("falsifier_status","未提供")}`。'
-              '两者保留原值；触发的具体层次应结合登记条件和测量理解。', '']
-    for label,key in [('观察到的结果','results'),('解释与未决问题','insights')]:
+    lines += ['', f'Complete Child panel: `{compared["child_complete"]}`; Complete Parent pairing: `{compared["paired_complete"]}`; '
+              f'Compatible matched seeds: `{compared["matched_seeds"]}`; Paired mean difference: `{_number(compared["paired_mean_delta"])}`.', '',
+              'Values are computed from the recorded replicas. Seeds with incompatible conditions are excluded from pairing. '
+              'See [comparison.json](comparison.json). An incomplete panel does not establish complete contribution evidence.', '',
+              '## Experimental conclusions and limitations', '',
+              f'Original Analyze verdict: `{analysis.get("mechanism_result","not recorded")}`; '
+              f'Falsifier status: `{analysis.get("falsifier_status","not recorded")}`. '
+              'Both original values are retained. Interpret the affected evidence layer against the registered conditions and measurements.', '']
+    for label,key in [('Observed results','results'),('Interpretation and open questions','insights')]:
         if finding.get(key):
-            lines += [f'**{label}（原分析报告）：**', '', report_text(finding[key]), '']
+            lines += [f'**{label} (original analysis report):**', '', report_text(finding[key]), '']
     if not finding:
-        lines += ['原归档没有可用的 finding_summary；本页不补造机制结论。', '']
+        lines += ['The original archive has no usable finding_summary. No new mechanism conclusion is invented here.', '']
         for measurement in analysis.get('observable_measurements', []):
-            lines += [f'**原报告的测量：{measurement.get("name", "未命名")}**', '',
-                      report_text(measurement.get('value', '未提供观察值。')), '',
-                      '**该测量的 Parent 对照：** ' + report_text(measurement.get('parent_value', '未提供。')), '']
+            lines += [f'**Measurement in the original report: {measurement.get("name", "unnamed")}**', '',
+                      report_text(measurement.get('value', 'No observed value was recorded.')), '',
+                      '**Parent comparison for this measurement:** ' + report_text(measurement.get('parent_value', 'not recorded.')), '']
     if analysis.get('applicability_conditions'):
-        lines += ['**原报告限定的适用条件：**', '']
+        lines += ['**Applicability conditions in the original report:**', '']
         lines += ['- ' + report_text(c) for c in analysis['applicability_conditions']]
         lines.append('')
-    lines += ['这些段落引用归档报告，不把源码存在、局部激活、分数变化或组合成功互相等同。'
-              '最新 ledger 摘要另存 [evidence/node.json](evidence/node.json)，可能包含后续 replication 分析。', '',
-              '## 文件与溯源', '',
+    lines += ['These passages quote the archived reports. Source presence, local activation, score changes and successful combinations are distinct forms of evidence. '
+              'The separate [ledger snapshot](evidence/node.json) may include subsequent replication analyses.', '',
+              '## Files and provenance', '',
               '- [optimize.py](optimize.py) · [requirements.lock](requirements.lock)',
               '- [assembled.json](assembled.json) · [result.json](result.json)',
               '- [source.ref](source.ref) · [source.sha](source.sha)',
-              '- [完整文件及原始 SHA-256 清单](publication.json) · [文件浏览索引](FILES.md)',
-              '- [最终源码符号索引](source-map.json) · [比较数据](comparison.json)', '']
+              '- [Complete file manifest and original SHA-256 hashes](publication.json) · [File index](FILES.md)',
+              '- [Final source symbol index](source-map.json) · [Comparison data](comparison.json)', '']
     for name in ('analysis.json','molecular.json','smoke'):
         lines.append(f'- [{name}]({name}{"/" if name=="smoke" else ""})' if (node/name).exists()
-                     else f'- `{name}`：服务器原归档未提供，未伪造或从其他节点补齐。')
-    lines += ['', '`source.ref` / `source.sha` 是实验当时的原始 Git 溯源值，'
-              '旧 `node/...` 远端分支清理后可能不再可解析。源码本体和内容哈希由本目录保存；'
-              '后续 Child 从框架分支建立 worktree 并继承归档源码，不依赖旧实验分支。', '',
-              '大日志以 `.gz`（必要时分卷）无损保存。所有原文件名、大小与内容哈希均在 `publication.json`；'
-              '解压不会丢弃任何日志行。还原命令：', '', '```bash',
+                     else f'- `{name}`: absent from the original server archive; no replacement was fabricated or borrowed from another node.')
+    lines += ['', '`source.ref` / `source.sha` retain the original Git provenance recorded for the experiment. '
+              'Historical `node/...` remote refs may no longer resolve after cleanup. This directory preserves the source bytes and content hashes. '
+              'Future Children start from the framework branch and inherit archived source without depending on the old experiment branches.', '',
+              'Large logs are stored losslessly as `.gz`, split when necessary. `publication.json` records every original filename, size and content hash. '
+              'Restoration preserves every log line. From the experiments checkout, run:', '', '```bash',
               f'python3 restore_archives.py runs/{row["run_tag"]}/nodes/{nid} --output /tmp/{row["run_tag"]}-{nid}', '```', '']
     (destination/'README.md').write_text('\n'.join(lines))
 
@@ -459,6 +482,18 @@ def write_indexes(export: Path, report: dict, repository_url: str):
             parent=row.get('parent_id');parent_link=f'[{parent}](nodes/{parent}/README.md)' if parent else 'root'
             lines.append(f'| [{row["node_id"]}](nodes/{row["node_id"]}/README.md) | {row["lineage_id"]} | '
                          f'{parent_link} | {row["status"]} | {row["seeds"]} | {", ".join(row["missing_optional"]) or "—"} |')
+        if run.get('branch_publications'):
+            lines += ['', '## Complete experiment branches', '',
+                'Each link opens the complete archive at the branch root. Several tickets may evaluate the same Algorithm Node. '
+                'Replication and baseline entries are additional evaluations, not additional algorithm improvements.', '',
+                '| Ticket branch | Algorithm Node | Experiment kind | Publication commit | Historical record limitations |',
+                '| --- | --- | --- | --- | --- |']
+            for entry in run['branch_publications']:
+                sha=entry.get('publication_commit')
+                commit_link=f'[{sha[:12]}]({repository_url}/commit/{sha})' if sha else 'pending'
+                lines.append(f'| [{entry["ticket_id"]}]({repository_url}/tree/{entry["branch"]}) | '
+                    f'[{entry["node_id"]}](nodes/{entry["node_id"]}/README.md) | {entry["kind"]} | {commit_link} | '
+                    + ('See branch README' if entry['limitations'] else 'none identified') + ' |')
         lines+=['','## Not published','']
         lines += [f'- `{x.get("node_id") or x.get("ticket_id")}`: {x["reason"]}.' for x in run['unpublished']] or ['None.']
         (root/'README.md').write_text('\n'.join(lines)+'\n')

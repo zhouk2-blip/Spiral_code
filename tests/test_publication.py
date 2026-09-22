@@ -74,6 +74,14 @@ class PublicationTest(unittest.TestCase):
         (node / 'optimize.py').write_text('tampered = True\n')
         self.assertEqual(publication.inventory(self.repo)['runs']['demo']['nodes'], [])
 
+    def test_final_module_constants_are_part_of_the_source_comparison(self):
+        before = publication.source_model('EXCHANGE = True\ndef main():\n    return EXCHANGE\n')
+        after = publication.source_model('EXCHANGE = False\ndef main():\n    return EXCHANGE\n')
+        delta = publication.changed_symbols(after, before)
+        self.assertEqual(delta['modified'], [])
+        self.assertEqual(delta['module_changed'], ['EXCHANGE'])
+        self.assertEqual(after['module_bindings']['EXCHANGE']['value'], 'False')
+
     def test_gzip_multipart_round_trip_and_corruption(self):
         original = self.repo / 'large.log'
         original.write_bytes(bytes(range(256)) * 50)
@@ -107,7 +115,8 @@ class PublicationTest(unittest.TestCase):
         readme = (node / 'README.md').read_text()
         self.assertIn('return max(xs)', readme)
         self.assertIn('```mermaid', readme)
-        self.assertIn('预期（不是已验证结论）', readme)
+        self.assertIn('Registered expectations (not validated conclusions)', readme)
+        self.assertNotRegex(readme, r'[\u4e00-\u9fff]')
         self.assertIn('Observed measurement failed.', readme)
         self.assertIn('`select`', readme)
         self.assertEqual((node / 'original-artifacts/README.md').read_text(), 'original node note\n')

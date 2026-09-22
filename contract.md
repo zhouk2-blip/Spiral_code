@@ -159,6 +159,12 @@ seed panel, or any evaluator internal.
 - Finalization is idempotent. Re-entry uses the marker's original identity,
   reconciles whether staging or the published artifact exists, and continues
   rather than recomputing an outcome from a partially removed worktree.
+- After successful archive publication and `record`, finalization writes a durable
+  upload job, releases the worktree, and launches the publisher in its independent
+  directory. The publisher exports a complete `node/RUN_TAG/TICKET_ID` branch and
+  pushes it with an explicit observed lease. Network failures remain queued;
+  `python3 scripts/publish_experiments.py retry` retries publication only, without
+  evaluating or recording the experiment again.
 - `graph_policy.py sync` consumes a marker only after artifact publication.
   Malformed or conflicting marker identity fails closed.
 

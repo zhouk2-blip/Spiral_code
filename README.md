@@ -6,8 +6,10 @@ deterministic protocol keeps the experiments comparable, auditable, and
 recoverable.
 
 This `agent/root` branch contains the research framework, with no tracked
-`runs/` data. Browse the actual archived experiments and per-node method diagrams
-on the [experiments branch](https://github.com/zhouk2-blip/SPIRAL_expeiment/tree/experiments).
+`runs/` data. Each `node/<RUN_TAG>/<TICKET_ID>` branch opens directly onto that
+experiment's complete server archive, source-derived method diagram, scores,
+analysis and logs. The [experiments index](https://github.com/zhouk2-blip/SPIRAL_expeiment/tree/experiments)
+links every run, Algorithm Node and ticket branch.
 For incremental publishing, restoration and recovery, see
 [experiment publication](docs/experiment-publication.md).
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Archive-backed inheritance and resumable local finalization; no network I/O."""
+"""Archive-backed inheritance, resumable finalization and queued publication."""
 from __future__ import annotations
 
 import argparse
@@ -18,6 +18,7 @@ from scripts import graph_policy
 from scripts.policy_core import ProtocolError, read_json, write_json
 from scripts.policy_core.evidence import compute_code_hash
 from scripts.policy_core.publication import digest
+from scripts.policy_core import publication_queue
 
 
 def git(repo, *args):
@@ -143,11 +144,15 @@ def _finalize(paths, slot):
         outcome = {'node_id': marker['node_id'], 'already_recorded': True}
     else:
         outcome = graph_policy.record_command(paths, marker['ticket_id'], result_path)
+    # This durable handoff follows successful recording and precedes cleanup.
+    # It never waits for SSH and is idempotent if finalization is resumed.
+    job = publication_queue.enqueue(repo, paths.run_tag, marker['ticket_id'], marker['node_id'], result_path)
     if worktree.exists():
         git(repo, 'worktree', 'remove', '--force', str(worktree))
     ticket_file.unlink(missing_ok=True)
     (paths.slots / f'slot-{slot}.state').unlink(missing_ok=True)
     marker_path.unlink(missing_ok=True)
+    outcome['publication'] = {'status': job['status'], **publication_queue.launch(repo)}
     return outcome
 
 
@@ -165,7 +170,8 @@ def main():
         inherit(args.parent, args.worktree)
     else:
         print(finalize(REPO, args.run_tag, args.slot))
-        print(f'Archive complete. Publish independently: python3 -B scripts/publish_experiments.py --run-tag {args.run_tag} publish')
+        print('Archive recorded and publication queued. Retry uploads without evaluation: '
+              'python3 -B scripts/publish_experiments.py retry')
 
 
 if __name__ == '__main__':

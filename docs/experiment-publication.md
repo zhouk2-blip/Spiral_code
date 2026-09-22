@@ -1,106 +1,164 @@
-# Publishing archived experiments
+# Publishing complete experiment branches
 
-`agent/root` contains the framework: scheduler, evaluator, schemas, role prompts,
-tests, documentation and publication tools. Its tracked tree excludes `runs/`.
-`experiments` is an independent branch containing the actual finalized archives
-under `runs/<RUN_TAG>/nodes/<NODE_ID>/`, with a root index, a run index, and a
-source-derived README for every node.
+`agent/root` contains the research framework: scheduler, evaluator, schemas,
+role prompts, tests and tools. Its tracked tree contains no `runs/` data.
+Every finalized experimental ticket is published to
+`node/<RUN_TAG>/<TICKET_ID>`. Opening that branch shows the complete corresponding
+server archive at the repository root. `experiments` is an additional run/node
+index and archive aggregate, not a substitute for the ticket branches.
 
-## Publish new archives
+## Commands
 
-From the server's framework checkout, after `slot_finalize.sh` has completed:
-
-```bash
-python3 -B scripts/publish_experiments.py --run-tag SPIRAL2 preview
-python3 -B scripts/publish_experiments.py --run-tag SPIRAL2 publish
-```
-
-Omit `--run-tag` to publish all server runs. Repeat it to select several runs.
-The command reads archives and ledger evidence; it never evaluates a candidate,
-consumes oracle budget, records a result or advances the campaign. Nonterminal
-tickets and archives without matching source/lock/result identities are listed
-in the index as unpublished. Execution failures are published when their archive
-is finalized. Missing historical reports are marked as absent.
-
-For a local review before pushing:
+From the server framework checkout:
 
 ```bash
+# Preview all server archives and the evidence-backed ticket mappings.
+python3 -B scripts/publish_experiments.py preview
+
+# Publish one experiment and update every ticket branch of the same node.
+python3 -B scripts/publish_experiments.py --run-tag SPIRAL2 \
+  --ticket r0011-00-improve-L03 publish
+
+# The equivalent node selector.
+python3 -B scripts/publish_experiments.py --run-tag SPIRAL2 \
+  --node-id n-0a6bb09846c7 publish
+
+# Backfill every finalized archive in every server run.
+python3 -B scripts/publish_experiments.py publish
+
+# Resume post-finalization jobs after an SSH/network failure or interruption.
+python3 -B scripts/publish_experiments.py queue-status
+python3 -B scripts/publish_experiments.py retry
+
+# Build and review locally, then publish the exact prepared content.
 python3 -B scripts/publish_experiments.py build
 python3 -B scripts/publish_experiments.py verify
 python3 -B scripts/publish_experiments.py push
+
+# Independently fetch and verify the GitHub branch trees and source bytes.
+python3 -B scripts/publish_experiments.py verify-remote
 ```
 
-The isolated Git repository, incremental fingerprints, build report, verification
-report and push checkpoints live in `.experiment-publish/`, ignored by the
-framework branch. Repeating `publish` reuses unchanged exports. If SSH or a push
-fails, repeat `push`; it verifies the export and resumes from the remote commit.
-Completed experiments are not rerun. Pushes use a lease and bounded checkpoints,
-so concurrent remote changes are rejected rather than silently overwritten.
-Use `--refresh-docs build` to regenerate source-derived pages while reusing
-unchanged compressed artifacts. A resumed build also commits cached exports
-that were completed immediately before an interrupted Git commit.
+Repeat `--run-tag`, `--ticket` or `--node-id` to select multiple entries.
+If a manual backfill is interrupted, repeat `publish`; after a completed build,
+`push` resumes its prepared commits. Repeating identical publication is a no-op
+for node branch commits. `--refresh-docs` regenerates method pages without
+recompressing unchanged artifacts. Publication never runs the evaluator, calls
+an oracle, changes an Anchor or advances a campaign.
 
-Keep `.experiment-publish/` for fast recovery. If it is lost, rebuild all runs and
-explicitly replace the independent publication history with:
+## Automatic handoff and recovery
+
+The normal sequence is evaluation, Molecular/Analyze reports, durable server
+archive, successful `graph_policy.record`, durable publication job, worktree
+cleanup, detached publisher, explicit branch push. The trigger lives in
+`scripts/node_archive.py:_finalize`, invoked by `scripts/slot_finalize.sh`.
+Jobs are stored in `.experiment-publish/queue/RUN/TICKET.json`; the independent
+worker writes `.experiment-publish/automatic.log`. It holds no experiment slot.
+A failed upload remains `pending` with its error and attempt count. Interrupted
+`publishing` jobs are retryable. `retry` exits nonzero when jobs remain pending.
+The queue and publication locks prevent workers from modifying the same export
+repository concurrently. Archiving never waits for GitHub.
+
+The publisher uses `.experiment-publish/repository`, a separate Git repository.
+It does not switch the framework checkout or an active experiment worktree.
+Exports, compression fingerprints, prepared commits, leases and receipts stay in
+`.experiment-publish/`. Preserve that directory for efficient interrupted-upload
+recovery. `branch-build-report.json`, `branch-push-report.json`,
+`publication-report.json` and `remote-verification.json` report preparation,
+per-branch results and independent remote verification.
+
+Every replacement uses an explicit ref and `--force-with-lease=REF:OBSERVED_SHA`.
+The observed SHA is persisted before push and retained across failed retries;
+a concurrent change is reported instead of silently overwritten with a new
+lease. Successful batches update complete experiment branches atomically.
+Prepared branch commits are validated before publication. Large shared artifacts
+are transported through bounded aggregate commits before the complete branch
+roots are exposed. Only `experiments` and the selected, verified `node/...`
+branches are changed; `agent/root` and unrelated branches are untouched.
+
+If the publication work directory is lost, rebuild from the server archives.
+Replacing the independent aggregate history requires explicit `--replace`:
 
 ```bash
 python3 -B scripts/publish_experiments.py --replace publish
 ```
 
-This changes only the remote `experiments` branch. Server archives remain the
-source of truth. Publish the framework explicitly with
-`git push origin agent/root`; old local `node/...` branches are historical
-provenance and are not publication branches.
+For a reported concurrent-ref conflict, inspect the saved lease and the remote
+change before preparing a new publication state. Do not blindly delete the saved
+lease. A reverted experiment branch can be restored by explicitly pushing its
+previous receipt commit with a lease after review. Server archives are never
+rolled back or edited by publication.
 
-## Files and lossless restoration
+## Mapping, experimental identity and provenance
 
-Each node retains its actual code, environment lock, seed summaries, trajectories,
-logs, smoke artifacts, analysis, molecular report when available, assembled
-result, result, and original `source.ref` / `source.sha`. Environment directories,
-wheelhouses, download caches, bytecode and temporary staging are excluded.
+The publisher inventories `runs/RUN/nodes/NODE` on the server. It checks source
+and lock against the evaluated code hash and ledger. It resolves tickets using
+archived `source.ref`, `result.json`, `assembled.json`, individual `attempts/`,
+recorded ticket events, plans and current ticket records. When the original Git
+object is available, its source is checked too. Filenames, score similarity and
+filesystem ordering are never used to guess identity. Conflicting identities
+are reported as unresolved and skipped. Duplicate recorded events do not create
+duplicate experiments. Active/unarchived tickets are listed as pending.
 
-Logs, trajectories and text files of at least 1 MiB are gzip-compressed with
-deterministic headers. Compressed files larger than 40 MiB are split into ordered
-parts, keeping every Git blob below GitHub's file limit. No log lines are removed.
-`publication.json` maps every original file to its published file(s), original
-size and SHA-256; each stored part also has a SHA-256. `FILES.md` links all parts.
-Original files whose names conflict with generated publication documentation are
-stored below `original-artifacts/` and restored to their original paths.
+One Algorithm Node may have several ticket branches. Replication and baseline
+branches are labeled additional evaluations of the same implementation; recovery
+is labeled repair. Every branch retains all surviving node artifacts and
+attempts, and `publication-record.json` identifies its particular ticket. Some
+historical publishers overwrote root reports during replication. When the
+original report no longer exists, the README states the gap and does not present
+cumulative evidence as the exclusive result of the earlier ticket.
 
-From a checkout of `experiments`:
+Original `source.ref` and `source.sha` are copied byte for byte. A historical
+`node/...` ref now points at a results publication, whose commit is distinct from
+the original source SHA. `publication.json` records the publication branch;
+`.experiment-publish/branches/RUN/TICKET.json` and the aggregate
+`branch-publications.json` record its actual publication commit and tree. The
+branch commit cannot embed its own hash, so it is recorded in these independent
+receipts and is directly available with `git rev-parse HEAD`.
+
+New Child worktrees start detached from the current framework. They inherit the
+Parent source and lock from the server archive, verified against its evaluated
+code hash, without relying on mutable GitHub branches. New source commits are
+retained locally as `refs/archive/RUN/NODE/TICKET`. Resumable finalization keeps
+its marker until archive, recording and durable queue handoff succeed. Later
+replication reports are stored as `attempts/TICKET/`; previously absent seed
+folders are added, while existing reports and repeated-seed attempts survive.
+
+## Branch contents, scores and restoration
+
+The branch root contains actual `optimize.py`, `requirements.lock`, `result.json`,
+`assembled.json`, `analysis.json`, `molecular.json` when available, actual
+`seed-N/` and `smoke/` directories, original source references, comparisons,
+source-map, Parent diff, subsequent attempts and additive evidence snapshots.
+Missing reports and incomplete seed/control panels are explicit. Scores come
+from the recorded replicas or archived summaries. Source presence, activation,
+score movement and contribution evidence remain distinct. Mermaid diagrams and
+implementation differences are generated from the final archived Python source.
+Static call edges do not assert that every code path executed.
+
+README links use the current branch root; Parent links resolve to the Parent's
+verified source-ticket branch, and run links resolve to the aggregate. All
+generated publication text is English. Original research artifacts are preserved.
+
+Execution environments, virtual environments, wheelhouses, downloaded caches,
+bytecode and temporary staging are excluded. Logs and trajectories of at least
+1 MiB are losslessly gzip-compressed; compressed files over 40 MiB are split into
+ordered parts. No log lines are dropped. `publication.json` maps original paths,
+byte sizes and SHA-256 hashes to stored files/parts and their hashes. `FILES.md`
+links each artifact. Conflicting original documentation names are preserved in
+`original-artifacts/` and restored to their original paths.
+
+From any experiment branch checkout:
 
 ```bash
-python3 restore_archives.py runs/SPIRAL2/nodes/n-0a6bb09846c7 \
-  --output /tmp/SPIRAL2-n-0a6bb09846c7
+python3 restore_archives.py . --output /tmp/restored-experiment
+python3 restore_archives.py . --output /tmp/restored-experiment --verify-only
 ```
 
-Add `--verify-only` to verify stored parts and reconstructed original hashes
-without writing restored files. Restoration can be retried safely; a differing
-existing output file is rejected. The output directory must be separate from
-the publication directory. A full clone can be large; use a shallow clone or
-Git's partial clone and sparse checkout when inspecting selected nodes.
-
-## Source inheritance and finalization
-
-New worktrees start detached from the current `agent/root`. Parent source and
-lock are copied from the finalized server archive after checking the evaluated
-code hash. Thus a cleaned-up historical GitHub branch is not a prerequisite for
-creating a Child, baseline or replication. `source.framework.sha` records the
-framework version. New candidate commits are retained locally under
-`refs/archive/<RUN_TAG>/<NODE_ID>/<TICKET_ID>`; these refs are not pushed as
-experiment branches. Historical `source.ref` and `source.sha` are preserved.
-
-Finalization writes its marker before archive publication, then exposes a
-completed directory by rename. Re-entry uses the marker and durable result even
-if recording succeeded and worktree cleanup was interrupted. Later replication
-reports are stored under `attempts/<TICKET_ID>/`; previously absent seed
-directories are also added at node level. Existing archive reports and recovered
-seed attempts remain intact. The GitHub publisher is a separate step and holds
-no experiment slot.
-
-The node README statically parses the final archived source. Its Mermaid graph
-shows resolvable call relationships, not a claim that every branch executed.
-Function changes and code excerpts are computed against the archived Parent.
-Registered expectations, original Analyze conclusions and descriptive matched
-seed comparisons are separate. `evidence/` is an additive ledger snapshot and
-can contain later replication information beyond the original `analysis.json`.
+From an `experiments` checkout, supply `runs/RUN/nodes/NODE` instead of `.`.
+Restoration verifies both stored parts and reconstructed original hashes. It is
+safe to retry and refuses to overwrite a differing output file. Use a separate
+output directory. Independent remote verification fetches the actual branch
+commits and file trees, compares every file object against the verified export,
+and fetches manifests, ticket identities and source bytes to check SHA-256 and
+node identity. The framework tree is checked separately for absence of `runs/`.

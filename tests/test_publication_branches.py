@@ -1,0 +1,165 @@
+"""Complete node branches are tested against local bare remotes, never an oracle."""
+import json
+import unittest
+from unittest.mock import patch
+
+from scripts import publish_experiments as publisher
+from scripts.policy_core import ProtocolError, read_json, write_json
+from scripts.policy_core import publication, publication_branches as branches, publication_queue as queue
+from tests import test_publication
+
+
+class ExperimentBranchesTest(unittest.TestCase):
+    setUp = test_publication.PublicationTest.setUp
+    archive = test_publication.PublicationTest.archive
+
+    def mapped_archive(self, tid='r0001-00-draft-L01', source='def main():\n    return 1\n', parent=None):
+        nid, node = self.archive(source, parent)
+        (node / 'source.ref').write_text(f'node/demo/{tid}\n')
+        result = read_json(node / 'result.json')
+        result.update(ticket_id=tid, role='root' if 'draft' in tid else 'improve', seeds=[0], parent_node_id=parent)
+        write_json(node / 'result.json', result)
+        write_json(node / 'assembled.json', {'node_id': nid, 'ticket_id': tid})
+        return nid, node
+
+    def mapping(self):
+        return branches.inventory(self.repo, publication.inventory(self.repo))
+
+    def ready(self):
+        self.args.replace = False
+        self.args.node_id = None
+        self.args.ticket = None
+        mapping = self.mapping()
+        publisher.build(self.args, self.work)
+        prepared = publisher.prepare_branches(self.args, self.work, mapping)
+        self.assertEqual(prepared['errors'], [])
+        publisher.push(self.work / 'repository', self.work)
+        return mapping, prepared['prepared']
+
+    def test_mapping_preserves_original_and_replication_and_rejects_conflicting_events(self):
+        nid, node = self.mapped_archive()
+        first = read_json(node / 'result.json')
+        replica = 'r0002-00-replication-L01'
+        # Historical publishers overwrote root reports but left source.ref.
+        write_json(node / 'result.json', {**first, 'ticket_id': replica, 'role': 'replication', 'seeds': [1, 2]})
+        write_json(node / 'assembled.json', {'node_id': nid, 'ticket_id': replica})
+        event = {'event': 'ticket_recorded', 'detail': {'ticket_id': replica, 'node_id': nid}}
+        (self.run / 'policy/events.jsonl').write_text(json.dumps(event) + '\n' + json.dumps(event) + '\n')
+        mapped = self.mapping()['runs']['demo']
+        self.assertEqual(mapped['branches'], 2)
+        self.assertEqual(mapped['mapped_nodes'], 1)
+        original = next(e for e in mapped['entries'] if e['ticket_id'] != replica)
+        self.assertTrue(original['limitations'])
+        self.assertIsNone(original['ticket_result_path'])
+        rep = next(e for e in mapped['entries'] if e['ticket_id'] == replica)
+        self.assertEqual(rep['kind'], 'replication')
+        self.assertEqual(rep['source_ticket_id'], original['ticket_id'])
+        self.assertEqual(rep['ticket_result_path'], 'result.json')
+        event['detail']['node_id'] = 'n-another'
+        with (self.run / 'policy/events.jsonl').open('a') as stream:
+            stream.write(json.dumps(event) + '\n')
+        self.assertTrue(any('conflicting' in e['reason'] for e in self.mapping()['runs']['demo']['unresolved']))
+
+    def test_flat_branch_overwrite_idempotence_parent_links_and_independent_remote_verification(self):
+        parent, _ = self.mapped_archive()
+        child, node = self.mapped_archive('r0002-00-improve-L01', 'def main():\n    return 2\n', parent)
+        analysis = read_json(node / 'analysis.json')
+        analysis['finding_summary']['insights'] = 'The charged motif [NH+](C) is text, not a Markdown link.'
+        write_json(node / 'analysis.json', analysis)
+        publisher.git(self.repo, 'push', 'origin', 'HEAD:refs/heads/node/demo/r0002-00-improve-L01')
+        publisher.git(self.repo, 'push', 'origin', 'HEAD:refs/heads/agent/root')
+        original = {p: publication.digest(p) for p in self.run.rglob('*') if p.is_file()}
+        mapping, prepared = self.ready()
+        export = self.work / 'repository'
+        pushed = publisher.push_branches(export, self.work, prepared)
+        self.assertFalse(pushed['failed'])
+        self.assertEqual(len(pushed['published']), 2)
+        branch = 'node/demo/r0002-00-improve-L01'
+        readme = publisher.git(self.remote, 'show', branch + ':README.md')
+        self.assertIn('/tree/node/demo/r0001-00-draft-L01', readme)
+        self.assertIn('/tree/experiments/runs/demo/README.md', readme)
+        self.assertIn('python3 restore_archives.py .', readme)
+        self.assertNotIn('../../README.md', readme)
+        self.assertIn('0.500000', readme)
+        paths = publisher.git(self.remote, 'ls-tree', '-r', '--name-only', branch).splitlines()
+        self.assertIn('seed-0/summary.json', paths)
+        self.assertIn('smoke/run.log', paths)
+        self.assertIn('source-map.json', paths)
+        self.assertFalse(any(p.startswith('runs/') for p in paths))
+        self.assertEqual(publisher.git(self.remote, 'show', branch + ':source.ref'), (node / 'source.ref').read_text().strip())
+        again = publisher.prepare_branches(self.args, self.work, mapping)['prepared']
+        self.assertEqual([p['commit'] for p in again], [p['commit'] for p in prepared])
+        self.assertTrue(all(r['action'] == 'unchanged' for r in publisher.push_branches(export, self.work, again)['published']))
+        publisher.update_branch_indexes(self.args, self.work, mapping, pushed)
+        publisher.push(export, self.work)
+        verified = branches.verify_remote(export, self.work, 'origin', self.repo)
+        self.assertEqual(verified['verified_branches'], 2)
+        self.assertFalse(verified['framework_has_runs'])
+        self.assertEqual(original, {p: publication.digest(p) for p in original})
+
+    def test_failed_push_keeps_lease_and_rejects_concurrent_remote_change(self):
+        self.mapped_archive()
+        _, prepared = self.ready()
+        export = self.work / 'repository'
+        actual_git = publisher.git
+
+        def unavailable(root, *args, **kwargs):
+            if args[0] == 'push':
+                raise ProtocolError('network unavailable')
+            return actual_git(root, *args, **kwargs)
+
+        with patch.object(publisher, 'git', side_effect=unavailable):
+            self.assertEqual(len(publisher.push_branches(export, self.work, prepared)['failed']), 1)
+        branch = prepared[0]['branch']
+        # An unrelated writer must not be overwritten on retry with a new lease.
+        actual_git(self.repo, 'push', 'origin', 'HEAD:refs/heads/' + branch)
+        refused = publisher.push_branches(export, self.work, prepared)
+        self.assertIn('saved lease', refused['failed'][0]['reason'])
+        # Restore the expected absent ref, then retry the exact prepared content.
+        actual_git(self.remote, 'update-ref', '-d', 'refs/heads/' + branch)
+        self.assertEqual(len(publisher.push_branches(export, self.work, prepared)['published']), 1)
+
+    def test_append_replica_updates_both_ticket_branches_without_changing_first_result(self):
+        nid, node = self.mapped_archive()
+        self.args.replace = False; self.args.node_id = None; self.args.ticket = None
+        publisher.publish_complete(self.args, self.work)
+        first = (node / 'result.json').read_bytes()
+        replica = 'r0002-00-replication-L01'
+        attempt = node / 'attempts' / replica
+        write_json(attempt / 'result.json', {**read_json(node / 'result.json'), 'ticket_id': replica,
+                                           'role': 'replication', 'seeds': [1]})
+        write_json(attempt / 'assembled.json', {'ticket_id': replica, 'node_id': nid})
+        write_json(node / 'seed-1/summary.json', {'status': 'ok', 'val_score': 0.6})
+        write_json(self.run / f'policy/replicas/{nid}/seed-1.json', {'execution_status': 'ok', 'macro_score': 0.6, 'seed': 1})
+        self.args.node_id = [nid]
+        result = publisher.publish_complete(self.args, self.work)
+        self.assertEqual(result['pushed'], 2)
+        for tid in ['r0001-00-draft-L01', replica]:
+            branch = f'node/demo/{tid}'
+            self.assertIn('seed-1/summary.json', publisher.git(self.remote, 'ls-tree', '-r', '--name-only', branch))
+            self.assertIn('0.550000', publisher.git(self.remote, 'show', branch + ':README.md'))
+        readme = publisher.git(self.remote, 'show', f'node/demo/{replica}:README.md')
+        self.assertIn('Additional evaluation of the same Algorithm Node', readme)
+        self.assertEqual((node / 'result.json').read_bytes(), first)
+
+    def test_queue_survives_failure_and_interruption_without_evaluation(self):
+        nid, node = self.mapped_archive()
+        tid = read_json(node / 'result.json')['ticket_id']
+        first = queue.enqueue(self.repo, 'demo', tid, nid, node / 'result.json')
+        self.assertEqual(queue.enqueue(self.repo, 'demo', tid, nid, node / 'result.json'), first)
+        with patch.object(publisher, 'publish_complete', side_effect=ProtocolError('SSH unavailable')):
+            failed = queue.retry(self.repo, self.work, self.args)
+        self.assertEqual(failed['pending'], 1)
+        self.assertEqual(failed['jobs'][0]['attempts'], 1)
+        path = self.work / 'queue/demo' / (tid + '.json')
+        interrupted = read_json(path); interrupted['status'] = 'publishing'; write_json(path, interrupted)
+        with patch.object(publisher, 'publish_complete', return_value={}) as publish:
+            retried = queue.retry(self.repo, self.work, self.args)
+        self.assertEqual(retried['pending'], 0)
+        self.assertEqual(retried['jobs'][0]['attempts'], 2)
+        self.assertEqual(publish.call_args.args[0].node_id, [nid])
+        self.assertEqual(queue.retry(self.repo, self.work, self.args)['jobs'], [])
+
+
+if __name__ == '__main__':
+    unittest.main()
