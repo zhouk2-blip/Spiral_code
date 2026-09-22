@@ -22,7 +22,7 @@ The request's `context` holds:
 | `stage` | which stage this decision closes |
 | `current_anchor` | the Anchor this wave started from |
 | `eligible_shortlist` | at most five candidates in identity order, the mean leader, the equivalence margin, whether the current Anchor is still selectable, and why each excluded node was excluded |
-| `node_dossiers` | one full record per candidate: aggregate score, per-task evidence, activation evidence, retained mechanisms, source complexity |
+| `node_dossiers` | one compact record per candidate, with full records available via `evidence_index`: aggregate score, per-task evidence, activation evidence, retained mechanisms, source complexity |
 | `global_objective` | what the campaign is for and how a node is ranked |
 | `active_layer` | the active Layer and its research questions in Development, null in Research in Depth |
 | `optional_research_brief` | the human's persistent guidance, or absent when they supplied none |
@@ -68,3 +68,9 @@ Return one `anchor_decision` JSON object with `action` set to `select_anchor`,
   lower complexity, then fewer retained mechanisms, then node identity.
 - A Round Injection is advisory. Record its disposition; never treat it as
   binding.
+
+Use `context.catalog` for specific mechanisms, counterexamples and attribution
+limits, and `context.research_state` for persistent goals and remaining routes.
+Selection eligibility and actual promotion history are distinct from mechanism
+contribution. A new Anchor's changed variants or conditions may invalidate reuse
+of older contribution evidence; identify that gap for the next planning boundary.

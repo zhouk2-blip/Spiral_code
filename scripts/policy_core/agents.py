@@ -9,6 +9,7 @@ fixtures and tests.
 from __future__ import annotations
 
 import copy
+import json
 import re
 from pathlib import Path
 from typing import Any, Callable, Mapping
@@ -33,6 +34,7 @@ ROLE_PAYLOADS: dict[str, str] = {
     "curate": "curate_report",
     "search_policy": "search_policy",
     "anchor_selector": "anchor_decision",
+    "catalog_review": "catalog_review",
 }
 
 #: Every agent payload is a closed schema, so a decision that restates a frozen
@@ -157,11 +159,13 @@ def context_for(role: str, **fields: Any) -> dict[str, Any]:
 
 
 def _known_nodes(context: Mapping[str, Any]) -> set[str]:
-    return set((context.get("evidence_view") or {}).get("nodes") or {})
+    return set((context.get("evidence_view") or {}).get("nodes") or {}) | set(
+        (context.get("evidence_index") or {}).get("known_node_ids", []))
 
 
 def _known_clusters(context: Mapping[str, Any]) -> set[str]:
-    return set((context.get("evidence_view") or {}).get("clusters") or {})
+    return set((context.get("evidence_view") or {}).get("clusters") or {}) | set(
+        (context.get("evidence_index") or {}).get("known_cluster_ids", []))
 
 
 #: A signature that joins two mechanism families is two experiments.
@@ -175,7 +179,7 @@ def _check_intent(payload: Mapping[str, Any], context: Mapping[str, Any]) -> Non
             "a Research Intent must name the one mechanism family it belongs to in "
             "mechanism_signature"
         )
-    if _BUNDLED_SIGNATURE.search(signature):
+    if _BUNDLED_SIGNATURE.search(signature) and not payload.get("combination"):
         raise AgentContractError(
             f"mechanism_signature {signature!r} joins more than one mechanism family; "
             "a Child carries one coherent mechanism, so split this into separate experiments"
@@ -211,6 +215,12 @@ def _check_intent(payload: Mapping[str, Any], context: Mapping[str, Any]) -> Non
     active_layer = context.get("active_layer")
     if blueprint and active_layer:
         _check_layer_scope(payload, blueprint, str(active_layer))
+    for pending in context.get("pending_intents", []):
+        same_parent = pending.get("parent_node_id") == context.get("comparison_parent_id")
+        same_signature = pending.get("signature") == signature
+        same_targets = bool(payload.get("mechanism_ids")) and set(payload["mechanism_ids"]) == set(pending.get("mechanism_ids") or [])
+        if same_parent and (same_signature or same_targets) and not payload.get("parallel_rationale"):
+            raise AgentContractError("overlapping pending intent requires parallel_rationale explaining distinct intervention or deliberate replication")
 
 
 def _check_layer_scope(
@@ -243,6 +253,13 @@ def _check_layer_scope(
 
 
 def _check_analysis(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:
+    if context.get('require_layered_evidence'):
+        interpretation = payload.get('evidence_interpretation') or {}
+        required = {'execution', 'direct_behavior', 'downstream_behavior', 'score', 'contribution'}
+        if required - set(interpretation.get('claims', {})):
+            raise AgentContractError('catalog-enabled Analyze requires all five evidence layers')
+        if 'falsifier_layers' not in interpretation:
+            raise AgentContractError('map the registered falsifier to its evidence layers')
     expected = context.get("node_id")
     if expected is not None:
         if payload["node_id"] != expected:
@@ -309,10 +326,32 @@ def _check_molecular(payload: Mapping[str, Any], context: Mapping[str, Any]) -> 
             }
             - quoted
         )
+        # The trusted request, never the response, grants these search-only
+        # trajectory paths. Check uncommon citations lazily instead of inlining
+        # entire trajectories in every Molecular request.
+        if invented:
+            needed = set(invented)
+            for filename in context.get('citation_trajectory_paths', []):
+                path = Path(filename)
+                if not path.is_file():
+                    continue
+                with path.open(encoding='utf-8') as handle:
+                    for line in handle:
+                        try:
+                            row = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        if isinstance(row, dict):
+                            needed.discard(str(row.get('smiles') or ''))
+                        if not needed:
+                            break
+                if not needed:
+                    break
+            invented = sorted(needed)
         if invented:
             raise AgentContractError(
                 f"molecular assessment quotes molecules {invented[:4]} that appear in no "
-                "trajectory it was shown; cite only molecules from the digest"
+                "trajectory it was shown; cite only the digest or indexed search trajectories"
             )
     slugs = sorted(known_tasks or set(context.get("task_ids") or []))
     if not slugs:
@@ -354,6 +393,11 @@ def _check_curate(payload: Mapping[str, Any], context: Mapping[str, Any]) -> Non
             "cannot select an Anchor, close a Layer, or modify a score"
         )
     offered = {str(item["node_id"]) for item in (context.get("new_observations") or [])}
+    known = _known_nodes(context) | offered
+    for kind in ('lessons', 'open_questions', 'removable_mechanisms'):
+        for item in payload.get(kind, []):
+            if isinstance(item, dict) and set(item.get('source_node_ids', [])) - known:
+                raise AgentContractError('Curate handoff cites unknown source nodes')
     if not offered:
         return
     claimed = [node for update in payload["cluster_updates"] for node in update["node_ids"]]
@@ -393,6 +437,3 @@ def _check_anchor_decision(payload: Mapping[str, Any], context: Mapping[str, Any
         )
     if not context.get("active_round_injection") and payload["injection_disposition"]["status"] == "used":
         raise AgentContractError("no Round Injection is active to use")
-
-
-

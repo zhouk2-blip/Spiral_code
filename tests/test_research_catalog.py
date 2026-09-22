@@ -1,0 +1,187 @@
+"""Catalog public boundaries: immutable releases and conditional evidence."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from scripts.policy_core import ProtocolError, write_json
+from scripts.policy_core.catalog import CatalogStore, contribution_status, check_revisit
+
+
+class CatalogTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name) / 'policy'
+        self.snapshot = {'round': 3, 'stage': 'development',
+                         'campaign_status': 'awaiting_human_selection', 'tickets': {},
+                         'settings': {'search_seeds': [0, 1, 2], 'task_ids': ['a'],
+                                      'minimum_mean_effect_by_stage': {'development': .002}},
+                         'lineages': {}}
+        write_json(self.root / 'snapshot.json', self.snapshot)
+        self.node('n-aaaaaaaaaaaa', None, [0], .5)
+        self.node('n-bbbbbbbbbbbb', 'n-aaaaaaaaaaaa', [0, 1, 2], .6)
+        self.store = CatalogStore(self.root)
+
+    def node(self, nid, parent, seeds, score):
+        n = {'node_id': nid, 'parent_id': parent, 'lineage_id': 'L01',
+             'stage': 'development', 'code_hash': nid, 'created_at': '2026-01-01',
+             'research_intent': {'mechanism': 'test principle', 'mechanism_signature': 'alias',
+                                 'activation_observables': [], 'falsifier': 'no change'},
+             'activation_evidence': {}, 'mechanism_result': 'confirmed',
+             'anchor_eligibility': 'candidate', 'execution_status': 'ok'}
+        write_json(self.root / 'nodes' / (nid + '.json'), n)
+        for seed in seeds:
+            write_json(self.root / 'replicas' / nid / f'seed-{seed}.json', {
+                'seed': seed, 'execution_status': 'ok', 'macro_score': score,
+                'per_task_scores': {'a': score}, 'oracle_receipt': {
+                    'suggestion_batch_size': 10, 'budget_per_task': 300, 'total_calls': 300},
+                'resource_receipt': {'task_timeout_seconds': 3600, 'node_timeout_seconds': 4500}})
+
+    def test_complete_child_is_not_a_complete_parent_comparison(self):
+        before = (self.root / 'nodes/n-bbbbbbbbbbbb.json').read_bytes()
+        release = self.store.build()
+        entry = release['entries']['n-bbbbbbbbbbbb']
+        self.assertTrue(entry['score']['child_complete'])
+        self.assertFalse(entry['score']['paired_complete'])
+        self.assertEqual(entry['score']['matched_seeds'], [0])
+        self.assertEqual(entry['claims']['contribution']['status'], 'undetermined')
+        version = self.store.stage(release)
+        self.store.publish(version)
+        self.assertEqual(version, self.store.stage(self.store.build()))
+        self.assertEqual(before, (self.root / 'nodes/n-bbbbbbbbbbbb.json').read_bytes())
+        self.assertEqual(len(self.store.current()['entries']), 2)
+        # Identical natural-language names stay ambiguous until reviewed; the
+        # alias preserves lookup without merging their independent identities.
+        self.assertEqual(self.store.resolve('test principle'), ['m-aaaaaaaaaaaa', 'm-bbbbbbbbbbbb'])
+
+    def reviewed(self, direction='remove', conclusion='negative'):
+        self.node('n-aaaaaaaaaaaa', None, [0, 1, 2], .5)
+        return {'reason': 'Read intent and paired intervention results.',
+            'mechanisms': [{'mechanism_id': 'm-target', 'name': 'component',
+                'aliases': ['old-component'], 'source_nodes': ['n-bbbbbbbbbbbb'],
+                'family_ids': [], 'reason': 'Explicit component identity.'}],
+            'assignments': {'n-bbbbbbbbbbbb': ['m-target']},
+            'interpretations': {'n-bbbbbbbbbbbb': {'direction': direction,
+                'claims': {layer: {'status': 'supported', 'prediction': 'Registered intervention.',
+                    'observed': 'Fixture execution and paired comparison.', 'baseline_type': 'code_parent',
+                    'sources': ['policy/nodes/n-bbbbbbbbbbbb.json'], 'reason': 'Read the intervention receipt.'}
+                    for layer in ('execution', 'contribution')},
+                'interpretation_status': 'reviewed', 'contribution': {
+                    'conclusion': conclusion, 'target_mechanism_ids': ['m-target'],
+                    'reason': 'Removal improves paired scores under these conditions.',
+                    'required_conditions': [], 'composition': ['m-target']}}},
+            'retained_compositions': {'n-aaaaaaaaaaaa': ['m-target']}}
+
+    def test_alias_removal_direction_and_unrelated_ablation(self):
+        release = self.store.build(self.reviewed())
+        self.store.publish(self.store.stage(release))
+        self.assertEqual(self.store.resolve('old-component'), ['m-target'])
+        result = contribution_status(release, 'm-target', 'n-aaaaaaaaaaaa')
+        self.assertFalse(result['needs_evidence'])
+        self.assertFalse(contribution_status(release, 'old-component', 'n-aaaaaaaaaaaa')['needs_evidence'])
+        self.assertEqual(result['evidence'][0]['conclusion'], 'negative')
+        self.assertEqual(result['evidence'][0]['direction'], 'remove')
+        self.assertTrue(contribution_status(release, 'unrelated', 'n-aaaaaaaaaaaa')['needs_evidence'])
+        self.assertEqual(release['statistics']['interventions_by_direction']['remove'], 1)
+        self.assertEqual(release['statistics']['actual_anchor_changes'], 0)
+
+    def test_addition_and_incompatible_receipts_are_distinct_evidence(self):
+        release = self.store.build(self.reviewed(direction='add', conclusion='positive'))
+        self.assertEqual(contribution_status(release, 'm-target', 'n-aaaaaaaaaaaa')['evidence'][0]['direction'], 'add')
+        path = self.root / 'replicas/n-bbbbbbbbbbbb/seed-1.json'
+        replica = json.loads(path.read_text()); replica['oracle_receipt']['suggestion_batch_size'] = 1
+        write_json(path, replica)
+        compared = self.store.build()['entries']['n-bbbbbbbbbbbb']['score']
+        self.assertEqual(compared['profile_mismatched_seeds'], [1])
+        self.assertFalse(compared['paired_complete'])
+
+    def test_unexecuted_and_joint_interventions_do_not_establish_component_contribution(self):
+        release = self.store.build(self.reviewed())
+        entry = release['entries']['n-bbbbbbbbbbbb']
+        entry['claims']['execution']['status'] = 'counterexample'
+        result = contribution_status(release, 'm-target', 'n-aaaaaaaaaaaa')
+        self.assertTrue(result['needs_evidence'])
+        self.assertTrue(any('execution' in r for r in result['evidence'][0]['mismatches']))
+        entry['claims']['execution']['status'] = 'supported'
+        entry['contribution']['conclusion'] = 'interaction'
+        entry['contribution']['target_mechanism_ids'] = ['m-target', 'm-aaaaaaaaaaaa']
+        result = contribution_status(release, 'm-target', 'n-aaaaaaaaaaaa')
+        self.assertTrue(result['needs_evidence'])
+        self.assertTrue(any('joint' in r for r in result['evidence'][0]['mismatches']))
+
+    def test_finished_tickets_are_not_a_boundary_before_round_closure(self):
+        version = self.store.stage(self.store.build())
+        self.snapshot['active_plan'] = {'round': self.snapshot['round'] + 1}
+        self.snapshot['tickets'] = {'t1': {'status': 'completed'}}
+        write_json(self.root / 'snapshot.json', self.snapshot)
+        with self.assertRaisesRegex(ProtocolError, 'safe round'):
+            self.store.publish(version)
+
+    def test_incomplete_profile_and_condition_mismatch_cannot_settle_contribution(self):
+        review = self.reviewed()
+        (self.root / 'replicas/n-aaaaaaaaaaaa/seed-2.json').unlink()
+        with self.assertRaisesRegex(ProtocolError, 'incomplete'):
+            self.store.build(review)
+        self.node('n-aaaaaaaaaaaa', None, [0, 1, 2], .5)
+        release = self.store.build(review)
+        mismatched = {'batch': 1}
+        self.assertTrue(contribution_status(release, 'm-target', 'n-aaaaaaaaaaaa', mismatched)['needs_evidence'])
+        release['entries']['n-bbbbbbbbbbbb']['contribution']['required_conditions'] = ['unchanged generator']
+        result = contribution_status(release, 'm-target', 'n-aaaaaaaaaaaa')
+        self.assertIn('required applicability conditions are not established on Anchor', result['evidence'][0]['mismatches'])
+
+    def test_composition_controls_reuse_not_anchor_name_or_catalog_age(self):
+        release = self.store.build(self.reviewed())
+        release['entries']['n-new'] = {**release['entries']['n-aaaaaaaaaaaa'], 'node_id': 'n-new'}
+        self.assertTrue(contribution_status(release, 'm-target', 'n-new')['needs_evidence'])
+        release['retained_compositions']['n-new'] = ['m-target']
+        self.assertFalse(contribution_status(release, 'm-target', 'n-new')['needs_evidence'])
+        release['retained_compositions']['n-new'].append('m-interaction')
+        self.assertTrue(contribution_status(release, 'm-target', 'n-new')['needs_evidence'])
+
+    def test_failed_publication_keeps_complete_version_and_split_references(self):
+        release = self.store.build(self.reviewed())
+        first = self.store.stage(release); self.store.publish(first)
+        split = {'reason': 'Two different principles in the legacy identity.',
+            'mechanisms': [{'mechanism_id': m, 'name': m, 'aliases': [],
+                'source_nodes': ['n-bbbbbbbbbbbb'], 'family_ids': [], 'reason': 'Source review.'}
+                for m in ['m-one', 'm-two']],
+            'assignments': {'n-bbbbbbbbbbbb': ['m-one', 'm-two']},
+            'mappings': {'m-target': ['m-one', 'm-two'], 'old-component': ['m-one', 'm-two']}}
+        version = self.store.stage(self.store.build(split))
+        self.snapshot['tickets'] = {'busy': {'status': 'running'}}
+        write_json(self.root / 'snapshot.json', self.snapshot)
+        with self.assertRaisesRegex(ProtocolError, 'safe round'):
+            self.store.publish(version)
+        self.assertEqual(self.store.current()['version'], first)
+        self.snapshot['tickets'] = {}; write_json(self.root / 'snapshot.json', self.snapshot)
+        self.store.publish(version)
+        self.assertEqual(self.store.resolve('m-target'), ['m-one', 'm-two'])
+        self.assertEqual(self.store.resolve('n-bbbbbbbbbbbb'), ['m-one', 'm-two'])
+        self.assertEqual(self.store.resolve('old-component', first), ['m-target'])
+        self.assertEqual(self.store.stage(self.store.build(split)), version)
+        self.store.publish(first, rollback=True)
+        self.assertEqual(self.store.current()['version'], first)
+
+    def test_revisit_is_specific_and_does_not_refute_a_family(self):
+        release = self.store.build(self.reviewed())
+        release['entries']['n-bbbbbbbbbbbb']['claims']['direct_behavior']['status'] = 'counterexample'
+        ticket = {'parent_node_id': 'n-aaaaaaaaaaaa', 'mechanism_ids': ['unrelated']}
+        check_revisit(release, ticket, {})
+        ticket['mechanism_ids'] = ['m-target']
+        with self.assertRaisesRegex(ProtocolError, 'specific mechanism'):
+            check_revisit(release, ticket, {})
+        check_revisit(release, ticket, {'revisit_rationale': 'Changed the condition implicated by the counterexample.'})
+
+    def test_later_replica_marks_interpretation_stale_without_rewriting_it(self):
+        first = self.store.build(self.reviewed()); self.store.publish(self.store.stage(first))
+        original_claim = first['entries']['n-bbbbbbbbbbbb']['contribution']
+        # A revised Parent replica changes the comparison, not the old agent's words.
+        self.node('n-aaaaaaaaaaaa', None, [0, 1, 2], .7)
+        rebuilt = self.store.build()
+        self.assertTrue(rebuilt['entries']['n-bbbbbbbbbbbb']['interpretation_stale'])
+        self.assertEqual(rebuilt['entries']['n-bbbbbbbbbbbb']['contribution'], original_claim)
+        self.assertTrue(contribution_status(rebuilt, 'm-target', 'n-aaaaaaaaaaaa')['needs_evidence'])
+        self.store.publish(self.store.stage(rebuilt))
+        self.assertEqual(self.store.build()['version'], rebuilt['version'])

@@ -8,7 +8,7 @@ contract; this file is the working procedure.
 
 ## Your brief
 
-Everything you need is in one file. Before dispatching you the orchestrator runs
+Start with the task and direct evidence in one brief; follow its history index when needed. Before dispatching you the orchestrator runs
 
 ```bash
 python3 scripts/graph_policy.py brief --run-tag RUN_TAG --slot N --role improve
@@ -18,25 +18,25 @@ and gives you the path it prints, `.slots/slot-N.brief.json`. Read that first.
 
 | Field | What it gives you |
 | --- | --- |
-| `ticket` | kind, lineage, parent node, active Layer, and the seeds this node will run |
-| `stage_profile` | oracle batch, oracle budget, task and node timeouts, cores, memory |
-| `focus.parent`, `focus.anchor` | the inherited Algorithm Node with its three-seed mean and deviation, per-task means, paired per-seed deltas, activation evidence, and retained mechanisms |
-| `focus.siblings` | every Algorithm Node id in this Method Lineage |
-| `focus.active_layer` | the Layer you may change, with its frozen interfaces and declared observables |
-| `focus.artifacts` | resolved paths: the candidate source, the parent's per-seed `summary.json` and `run.log`, the Curate directories, the Blueprint |
-| `context.evidence_view.nodes` | every node in the campaign keyed by `node_id`, which is what any `used_evidence_node_ids` must cite |
-| `context.evidence_view.clusters` | the whole Curate history: each Mechanism Cluster's `stable_definition`, how many attempts activated, were promoted, stayed Knowledge-only, or were refuted, its `best_mean_delta`, its `applicability_summary`, and its append-only round-by-round `summary` |
-| `context.evidence_view.observations` | one immutable observation per Algorithm Node: its Research Intent, activation evidence, `mechanism_result`, `anchor_eligibility`, falsifier status, and possible failure causes |
-| `context.evidence_view.mechanisms_with_current_evidence` | the mechanisms whose contribution was probed recently |
-| `context.blueprint`, `context.active_layer` | this lineage's Layer Blueprint and the Layer you may change, present in Development |
+| `ticket`, `stage_profile` | Frozen task, Parent, seeds and evaluation conditions; research links include goal, approach, question, rationale, sources, conditions and catalog version |
+| `focus.parent`, `focus.anchor` | Node identity and `evidence_ref` into `context.evidence_view.nodes`; follow the reference for score and behavior evidence |
+| `focus.siblings`, `focus.lineage_history_ids` | Same-Parent children, separately from the full lineage history |
+| `focus.active_layer`, `context.blueprint` | Development scope and frozen interfaces, when applicable |
+| `focus.artifacts` | Candidate source and published Parent summaries, logs and trajectories; missing artifacts must be reported |
+| `context.parent_intent`, `context.bound_intent` | Original Parent intent and any already bound task intent |
+| `context.evidence_view` | Relevant compact node and legacy cluster summaries; long audit records are indexed |
+| `context.evidence_index` | Valid citation IDs, exact path templates, catalog version and guidance for reading full evidence on demand; search seeds only |
+| `context.catalog` | Specific mechanisms, relevant support and counterexamples, applicability conditions and contribution gaps |
+| `context.task_research`, `context.research_state` | Task rationale and, in Research in Depth, persistent goals, approaches, prior attempts, investment and review conditions |
+| `context.pending_intents` | Bound, unfinished same-round work; explain complementary or deliberate overlapping interventions |
+| `context.handoff` | Open questions, removable mechanisms and lessons with their source and status |
 
-`context` is exactly what the protocol validates your decision against. Anything
-you cite from it is accepted; anything you invent is rejected.
+`context` is exactly what the protocol validates your decision against. Citations may also name real nodes in `evidence_index.known_node_ids` after reading their indexed artifacts. An excerpt is not the complete audit.
 
 Write your JSON to the `response_path` the brief names.
 
 Open `focus.artifacts.parent_evaluations` to read the Parent's actual per-seed
-`summary.json` and `run.log`. `focus.parent.aggregate_score` already gives you
+`summary.json` and `run.log`. `context.evidence_view.nodes[Parent ID].aggregate_score` already gives you
 its three-seed mean and deviation, per-task means and deviations, and the paired
 per-seed delta against its own Parent.
 
@@ -45,16 +45,21 @@ per-seed delta against its own Parent.
 1. Read `focus.parent` and name the one behaviour that limits it. Cite the nodes
    that show it in `used_evidence_node_ids`, using ids from
    `context.evidence_view.nodes`.
-2. Choose one mechanism that addresses that behaviour. Not two.
+2. Prefer one attributable intervention on the code Parent. A ticket with
+   `combination` may test a declared joint intervention: preserve its multiple
+   sources, compatibility conditions, interactions, prediction and validation.
+   Such a result identifies the combination, not each component's contribution.
 3. Decide what intermediate quantity must move if the mechanism actually ran,
    and how you will measure it. That is your activation observable. In
    Development it must be one of `focus.active_layer.activation_observables`.
 4. Decide what observation would show the mechanism did not happen. That is your
    falsifier.
-5. Check `focus.mechanism_clusters` and the observations under
-   `focus.artifacts.curate_observations`. If this mechanism was already refuted
-   or came back Knowledge-only, either choose differently or set
-   `revisited_cluster` and explain in `revisit_rationale` what changed.
+5. Follow `context.task_research`: preserve the ticket's goal, approach, question,
+   catalog version and reason. Read its support, direct counterexamples and conditions.
+   Use stable `mechanism_ids` and an explicit `direction` (add, modify, remove,
+   validate or combination). Revisit a specific failed test with a new reason;
+   an unrelated failure in a broad family is not a veto. Read `pending_intents`
+   before registering; provide `parallel_rationale` for deliberate overlap.
 
 6. Write `approach`, the plain-language plan. Two fields, and they are what a
    reader sees first on the dashboard:
@@ -106,4 +111,8 @@ implementation_blocked: <concise mismatch reason>
   agnosticism, candidate-side canonicalization and duplicate rejection, and
   bounded valid fallbacks all stay intact.
 - Seeds, oracle budget, and timeouts arrive in `stage_profile`. Never read or
-  set them yourself."""
+  set them yourself.
+
+Non-active Layer preservation is a prompt and review obligation. The protocol
+checks registered observable ownership and Blueprint interfaces; it does not
+prove semantic equivalence of all untouched code. Analyze must inspect the diff."""

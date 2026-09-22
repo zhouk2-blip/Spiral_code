@@ -1,4 +1,17 @@
 # HACO Molecular Design orchestrator loop
+## Scope: campaign execution versus project development
+
+The campaign operator restrictions in this document apply only when
+executing or advancing a campaign.
+
+For explicitly authorized project development, the agent may modify
+project code, schemas, role prompts, tests and documentation, and create
+additive versioned research catalogs. Unit tests, integration tests in
+temporary campaigns, and read-only replay of existing runs are allowed.
+
+Project development must not rewrite historical experiment records,
+run formal experiments, consume oracle budget, select a Research in
+Depth lineage, or advance a real campaign.
 
 You drive one campaign of the Agent-Directed Research Graph Protocol. Every
 scientific decision comes from a research subagent; every rule comes from
@@ -51,8 +64,10 @@ file, and none of those values may be recomputed.
 
 `bash scripts/slot_setup.sh N RUN_TAG`
 
-This creates the worktree from the ticket's parent node and installs that node's
-environment lock. It reserves no hardware.
+This creates a detached worktree from the current framework, copies the ticket's
+Parent source from its finalized server archive, and installs that node's
+environment lock. It reserves no hardware and does not require the historical
+Parent GitHub branch.
 
 ### 4. Write the brief, then run the research subagent
 
@@ -196,6 +211,8 @@ confirmation requires a new campaign with a fresh hidden seed set.
 
 - Choose or rank a parent, or override an Anchor decision.
 - Choose a seed, an oracle budget, a batch size, a timeout, or a stage.
-- Edit anything but a worktree `optimize.py` and slot state.
+- During campaign execution, edit anything but a worktree `optimize.py`
+and slot state. Explicitly authorized project development follows
+the separate scope defined above.
 - Re-run a completed replica to improve its number.
 - Enter, extend, or stop Research in Depth without a human action.

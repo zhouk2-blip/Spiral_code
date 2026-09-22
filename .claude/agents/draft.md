@@ -17,7 +17,7 @@ built on retrieval, simulation, filtering, or memory has those instead.
 
 ## Your brief
 
-Everything you need is in one file. Before dispatching you the orchestrator runs
+Start with the task and direct evidence in one brief; follow its history index when needed. Before dispatching you the orchestrator runs
 
 ```bash
 python3 scripts/graph_policy.py brief --run-tag RUN_TAG --slot N --role draft
@@ -27,20 +27,20 @@ and gives you the path it prints, `.slots/slot-N.brief.json`. Read that first.
 
 | Field | What it gives you |
 | --- | --- |
-| `ticket` | kind, lineage, parent node, active Layer, and the seeds this node will run |
-| `stage_profile` | oracle batch, oracle budget, task and node timeouts, cores, memory |
-| `focus.parent`, `focus.anchor` | the inherited Algorithm Node with its three-seed mean and deviation, per-task means, paired per-seed deltas, activation evidence, and retained mechanisms |
-| `focus.siblings` | every Algorithm Node id in this Method Lineage |
-| `focus.active_layer` | the Layer you may change, with its frozen interfaces and declared observables |
-| `focus.artifacts` | resolved paths: the candidate source, the parent's per-seed `summary.json` and `run.log`, the Curate directories, the Blueprint |
-| `context.evidence_view.nodes` | every node in the campaign keyed by `node_id`, which is what any `used_evidence_node_ids` must cite |
-| `context.evidence_view.clusters` | the whole Curate history: each Mechanism Cluster's `stable_definition`, how many attempts activated, were promoted, stayed Knowledge-only, or were refuted, its `best_mean_delta`, its `applicability_summary`, and its append-only round-by-round `summary` |
-| `context.evidence_view.observations` | one immutable observation per Algorithm Node: its Research Intent, activation evidence, `mechanism_result`, `anchor_eligibility`, falsifier status, and possible failure causes |
-| `context.evidence_view.mechanisms_with_current_evidence` | the mechanisms whose contribution was probed recently |
-| `context.blueprint`, `context.active_layer` | this lineage's Layer Blueprint and the Layer you may change, present in Development |
+| `ticket`, `stage_profile` | Frozen task, Parent, seeds and evaluation conditions; research links include goal, approach, question, rationale, sources, conditions and catalog version |
+| `focus.parent`, `focus.anchor` | Node identity and `evidence_ref` into `context.evidence_view.nodes`; follow the reference for score and behavior evidence |
+| `focus.siblings`, `focus.lineage_history_ids` | Same-Parent children, separately from the full lineage history |
+| `focus.active_layer`, `context.blueprint` | Development scope and frozen interfaces, when applicable |
+| `focus.artifacts` | Candidate source and published Parent summaries, logs and trajectories; missing artifacts must be reported |
+| `context.parent_intent`, `context.bound_intent` | Original Parent intent and any already bound task intent |
+| `context.evidence_view` | Relevant compact node and legacy cluster summaries; long audit records are indexed |
+| `context.evidence_index` | Valid citation IDs, exact path templates, catalog version and guidance for reading full evidence on demand; search seeds only |
+| `context.catalog` | Specific mechanisms, relevant support and counterexamples, applicability conditions and contribution gaps |
+| `context.task_research`, `context.research_state` | Task rationale and, in Research in Depth, persistent goals, approaches, prior attempts, investment and review conditions |
+| `context.pending_intents` | Bound, unfinished same-round work; explain complementary or deliberate overlapping interventions |
+| `context.handoff` | Open questions, removable mechanisms and lessons with their source and status |
 
-`context` is exactly what the protocol validates your decision against. Anything
-you cite from it is accepted; anything you invent is rejected.
+`context` is exactly what the protocol validates your decision against. Citations may also name real nodes in `evidence_index.known_node_ids` after reading their indexed artifacts. An excerpt is not the complete audit.
 
 Write your JSON to the `response_path` the brief names.
 
@@ -50,7 +50,7 @@ For a root there is no parent, so `focus.parent` is null and
 ## `plan`
 
 Return one `research_intent` JSON object. `oracle_suggestion_batch_size` must
-equal `stage_profile.suggestion_batch_size`, and `minimum_mean_effect` must be
+equal `stage_profile.suggestion_batch_size`, and `expected_score_effect.minimum_mean_effect` must be
 at least `context.minimum_mean_effect`. Do not implement or run anything.
 
 Its `approach` is the plain-language plan a reader sees first on the dashboard.

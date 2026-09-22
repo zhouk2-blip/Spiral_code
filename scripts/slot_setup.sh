@@ -28,22 +28,25 @@ print(ticket.get("node_id") or ticket.get("parent_node_id") or "")
 ' "$ticket_file")
 ticket_id="${ticket[0]}"; kind="${ticket[1]}"; lineage="${ticket[2]}"; parent_node="${ticket[3]}"
 
-parent_ref="agent/root"
+framework_ref="agent/root"
 lock="runs/$run_tag/base.lock"
 node_wheelhouse_source=""
 if [ -n "$parent_node" ]; then
   parent_dir="runs/$run_tag/nodes/$parent_node"
   [ -d "$parent_dir" ] || { echo "slot_setup: missing parent node $parent_node" >&2; exit 1; }
-  parent_ref="$(cat "$parent_dir/source.ref")"
   [ -s "$parent_dir/requirements.lock" ] && lock="$parent_dir/requirements.lock"
   [ -d "$parent_dir/wheelhouse" ] && node_wheelhouse_source="$parent_dir/wheelhouse"
 fi
 
 mkdir -p .slots
-git worktree add -b "node/$run_tag/$ticket_id" "$WT" "$parent_ref"
+git worktree add --detach "$WT" "$framework_ref"
 ln -s ../../data "$WT/data"
 ln -s ../../.candidate-cache "$WT/.candidate-cache"
 mkdir -p "$WT/runs/staging"
+git -C "$WT" rev-parse HEAD > "$WT/runs/staging/source.framework.sha"
+if [ -n "$parent_node" ]; then
+  python3 -B scripts/node_archive.py inherit "$parent_dir" "$WT"
+fi
 chmod 444 "$WT/evaluate.py" "$WT/prepare.py" "$WT/benchmark_tasks.json" \
   "$WT/candidate_execution.py" "$WT/prepared_artifact.py" \
   "$WT/evaluation_contract.py" "$WT/schemas/"*.json \

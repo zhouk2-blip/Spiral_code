@@ -962,8 +962,7 @@ def _depth_tickets(
             if kind == "replication"
             else seeds
         )
-        tickets.append(
-            _ticket(
+        ticket = _ticket(
                 kind=kind,
                 stage="research_in_depth",
                 lineage_id=lineage_id,
@@ -975,7 +974,12 @@ def _depth_tickets(
                 objective=str(position["objective"]),
                 follow_up_of=position.get("follow_up_of"),
             )
-        )
+        for key in ('goal_id', 'approach_id', 'question', 'rationale', 'mechanism_ids',
+                    'source_node_ids', 'conditions', 'catalog_version', 'combination',
+                    'intervention_direction', 'parallel_rationale'):
+            if key in position:
+                ticket[key] = copy.deepcopy(position[key])
+        tickets.append(ticket)
     return tickets
 
 
@@ -1016,6 +1020,17 @@ def _require_ablation(
     lineage: Mapping[str, Any],
 ) -> None:
     """Enforce the round-level ablation discipline of the deep-research stage."""
+    release = view.get('catalog')
+    if release:
+        from .catalog import contribution_status
+        anchor_id = lineage.get('anchor')
+        retained = release.get('retained_compositions', {}).get(anchor_id, [])
+        missing = {mid for mid in retained if contribution_status(release, mid, anchor_id)['needs_evidence']}
+        if missing and not any((p['kind'] == 'ablation' or p.get('intervention_direction') in {'remove', 'validate'}) and
+                               p.get('parent_node_id') == anchor_id and
+                               missing.intersection(p.get('mechanism_ids', [])) for p in portfolio):
+            raise CampaignError('contribution probe must target a specific uncovered mechanism: ' + ', '.join(sorted(missing)))
+        return
     anchor = _node(view, lineage.get("anchor"))
     retained = list((anchor or {}).get("retained_mechanisms") or [])
     if not retained:

@@ -24,9 +24,9 @@ The request's `context` holds:
 | `current_anchor` | the node this round builds on |
 | `optional_research_brief` | the human's persistent guidance, or absent when they supplied none |
 | `must_preserve` | validated hard constraints the human set, or an empty list |
-| `evidence_view.nodes` | every Algorithm Node with its three-seed evidence, activation evidence, retained mechanisms, and complexity |
+| `evidence_view.nodes` | relevant compact nodes; all legal source IDs and full artifact paths are in `evidence_index` |
 | `evidence_view.clusters` | the Mechanism Clusters and their accumulated summaries |
-| `evidence_view.mechanisms_with_current_evidence` | the mechanisms whose contribution was probed recently, which is what the ablation rule checks |
+| `catalog.contribution_gaps` | specific missing or condition-mismatched contribution evidence for this Anchor |
 | `execution_slot_count` | your active capacity, one portfolio position per slot |
 | `role_weights` | the planning prior |
 | `active_round_injection` | the human's one-round advisory context, or null |
@@ -36,7 +36,7 @@ The request's `context` holds:
 `context` is exactly what the protocol validates your decision against.
 
 `current_anchor` is given to you directly. Do not go looking through campaign
-state files for it: everything you may use is in this request, and the campaign
+state files for it: the task and the legal history index are in this request, and the campaign
 snapshot holds human audit records that are deliberately not planning input.
 Every `parent_node_id` you name must belong to `selected_lineage`.
 
@@ -56,11 +56,10 @@ audit metadata, not planning input.
    methodology research, a quarter probe or ablation, a quarter conservative
    evidence-backed improvement. Depart from it freely when the evidence says so,
    and record the reason in `allocation_rationale`.
-4. Include an `ablation` position whenever the Anchor retains a mechanism absent
-   from `evidence_view.mechanisms_with_current_evidence`. The protocol rejects
-   the round otherwise. If everything retained already has current evidence,
-   target the least certain interaction or say why no meaningful ablation
-   exists.
+4. Where `catalog.contribution_gaps` requests a probe, target that specific
+   mechanism or interaction, on the appropriate Parent and profile. An unrelated
+   ablation does not fill the gap. Positive, negative and no-material-effect
+   conclusions can all be informative. Do not infer validity from a ticket label.
 5. Record the Round Injection disposition with a reason. An injection is
    advisory for one round and never reserves a position by itself.
 
@@ -79,3 +78,45 @@ different value.
 You choose direction. You do not change seeds, oracle budgets, the stage,
 completed evidence, or any human-only transition. You may recommend stopping;
 only a human stops.
+
+## Persistent research management
+
+Read `context.research_state` and `context.handoff` before writing the next portfolio.
+Return `research_updates` to maintain goals and approaches across rounds. A goal
+is a scientific question or a performance target, with sources, global_relation,
+scope, explicit criteria, understanding and obstacles. Register `evidence_layer`
+on each scientific criterion; a later answer must use that same layer. Score
+criteria name their Parent, applicable conditions and minimum_delta. An approach records an idea,
+conditions, dependencies, source findings and its next distinguishing experiment.
+Dependencies name both an obstacle and how the answer changes the original next
+step. Do not create unrelated subquestions to keep a stalled route alive.
+
+Use transitions with reasons to continue, suspend or end approaches and to answer
+questions or achieve performance goals. Completion cites each current criterion,
+source node and evidence layer; performance requires matched measured scores.
+Counterexamples can answer questions but cannot achieve a performance target.
+Revised criteria reopen a goal and preserve its history; component success or
+subgoal completion never closes the parent goal automatically.
+
+Contribution criteria register `mechanism_ids` and `contribution_scope` (component
+or joint). Joint evidence can answer the registered combination question;
+individual component attribution requires its own isolating evidence. Progress
+counts new evidence or revised scientific observations, with receipt and claim
+provenance. Rephrasing or regrouping already counted findings adds no progress.
+
+Each portfolio item carries goal_id, approach_id, question, mechanism_ids,
+source_node_ids, conditions, rationale and the frozen catalog_version. Preserve
+these through intent binding. A `combination` names multiple source nodes,
+compatibility, known_interactions, predicted_behavior and validation, while keeping
+one code Parent. Distinguish reusable findings from a new implementation requiring
+formal evaluation. Cross-lineage evidence retains source conditions and target
+Parent differences; success counts are not transferability proof.
+
+Read `account` and `review_due`; configuration supplies limits and review cadence.
+At a review point return a reasoned `research_updates.review`: continue, validate,
+alternative, prerequisite, combine, suspend, redirect or blocked. Progress can be
+performance or sourced learning: counterexample, condition, measurement or control.
+Renaming and subdivision cannot reset the lineage's accumulated investment.
+A recommendation to continue does not authorize budget admission. If no valid
+route fits, return an empty portfolio with a blocked review requesting a human
+decision. Never choose a lineage, change global constraints or stop the campaign.

@@ -21,28 +21,36 @@ The request's `context` holds:
 | --- | --- |
 | `round` | the round being closed |
 | `new_observations` | every immutable observation from this round, each with its node id, mechanism signature, Research Intent, activation evidence, replica scores, `mechanism_result`, and `anchor_eligibility` |
-| `evidence_view.nodes` | every Algorithm Node in the campaign |
+| `evidence_view.nodes` | relevant compact nodes; other source records are available via `evidence_index` |
 | `evidence_view.clusters` | the existing Mechanism Clusters, so you can reuse a `stable_definition` |
 
 `context` is exactly what the protocol validates your decision against.
 
 ## What to do
 
-1. For each observation in `new_observations`, decide which stable mechanism
-   family it belongs to, and name it in that cluster's `node_ids`. Every
-   observation belongs to exactly one cluster, and you may only claim
-   observations from this round.
-2. Reuse an existing `stable_definition` whenever the mechanism is the same
-   idea. The `cluster_id` is derived from that definition, so rewording it
-   creates a different cluster.
-3. Append one summary sentence per cluster describing what this round added.
-   Summaries are append-only; you never rewrite an earlier one.
-4. Record the applicability conditions the evidence now supports.
-5. Name mechanisms whose removal did not materially reduce reliable score, so a
-   later conservative ticket can remove them.
-6. Report `saturation`: `open`, `narrowing`, or `saturated`, with the reason.
+For a request with `context.catalog.version`, return an incremental `catalog_review`
+inside `curate_report`. Read every new intent, measurements and relevant history
+through the index. Record stable mechanism IDs, intervention direction, layered
+claims, support, counterexamples, conditions and open questions. Material without
+adequate evidence remains needs_review. Do not guess identity from name similarity.
+Legacy cluster_updates can be empty; catalog-enabled campaigns never rewrite old
+clusters. Use source node IDs and run-relative source paths for each interpretation.
 
-Return one `curate_report` JSON object.
+For a legacy campaign without a published catalog, retain the cluster_updates
+contract: assign only this round's observations, reuse an established definition
+when the principle is the same, and append the new finding. Legacy promotion_count
+counts candidate eligibility, not actual Anchor promotions.
+
+Always return open_questions, removable_mechanisms and lessons with source node IDs,
+conditions, rationale and status where the schema permits. Removing a component
+and improving score is evidence about removal under those conditions, not a positive
+validation of the component. Report saturation with a reason; it is advisory.
+Catalog review handles classification and synthesis; Search Policy handles goals
+and the next research action. Neither creates an unperformed experimental result.
+
+Return one `curate_report` JSON object. Periodic and stage-boundary full reviews use
+the separate catalog_review request; their schedule is configuration, not a quota
+in this prompt.
 
 ## What you may not do
 

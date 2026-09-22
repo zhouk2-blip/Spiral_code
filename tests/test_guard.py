@@ -141,7 +141,9 @@ class GuardTest(unittest.TestCase):
             self.assertIn(".claude/hooks/guard.py", hook["command"])
 
         codex = json.loads((REPO_ROOT / ".codex" / "hooks.json").read_text())
-        command = codex["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        hooks = codex['hooks'].get('PreToolUse') or codex['hooks'].get('_PreToolUse_off_')
+        self.assertTrue(hooks, 'the owner-disabled hook must retain its repository target')
+        command = hooks[0]["hooks"][0]["command"]
         self.assertNotIn("molecular-design", command, "Codex must call this repository's guard")
         self.assertIn(".codex/hooks/guard.py", command)
 

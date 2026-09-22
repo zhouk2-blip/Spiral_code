@@ -148,12 +148,20 @@ class EndToEndCampaignTest(unittest.TestCase):
             for seed in ticket["seeds"]
         }
         self.publish(node_id, source, summaries)
+        analysis_report = fixtures.analysis(node_id, observables=observables)
+        if ticket.get('catalog_version') and ticket['kind'] in graph_policy.INTENT_ROLE:
+            analysis_report['evidence_interpretation'] = {
+                'claims': {layer: {'status': 'undetermined', 'prediction': 'Fixture prediction.',
+                    'observed': 'Synthetic fixture output; no scientific conclusion.', 'baseline_type': 'code_parent',
+                    'sources': [f'policy/nodes/{node_id}.json'], 'reason': 'Exercise the protocol only.'}
+                    for layer in ('execution', 'direct_behavior', 'downstream_behavior', 'score', 'contribution')},
+                'falsifier_layers': ['direct_behavior'], 'interpretation_status': 'needs_review'}
         result = execution.completed_result(
             ticket, source=source, dependency_lock=b"lock", research_intent=intent,
             replicas=[execution.replica_from_summary(
                 summaries[seed], seed=seed, slot=slot, gpu_id=slot, profile=profile)
                 for seed in ticket["seeds"]],
-            analysis=fixtures.analysis(node_id, observables=observables), profile_epoch=epoch)
+            analysis=analysis_report, profile_epoch=epoch)
         path = self.repo / "result.json"
         write_json(path, result)
         graph_policy.record_command(self.paths, ticket["ticket_id"], path)
@@ -439,12 +447,13 @@ class EndToEndCampaignTest(unittest.TestCase):
             brief = read_json(Path(graph_policy.brief_command(self.paths, 0, role)["brief"]))
             view = brief["context"]["evidence_view"]
             self.assertTrue(view["clusters"], f"{role} sees no Mechanism Cluster")
-            self.assertTrue(view["observations"], f"{role} sees no Curate observation")
+            index = brief['context']['evidence_index']
+            self.assertTrue(index['known_node_ids'], f'{role} cannot retrieve Curate history')
             cluster = next(iter(view["clusters"].values()))
-            for field in ("stable_definition", "refuted_count", "knowledge_only_count",
-                          "promotion_count", "applicability_summary", "summary"):
+            for field in ('stable_definition', 'applicability_summary'):
                 self.assertIn(field, cluster, f"{role} sees a truncated cluster")
-            observation = next(iter(view["observations"].values()))
+            nid = index['known_node_ids'][0]
+            observation = read_json(Path(index['observation_path_template'].format(node_id=nid)))
             for field in ("research_intent", "mechanism_result", "anchor_eligibility"):
                 self.assertIn(field, observation)
 
@@ -485,13 +494,16 @@ class EndToEndCampaignTest(unittest.TestCase):
         brief = read_json(Path(graph_policy.brief_command(self.paths, 0)["brief"]))
         self.assertEqual(brief["role"], "improve")
 
-        parent = brief["focus"]["parent"]
+        parent_ref = brief['focus']['parent']
+        parent = brief['context']['evidence_view']['nodes'][parent_ref['node_id']]
         self.assertIsNotNone(parent, "an improve brief must show the node it inherits")
         self.assertEqual(len(parent["aggregate_score"]["seed_scores"]), 3)
         self.assertIsNotNone(parent["aggregate_score"]["macro_mean"])
         self.assertIn(parent["node_id"], brief["context"]["evidence_view"]["nodes"])
 
-        self.assertTrue(brief["focus"]["siblings"])
+        self.assertTrue(brief['focus']['lineage_history_ids'])
+        for nid in brief['focus']['siblings']:
+            self.assertEqual(read_json(self.paths.root / 'nodes' / f'{nid}.json')['parent_id'], parent['node_id'])
         self.assertIsNotNone(brief["focus"]["active_layer"], "Development scopes one Layer")
         self.assertIn(
             brief["focus"]["active_layer"]["layer_id"],

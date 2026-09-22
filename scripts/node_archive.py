@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Archive-backed inheritance and resumable local finalization; no network I/O."""
+from __future__ import annotations
+
+import argparse
+import fcntl
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+from scripts import graph_policy
+from scripts.policy_core import ProtocolError, read_json, write_json
+from scripts.policy_core.evidence import compute_code_hash
+from scripts.policy_core.publication import digest
+
+
+def git(repo, *args):
+    result = subprocess.run(['git', '-C', str(repo), *args], text=True, capture_output=True)
+    if result.returncode:
+        raise ProtocolError(f'git {args[0]} failed: {result.stderr.strip()}')
+    return result.stdout.strip()
+
+
+def inherit(parent: Path, worktree: Path):
+    """The archive is authoritative even when its historical Git ref is gone."""
+    source = parent / 'optimize.py'
+    lock = parent / 'requirements.lock'
+    result = read_json(parent / 'result.json')
+    if not source.is_file() or not lock.is_file() or not result:
+        raise ProtocolError('Parent has no complete archived source and lock: ' + str(parent))
+    if compute_code_hash(source.read_bytes(), lock.read_bytes()) != result.get('code_hash'):
+        raise ProtocolError('Parent archived source/lock does not match its evaluated code hash')
+    staging = worktree / 'runs/staging'
+    staging.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, worktree / 'optimize.py')
+    shutil.copyfile(lock, staging / 'requirements.lock')
+    write_json(staging / 'inherited-source.json', {
+        'parent_node_id': parent.name, 'source_sha256': digest(source), 'lock_sha256': digest(lock),
+        'code_hash': result['code_hash'],
+        'historical_source_ref': (parent / 'source.ref').read_text().strip() if (parent / 'source.ref').is_file() else None,
+    })
+
+
+def copy_atomic(source: Path, destination: Path):
+    """Expose a completed local archive by rename, excluding the environment."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='.archive-', dir=destination.parent) as temporary:
+        prepared = Path(temporary) / 'contents'
+        shutil.copytree(source, prepared, symlinks=True, ignore=shutil.ignore_patterns('.venv', '__pycache__'))
+        os.replace(prepared, destination)
+
+
+def publish_local(staging: Path, node: Path, ticket_id: str):
+    """Keep the first archive intact; later replicas have their own attempt."""
+    if not node.exists():
+        copy_atomic(staging, node)
+        return node / 'result.json'
+    previous = read_json(node / 'result.json') or {}
+    current = read_json(staging / 'result.json') or {}
+    if previous.get('code_hash') != current.get('code_hash'):
+        raise ProtocolError('refusing to merge archives with different evaluated source')
+    if previous.get('ticket_id') == ticket_id:
+        if previous != current:
+            raise ProtocolError('same ticket has conflicting archived result')
+        return node / 'result.json'
+    attempt = node / 'attempts' / ticket_id
+    if not attempt.exists():
+        copy_atomic(staging, attempt)
+    elif read_json(attempt / 'result.json') != current:
+        raise ProtocolError('same attempt has conflicting archived result')
+    # New seeds become directly browsable; rerun seeds retain both attempts.
+    for seed in sorted(attempt.glob('seed-*')):
+        if seed.is_dir() and not (node / seed.name).exists():
+            copy_atomic(seed, node / seed.name)
+    return attempt / 'result.json'
+
+
+def finalize(repo: Path, run_tag: str, slot: int):
+    paths = graph_policy.Paths(repo, run_tag)
+    paths.slots.mkdir(parents=True, exist_ok=True)
+    with (paths.slots / f'slot-{slot}.archive.lock').open('a+b') as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        return _finalize(paths, slot)
+
+
+def _finalize(paths, slot):
+    repo = paths.repo
+    worktree = repo / '.worktrees' / f'slot-{slot}'
+    staging = worktree / 'runs/staging'
+    ticket_file = paths.slots / f'slot-{slot}.ticket.json'
+    marker_path = paths.slots / f'slot-{slot}.finalized.json'
+    marker = read_json(marker_path)
+    reservation = read_json(ticket_file, {})
+    if marker:
+        if marker.get('run_tag') != paths.run_tag or marker.get('slot') != slot:
+            raise ProtocolError('conflicting finalization marker identity')
+        if reservation and reservation['ticket']['ticket_id'] != marker['ticket_id']:
+            raise ProtocolError('marker and reserved ticket disagree')
+    else:
+        if not reservation:
+            raise ProtocolError('slot has no reserved ticket')
+        assembled = graph_policy.assemble_command(paths, slot)
+        write_json(staging / 'assembled.json', assembled)
+        # Capture only candidate source; the framework comes from agent/root.
+        git(worktree, 'add', '--', 'optimize.py')
+        git(worktree, 'commit', '--allow-empty', '-m', f"{assembled['ticket_id']}: {assembled['node_id']}")
+        marker = {'run_tag': paths.run_tag, 'slot': slot, 'ticket_id': assembled['ticket_id'],
+                  'node_id': assembled['node_id'], 'phase': 'prepared'}
+        write_json(marker_path, marker)
+    node = repo / 'runs' / paths.run_tag / 'nodes' / marker['node_id']
+    if marker['phase'] == 'prepared':
+        if not staging.is_dir():
+            raise ProtocolError('prepared finalization has lost staging; preserve marker for recovery')
+        sha = git(worktree, 'rev-parse', 'HEAD')
+        result = read_json(staging / 'result.json') or {}
+        actual = compute_code_hash((worktree / 'optimize.py').read_bytes(), (staging / 'requirements.lock').read_bytes())
+        if actual != result.get('code_hash'):
+            raise ProtocolError('candidate source changed after evaluation was assembled')
+        if git(worktree, 'hash-object', 'optimize.py') != git(worktree, 'rev-parse', 'HEAD:optimize.py'):
+            raise ProtocolError('candidate source differs from its committed provenance')
+        ref = f"refs/archive/{paths.run_tag}/{marker['node_id']}/{marker['ticket_id']}"
+        git(repo, 'update-ref', ref, sha)
+        (staging / 'source.sha').write_text(sha + '\n')
+        (staging / 'source.ref').write_text(ref + '\n')
+        shutil.copyfile(worktree / 'optimize.py', staging / 'optimize.py')
+        result_path = publish_local(staging, node, marker['ticket_id'])
+        marker.update(phase='artifact_published', result_path=str(result_path.relative_to(repo)),
+                      result_sha256=digest(result_path))
+        write_json(marker_path, marker)
+    elif marker['phase'] != 'artifact_published':
+        raise ProtocolError('unknown finalization marker phase')
+    result_path = repo / marker.get('result_path', str(node.relative_to(repo) / 'result.json'))
+    if marker.get('result_sha256') and digest(result_path) != marker['result_sha256']:
+        raise ProtocolError('durable result changed after finalization marker was written')
+    ticket = graph_policy.load_snapshot(paths)['tickets'].get(marker['ticket_id'], {})
+    if ticket.get('status') in {'completed', 'failed'} and ticket.get('node_id') == marker['node_id']:
+        outcome = {'node_id': marker['node_id'], 'already_recorded': True}
+    else:
+        outcome = graph_policy.record_command(paths, marker['ticket_id'], result_path)
+    if worktree.exists():
+        git(repo, 'worktree', 'remove', '--force', str(worktree))
+    ticket_file.unlink(missing_ok=True)
+    (paths.slots / f'slot-{slot}.state').unlink(missing_ok=True)
+    marker_path.unlink(missing_ok=True)
+    return outcome
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest='command', required=True)
+    child = sub.add_parser('inherit')
+    child.add_argument('parent', type=Path)
+    child.add_argument('worktree', type=Path)
+    finish = sub.add_parser('finalize')
+    finish.add_argument('slot', type=int)
+    finish.add_argument('run_tag')
+    args = parser.parse_args()
+    if args.command == 'inherit':
+        inherit(args.parent, args.worktree)
+    else:
+        print(finalize(REPO, args.run_tag, args.slot))
+        print(f'Archive complete. Publish independently: python3 -B scripts/publish_experiments.py --run-tag {args.run_tag} publish')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (ProtocolError, OSError) as exc:
+        print(str(exc), file=sys.stderr)
+        raise SystemExit(1)

@@ -1,0 +1,196 @@
+"""Persistent experimental goals: answers, revisions, admission and recovery."""
+import tempfile
+import copy
+import unittest
+from pathlib import Path
+from scripts.policy_core import ProtocolError
+from scripts.policy_core.research import ResearchStore
+
+
+def goal(gid='g-main', kind='question'):
+    return {'goal_id': gid, 'kind': kind, 'question': 'Does uncertainty help this Parent?',
+            'global_relation': 'Explains allocation of the selected lineage budget.',
+            'sources': ['n-aaaaaaaaaaaa'], 'criteria': [{'criterion_id': 'c-answer',
+                'kind': 'evidence', 'evidence_layer': 'contribution', 'description': 'A matched removal answers the contribution question.'}],
+            'scope': 'current composition', 'understanding': 'Contribution not yet established.', 'obstacles': ['contribution unknown'],
+            'depends_on': []}
+
+
+def approach(aid='a-one', gid='g-main'):
+    return {'approach_id': aid, 'goal_id': gid, 'idea': 'Remove the allocation residual.',
+            'conditions': ['matched Parent'], 'depends_on': [], 'sources': ['n-aaaaaaaaaaaa'],
+            'next_discriminator': 'Compare complete paired endpoints.', 'reason': 'Isolate contribution.'}
+
+
+class ResearchProcessTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.store = ResearchStore(Path(self.tmp.name), 'L01', {
+            'stagnation_review_actions': 2, 'progress_review_interval_actions': 3})
+        self.evidence = {'n-aaaaaaaaaaaa': {'source_hash': 'a', 'parent_id': 'n-parent',
+            'mechanism_ids': ['m-one'], 'conditions': ['matched Parent'],
+            'score': {'paired_complete': True, 'paired_mean_delta': -.01},
+            'claims': {'direct_behavior': {'status': 'counterexample'},
+                       'contribution': {'status': 'supported'}}}}
+
+    def ticket(self, tid='t1', aid='a-one', gid='g-main', **extra):
+        return {'ticket_id': tid, 'parent_node_id': 'n-parent', 'goal_id': gid, 'approach_id': aid,
+            'kind': 'ablation', 'catalog_version': 'v-test', 'question': 'Does the residual help?',
+            'mechanism_ids': ['m-one'], 'source_node_ids': ['n-aaaaaaaaaaaa'],
+            'conditions': ['matched Parent'], 'rationale': 'An isolated contribution test.', **extra}
+
+    def start(self):
+        self.store.update({'goals': [goal()], 'approaches': [approach()]}, self.evidence, 'v-test')
+
+    def test_multiple_rounds_counterexample_alternative_and_resume(self):
+        self.start(); self.store.admit([self.ticket()], oracle_per_ticket=300)
+        self.store.absorb({'t1': {'status': 'completed', 'node_id': 'n-aaaaaaaaaaaa'}},
+                          {'n-aaaaaaaaaaaa': {'oracle_usage': 270, 'mechanism_result': 'confirmed'}})
+        state = self.store.update({'approaches': [approach('a-alt')],
+            'transitions': [{'id': 'a-one', 'status': 'ended', 'reason': 'Intermediate prediction failed.'}],
+            'progress': [{'kind': 'counterexample', 'source_nodes': ['n-aaaaaaaaaaaa'],
+                          'finding': 'The intermediate benefit did not occur despite execution.'}],
+            'review': {'decision': 'alternative', 'reason': 'Investigate calibration instead.'}}, self.evidence, 'v-test')
+        self.assertEqual(state['goals']['g-main']['status'], 'open')
+        self.assertEqual(state['approaches']['a-one']['investment']['oracle_spent'], 270)
+        self.store.admit([self.ticket('t2', 'a-alt')], oracle_per_ticket=300)
+        restored = ResearchStore(Path(self.tmp.name), 'L01').load()
+        self.assertEqual(restored['account']['admitted_actions'], 2)
+        self.assertEqual(restored['account']['oracle_spent'], 270)
+        self.assertEqual(len(restored['progress']), 1)
+        self.assertEqual(restored['experiments']['t2']['status'], 'admitted')
+
+    def test_prerequisite_combination_and_no_parent_completion_cascade(self):
+        self.start()
+        pre = goal('g-measure'); pre['question'] = 'Is the residual measurable?'
+        pre['criteria'][0]['evidence_layer'] = 'direct_behavior'
+        main = goal(); main['depends_on'] = [{'id': 'g-measure', 'obstacle': 'Missing residual baseline.',
+            'decision_effect': 'A valid measurement allows the original removal experiment.'}]
+        self.evidence['n-bbbbbbbbbbbb'] = {**self.evidence['n-aaaaaaaaaaaa'], 'source_hash': 'b'}
+        self.store.update({'goals': [pre, main], 'approaches': [approach('a-measure', 'g-measure')]}, self.evidence, 'v-test')
+        combo = {'source_node_ids': list(self.evidence), 'compatibility': 'Same frozen generator interface.',
+            'known_interactions': 'Calibration may modify uncertainty ranking; untested.',
+            'predicted_behavior': 'Calibrated allocation with unchanged generation.',
+            'validation': 'Evaluate one new node against its single code Parent; joint attribution only.'}
+        self.store.admit([self.ticket(combination=combo)], oracle_per_ticket=300)
+        assessment = {'criteria_revision': 1, 'criteria': [{'criterion_id': 'c-answer',
+            'source_nodes': ['n-aaaaaaaaaaaa'], 'reason': 'Registered direct prediction has a counterexample.',
+            'evidence_layer': 'direct_behavior', 'conclusion': 'counterexample'}]}
+        self.store.update({'transitions': [{'id': 'g-measure', 'status': 'answered',
+            'reason': 'Question answered within this composition.', 'assessment': assessment}]}, self.evidence, 'v-test')
+        state = self.store.load()
+        self.assertEqual(state['goals']['g-measure']['status'], 'answered')
+        self.assertEqual(state['goals']['g-main']['status'], 'open')
+        self.assertIn('combination', state['experiments']['t1']['ticket'])
+
+    def test_cycles_irrelevant_prerequisites_and_unsourced_completion_rejected(self):
+        self.start()
+        g = goal(); g['depends_on'] = [{'id': 'g-main', 'obstacle': 'cycle', 'decision_effect': 'none'}]
+        with self.assertRaisesRegex(ProtocolError, 'cycle'):
+            self.store.update({'goals': [g]}, self.evidence, 'v-test')
+        g['depends_on'] = [{'id': 'a-one'}]
+        with self.assertRaisesRegex(ProtocolError, 'obstacle'):
+            self.store.update({'goals': [g]}, self.evidence, 'v-test')
+        with self.assertRaisesRegex(ProtocolError, 'direct evidence'):
+            self.store.update({'transitions': [{'id': 'g-main', 'status': 'answered', 'reason': 'Subgoal passed.',
+                'assessment': {'criteria_revision': 1, 'criteria': []}}]}, self.evidence, 'v-test')
+
+    def test_revision_or_counterexample_cannot_achieve_performance(self):
+        g = goal(kind='performance'); g['criteria'] = [{'criterion_id': 'c-score', 'kind': 'score',
+            'description': 'Improve .02 against the specified Parent.', 'parent_id': 'n-parent', 'minimum_delta': .02}]
+        self.store.update({'goals': [g]}, self.evidence, 'v-test')
+        transition = {'id': 'g-main', 'status': 'achieved', 'reason': 'A counterexample was found.',
+            'assessment': {'criteria_revision': 1, 'criteria': [{'criterion_id': 'c-score',
+                'source_nodes': ['n-aaaaaaaaaaaa'], 'reason': 'Execution was confirmed.'}]}}
+        with self.assertRaisesRegex(ProtocolError, 'matched scores'):
+            self.store.update({'transitions': [transition]}, self.evidence, 'v-test')
+        g['criteria'][0]['minimum_delta'] = -.02
+        with self.assertRaisesRegex(ProtocolError, 'revising criteria'):
+            self.store.update({'goals': [g], 'reason': 'Lower threshold.', 'transitions': [transition]}, self.evidence, 'v-test')
+        self.assertEqual(self.store.load()['goals']['g-main']['revision'], 1)
+
+    def test_scientific_completion_uses_registered_layer_and_current_interpretation(self):
+        self.start()
+        row = {'criterion_id': 'c-answer', 'source_nodes': ['n-aaaaaaaaaaaa'],
+               'reason': 'Direct behavior was measured.', 'evidence_layer': 'direct_behavior',
+               'conclusion': 'counterexample'}
+        transition = {'id': 'g-main', 'status': 'answered', 'reason': 'Answer the registered question.',
+                      'assessment': {'criteria_revision': 1, 'criteria': [row]}}
+        with self.assertRaisesRegex(ProtocolError, 'registered criterion'):
+            self.store.update({'transitions': [transition]}, self.evidence, 'v-test')
+        row.update(evidence_layer='contribution', conclusion='supported')
+        self.evidence['n-aaaaaaaaaaaa']['interpretation_stale'] = True
+        with self.assertRaisesRegex(ProtocolError, 'stale interpretations'):
+            self.store.update({'transitions': [transition]}, self.evidence, 'v-test')
+        with self.assertRaisesRegex(ProtocolError, 'stale interpretations'):
+            self.store.update({'progress': [{'kind': 'counterexample',
+                'source_nodes': ['n-aaaaaaaaaaaa'], 'finding': 'Repeat the superseded interpretation.'}]},
+                self.evidence, 'v-test')
+        self.assertEqual(self.store.load()['goals']['g-main']['status'], 'open')
+
+    def test_stagnation_budget_parallel_conflicts_and_ticket_immutability(self):
+        self.start()
+        with self.assertRaisesRegex(ProtocolError, 'parallel'):
+            self.store.admit([self.ticket(), self.ticket('t2')], oracle_per_ticket=300)
+        self.store.admit([self.ticket(), self.ticket('t2', parallel_rationale='Different pre-registered observable under the same component.')], oracle_per_ticket=300)
+        with self.assertRaisesRegex(ProtocolError, 'immutable'):
+            self.store.admit([self.ticket(question='A renamed question')], oracle_per_ticket=300)
+        self.store.absorb({tid: {'status': 'failed'} for tid in ['t1', 't2']}, {})
+        self.assertIn('no new supported learning or performance progress', self.store.review_due())
+        self.assertEqual(self.store.load()['account']['oracle_spent'], 600)
+        with self.assertRaisesRegex(ProtocolError, 'review required'):
+            self.store.admit([self.ticket('t3')], oracle_per_ticket=300)
+        self.store.update({'review': {'decision': 'validate', 'reason': 'Fix measurement before a new allocation variant.'}}, self.evidence, 'v-test')
+        self.store.admit([self.ticket('t3')], oracle_per_ticket=300)
+        self.assertEqual(self.store.load()['account']['admitted_actions'], 3)
+
+    def test_progress_uses_evidence_revisions_without_recounting_old_source_combinations(self):
+        self.start()
+        other = 'n-bbbbbbbbbbbb'
+        self.evidence[other] = {**copy.deepcopy(self.evidence['n-aaaaaaaaaaaa']), 'source_hash': 'b'}
+        def report(refs, finding):
+            return {'progress': [{'kind': 'counterexample', 'source_nodes': refs, 'finding': finding}]}
+        self.store.update(report(list(self.evidence), 'Both registered intermediate predictions failed.'), self.evidence, 'v-test')
+        self.store.update(report([other], 'The same second result with different wording.'), self.evidence, 'v-next')
+        self.assertEqual(len(self.store.load()['progress']), 1)
+        # A new Parent panel or audit interpretation can change the evidence
+        # without modifying the child's historical node record.
+        self.evidence[other]['evidence_revision'] = 'new-parent-panel'
+        self.store.update(report([other], 'New paired evidence bounds the previous explanation.'), self.evidence, 'v-new')
+        self.assertEqual(len(self.store.load()['progress']), 2)
+
+    def test_interaction_only_evidence_cannot_complete_a_component_question(self):
+        self.start()
+        g = goal()
+        g['criteria'][0]['mechanism_ids'] = ['m-one']
+        self.store.update({'goals': [g], 'reason': 'Register the component identity.'}, self.evidence, 'v-test')
+        self.evidence['n-aaaaaaaaaaaa']['contribution'] = {
+            'conclusion': 'interaction', 'target_mechanism_ids': ['m-one', 'm-two']}
+        with self.assertRaisesRegex(ProtocolError, 'joint|component'):
+            self.store.update({'transitions': [{'id': 'g-main', 'status': 'answered', 'reason': 'The combination worked.',
+                'assessment': {'criteria_revision': 2, 'criteria': [{'criterion_id': 'c-answer',
+                    'source_nodes': ['n-aaaaaaaaaaaa'], 'reason': 'Joint evidence only.',
+                    'evidence_layer': 'contribution', 'conclusion': 'supported'}]}}]}, self.evidence, 'v-test')
+
+    def test_revisions_and_renaming_do_not_complete_or_reset_account(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = ResearchStore(Path(tmp), 'L01', {'research_action_limit': 1})
+            state = store.update({'goals': [goal()], 'approaches': [approach()]},
+                                 {'n-aaaaaaaaaaaa': {}}, 'v-test')
+            ticket = {'ticket_id': 't1', 'kind': 'ablation', 'goal_id': 'g-main',
+                      'approach_id': 'a-one', 'catalog_version': 'v-test', 'seeds': [0],
+                      'question': 'Does the residual contribute?', 'mechanism_ids': ['m-one'],
+                      'source_node_ids': ['n-aaaaaaaaaaaa'], 'conditions': ['matched Parent'],
+                      'rationale': 'A matched removal distinguishes contribution.'}
+            store.admit([ticket], oracle_per_ticket=300)
+            store.admit([ticket], oracle_per_ticket=300)
+            self.assertEqual(store.load()['account']['admitted_actions'], 1)
+            changed = goal(); changed['criteria'][0]['description'] = 'A weaker question.'
+            store.update({'goals': [changed], 'reason': 'Narrow the question.',
+                          'review': {'decision': 'suspend', 'reason': 'No remaining admission budget.'}},
+                         {'n-aaaaaaaaaaaa': {}}, 'v-test')
+            self.assertEqual(store.load()['goals']['g-main']['status'], 'open')
+            self.assertEqual(store.load()['goals']['g-main']['revision'], 2)
+            self.assertEqual(ResearchStore(Path(tmp), 'L01').load()['account']['admitted_actions'], 1)
+            with self.assertRaises(ProtocolError):
+                store.admit([{**ticket, 'ticket_id': 't2'}], oracle_per_ticket=300)

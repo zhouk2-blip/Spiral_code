@@ -5,6 +5,12 @@ molecular-optimization algorithm. Research agents choose the science; a
 deterministic protocol keeps the experiments comparable, auditable, and
 recoverable.
 
+This `agent/root` branch contains the research framework, with no tracked
+`runs/` data. Browse the actual archived experiments and per-node method diagrams
+on the [experiments branch](https://github.com/zhouk2-blip/SPIRAL_expeiment/tree/experiments).
+For incremental publishing, restoration and recovery, see
+[experiment publication](docs/experiment-publication.md).
+
 The benchmark is five independent GuacaMol and PMO objectives. Each task allows
 exactly 300 unique oracle calls, ten of which are fixed initial molecules. The
 score of one evaluation is `val_score`, the equal-weight mean of the five final

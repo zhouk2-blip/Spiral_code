@@ -7,7 +7,7 @@ Read `agent_contracts/research_agents.md` section `analyze`.
 
 ## Your brief
 
-Everything you need is in one file. Before dispatching you the orchestrator runs
+Start with the task and direct evidence in one brief; follow its history index when needed. Before dispatching you the orchestrator runs
 
 ```bash
 python3 scripts/graph_policy.py brief --run-tag RUN_TAG --slot N --role analyze
@@ -17,20 +17,20 @@ and gives you the path it prints, `.slots/slot-N.brief.json`. Read that first.
 
 | Field | What it gives you |
 | --- | --- |
-| `ticket` | kind, lineage, parent node, active Layer, and the seeds this node will run |
-| `stage_profile` | oracle batch, oracle budget, task and node timeouts, cores, memory |
-| `focus.parent`, `focus.anchor` | the inherited Algorithm Node with its three-seed mean and deviation, per-task means, paired per-seed deltas, activation evidence, and retained mechanisms |
-| `focus.siblings` | every Algorithm Node id in this Method Lineage |
-| `focus.active_layer` | the Layer you may change, with its frozen interfaces and declared observables |
-| `focus.artifacts` | resolved paths: the candidate source, the parent's per-seed `summary.json` and `run.log`, the Curate directories, the Blueprint |
-| `context.evidence_view.nodes` | every node in the campaign keyed by `node_id`, which is what any `used_evidence_node_ids` must cite |
-| `context.evidence_view.clusters` | the whole Curate history: each Mechanism Cluster's `stable_definition`, how many attempts activated, were promoted, stayed Knowledge-only, or were refuted, its `best_mean_delta`, its `applicability_summary`, and its append-only round-by-round `summary` |
-| `context.evidence_view.observations` | one immutable observation per Algorithm Node: its Research Intent, activation evidence, `mechanism_result`, `anchor_eligibility`, falsifier status, and possible failure causes |
-| `context.evidence_view.mechanisms_with_current_evidence` | the mechanisms whose contribution was probed recently |
-| `context.blueprint`, `context.active_layer` | this lineage's Layer Blueprint and the Layer you may change, present in Development |
+| `ticket`, `stage_profile` | Frozen task, Parent, seeds and evaluation conditions; research links include goal, approach, question, rationale, sources, conditions and catalog version |
+| `focus.parent`, `focus.anchor` | Node identity and `evidence_ref` into `context.evidence_view.nodes`; follow the reference for score and behavior evidence |
+| `focus.siblings`, `focus.lineage_history_ids` | Same-Parent children, separately from the full lineage history |
+| `focus.active_layer`, `context.blueprint` | Development scope and frozen interfaces, when applicable |
+| `focus.artifacts` | Candidate source and published Parent summaries, logs and trajectories; missing artifacts must be reported |
+| `context.parent_intent`, `context.bound_intent` | Original Parent intent and any already bound task intent |
+| `context.evidence_view` | Relevant compact node and legacy cluster summaries; long audit records are indexed |
+| `context.evidence_index` | Valid citation IDs, exact path templates, catalog version and guidance for reading full evidence on demand; search seeds only |
+| `context.catalog` | Specific mechanisms, relevant support and counterexamples, applicability conditions and contribution gaps |
+| `context.task_research`, `context.research_state` | Task rationale and, in Research in Depth, persistent goals, approaches, prior attempts, investment and review conditions |
+| `context.pending_intents` | Bound, unfinished same-round work; explain complementary or deliberate overlapping interventions |
+| `context.handoff` | Open questions, removable mechanisms and lessons with their source and status |
 
-`context` is exactly what the protocol validates your decision against. Anything
-you cite from it is accepted; anything you invent is rejected.
+`context` is exactly what the protocol validates your decision against. Citations may also name real nodes in `evidence_index.known_node_ids` after reading their indexed artifacts. An excerpt is not the complete audit.
 
 Write your JSON to the `response_path` the brief names.
 
@@ -95,7 +95,7 @@ summary solves; unreadability is. A long, clear paragraph is a good answer and a
 short, dense one is not.
 
 If `context.molecular_assessment` is present, the `molecular` role has already
-described the chemistry this node generated. Use it in `what_it_means` where the
+described the chemistry this node generated. Use it in `finding_summary.insights` where the
 chemistry explains the score, and do not restate its per-task detail.
 
 ## What you do not decide
@@ -106,4 +106,29 @@ activated but scored materially worse is `confirmed` and becomes a
 Knowledge-only Finding, not a failure.
 
 Do not invent numeric deltas or confidence values. Every score number comes from
-the Evaluation Replicas."""
+the Evaluation Replicas.
+
+## Layered evidence interpretation
+
+For catalog-enabled requests also return `evidence_interpretation` with all five
+`claims`: execution, direct_behavior, downstream_behavior, score, contribution.
+Each names status, prediction, observed result, baseline_type, sources and reason.
+Sources use run-relative published paths (for example `policy/nodes/<node>.json`
+and `nodes/<node>/optimize.py`), optionally with a fragment locating the passage.
+Map the registered falsifier to `falsifier_layers`. A triggered downstream-benefit
+falsifier can coexist with established execution; explain the boundary explicitly.
+If execution occurs but the registered direct behavior does not, report that
+counterexample in direct_behavior. Local activation alone never proves contribution.
+
+Separate not_measured from undetermined and counterexample. Preserve numerical
+values, Parent values, matched seeds, deltas and applicable thresholds; preserve
+checkable qualitative criteria without inventing a universal threshold. Use
+`context.comparison` for the actual code-Parent pairing and profile mismatches.
+An incomplete Parent panel does not become a complete comparison because the Child
+has three seeds. A timeout is not itself a mechanism refutation. A removal that
+improves scores can support negative contribution of the removed component under
+these conditions, not beneficial activation of that component.
+
+Keep `mechanism_result` for the existing protocol; justify its scope. Never rewrite
+an earlier verdict. Do not change scores or eligibility. Unresolved attribution
+belongs in contribution and open_questions, even when score improved."""

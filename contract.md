@@ -147,6 +147,12 @@ seed panel, or any evaluator internal.
 
 ## Slot finalization
 
+- New worktrees use the current framework and inherit the Parent's evaluated
+  `optimize.py` and lock directly from its archive. Historical Git branch names
+  are provenance, not a dependency for Child creation. See
+  [experiment publication](docs/experiment-publication.md) for publication and
+  restoration commands, including recovery after a failed push.
+
 - Before moving a staging directory or removing a worktree, `slot_finalize.sh`
   persists one Finalization Marker holding the run tag, slot, ticket, node, and
   phase.

@@ -1,0 +1,140 @@
+"""Catalog handshakes, frozen versions, context limits and round recovery."""
+import copy
+import json
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from scripts.policy_core import agents, read_json, write_json
+from scripts.policy_core import contexts, reviews
+from tests import test_research_catalog as fixtures
+from tests import fixtures as agent_fixtures
+
+
+class ReviewContextTest(unittest.TestCase):
+    node = fixtures.CatalogTest.node
+
+    def setUp(self):
+        fixtures.CatalogTest.setUp(self)
+        self.snapshot['settings'].update(development_max_children_per_lineage=24, development_wave_size=4)
+        write_json(self.root / 'snapshot.json', self.snapshot)
+        self.store.publish(self.store.stage(self.store.build()))
+        self.view = {'nodes': {p.stem: read_json(p) for p in (self.root / 'nodes').glob('*.json')},
+                     'clusters': {}, 'observations': {}, 'blueprints': {}, 'blueprint_history': {}, 'by_lineage': {}}
+
+    def test_pending_review_resumes_without_a_slot_and_is_idempotent(self):
+        before = (self.root / 'snapshot.json').read_bytes()
+        version = reviews.pin_round(self.root, 4)
+        for attempt in range(2):
+            with self.assertRaises(agents.PendingAgentDecision) as raised:
+                reviews.request_review(self.root, self.snapshot, self.view)
+            if attempt == 0:
+                request = raised.exception.request_path
+            self.assertEqual(request, raised.exception.request_path)
+        response = {'reason': 'All entries indexed; insufficient semantics remain explicitly pending.', 'base_version': version}
+        write_json(raised.exception.response_path, response)
+        result = reviews.request_review(self.root, self.snapshot, self.view)
+        self.assertNotEqual(result['version'], version)
+        self.assertIsNone(reviews.request_review(self.root, self.snapshot, self.view))
+        self.assertEqual(reviews.pin_round(self.root, 4), version)
+        self.assertEqual((self.root / 'snapshot.json').read_bytes(), before)
+        self.assertFalse((self.root / '.slots').exists())
+
+    def test_incremental_handoffs_periodic_and_stage_boundary(self):
+        report = {'open_questions': [{'question': 'Does correlation help?', 'source_node_ids': ['n-bbbbbbbbbbbb']}],
+                  'lessons': [{'finding': 'Complete Child seeds do not supply missing Parent seeds.', 'source_node_ids': ['n-bbbbbbbbbbbb']}],
+                  'removable_mechanisms': []}
+        result = reviews.finish_round(self.root, self.snapshot, self.view, report)
+        self.assertEqual(result['status'], 'review_pending')
+        current = self.store.current(); self.assertEqual(len(current['handoffs']), 2)
+        reviews.finish_round(self.root, self.snapshot, self.view, report)
+        self.assertEqual(self.store.current()['version'], current['version'])
+        self.assertIn('stage boundary catalog review', reviews.review_reasons(self.root, self.snapshot))
+        snap = copy.deepcopy(self.snapshot); snap.update(stage='research_in_depth', round=6, campaign_status='running')
+        write_json(self.root / 'catalog/reviews/LAST.json', {'round': 3, 'boundary': 'development:awaiting_human_selection'})
+        self.assertEqual(reviews.review_reasons(self.root, snap), ['periodic catalog review'])
+
+    def test_review_recovers_after_publication_before_completion_marker(self):
+        with self.assertRaises(agents.PendingAgentDecision) as raised:
+            reviews.request_review(self.root, self.snapshot, self.view)
+        request = raised.exception.request_path
+        write_json(raised.exception.response_path, {
+            'reason': 'Reviewed existing evidence.', 'base_version': self.store.current()['version']})
+        original_write = reviews.write_json
+        def interrupted(path, value):
+            if path.name == 'LAST.json':
+                raise RuntimeError('interrupted after publication')
+            return original_write(path, value)
+        with mock.patch.object(reviews, 'write_json', side_effect=interrupted):
+            with self.assertRaisesRegex(RuntimeError, 'after publication'):
+                reviews.request_review(self.root, self.snapshot, self.view)
+        published = self.store.current()['version']
+        result = reviews.request_review(self.root, self.snapshot, self.view)
+        self.assertEqual(result['version'], published)
+        self.assertEqual(list((self.root / 'catalog/reviews/requests').glob('*.json')), [request])
+        self.assertIsNone(read_json(self.root / 'catalog/reviews/PENDING.json'))
+        self.assertIsNone(reviews.request_review(self.root, self.snapshot, self.view))
+
+    def test_round_roles_keep_the_pin_when_current_catalog_changes(self):
+        pinned = reviews.pin_round(self.root, 4)
+        self.store.publish(self.store.stage(self.store.build({'reason': 'Later maintenance review.'})))
+        self.snapshot['active_plan'] = {'round': 4}
+        for role in ('curate', 'anchor_selector'):
+            context = contexts.compact_context(role, {}, self.root, self.snapshot, view=self.view)
+            self.assertEqual(context['catalog']['version'], pinned)
+        review = contexts.compact_context('catalog_review', {}, self.root, self.snapshot, view=self.view)
+        self.assertEqual(review['catalog']['version'], self.store.current()['version'])
+
+    def test_repeated_ingestion_preserves_the_later_semantic_review(self):
+        original = {'open_questions': [{'statement': 'Does the residual help?',
+                     'source_node_ids': ['n-bbbbbbbbbbbb'], 'status': 'open'}]}
+        result = reviews.finish_round(self.root, self.snapshot, self.view, original)
+        current = self.store.current()
+        key = next(iter(current['handoffs']))
+        resolved = copy.deepcopy(current['handoffs'][key]); resolved['status'] = 'addressed'
+        write_json(Path(result['response']), {'reason': 'Later evidence addresses this question.',
+            'base_version': current['version'], 'handoffs': {key: resolved}})
+        reviews.request_review(self.root, self.snapshot, self.view)
+        reviewed = self.store.current()['version']
+        reviews.finish_round(self.root, self.snapshot, self.view, original)
+        self.assertEqual(self.store.current()['version'], reviewed)
+        self.assertEqual(self.store.current()['handoffs'][key]['status'], 'addressed')
+
+    def test_context_is_bounded_and_bound_parallel_intents_remain_visible(self):
+        ticket = {'ticket_id': 't1', 'lineage_id': 'L01', 'parent_node_id': 'n-aaaaaaaaaaaa', 'catalog_version': self.store.current()['version']}
+        self.snapshot['tickets'] = {'t2': {**ticket, 'ticket_id': 't2', 'status': 'running',
+            'research_intent': {'mechanism': 'Remove the residual.', 'mechanism_signature': 'residual', 'falsifier': 'No changed draws.'}}}
+        raw = {'evidence_view': self.view}
+        a = contexts.compact_context('improve', raw, self.root, self.snapshot, ticket, self.view)
+        huge = copy.deepcopy(self.view)
+        for i in range(30):
+            huge['nodes'][f'n-{i:012x}'] = {'node_id': f'n-{i:012x}', 'activation_evidence': {'implementation_receipt': 'audit' * 100000}}
+        b = contexts.compact_context('improve', {'evidence_view': huge}, self.root, self.snapshot, ticket, huge)
+        self.assertEqual(a['evidence_view']['nodes'], b['evidence_view']['nodes'])
+        self.assertLess(len(json.dumps(b)) - len(json.dumps(a)), 1500)
+        self.assertEqual(b['pending_intents'][0]['ticket_id'], 't2')
+        self.assertEqual(b['parent_intent'], self.view['nodes']['n-aaaaaaaaaaaa']['research_intent'])
+        self.assertIn('n-00000000001d', b['evidence_index']['known_node_ids'])
+
+    def test_handoff_status_update_keeps_the_same_question_identity(self):
+        item = {'statement': 'Does the residual affect choices?', 'source_node_ids': ['n-bbbbbbbbbbbb'],
+                'conditions': ['same Parent'], 'status': 'open'}
+        reviews.finish_round(self.root, self.snapshot, self.view, {'open_questions': [item]})
+        first = self.store.current()['handoffs']; key = next(iter(first))
+        reviews.finish_round(self.root, self.snapshot, self.view, {'open_questions': [{**item, 'status': 'addressed'}]})
+        latest = self.store.current()['handoffs']
+        self.assertEqual(set(latest), {key})
+        self.assertEqual(latest[key]['status'], 'addressed')
+        self.assertIn(latest[key]['source']['path'], self.store.current()['source_manifest'])
+
+    def test_molecular_citation_can_be_read_from_an_indexed_trajectory(self):
+        trajectory = self.root / 'seed-0/trajectories/drd2_docking.jsonl'
+        trajectory.parent.mkdir(parents=True)
+        trajectory.write_text(json.dumps({'smiles': 'CCCO', 'score': .4}) + '\n')
+        report = agent_fixtures.molecular_report('n-aaaaaaaaaaaa')
+        report['per_task'][0]['cited_smiles'] = ['CCCO']
+        context = {'node_id': 'n-aaaaaaaaaaaa', 'molecular_digest': agent_fixtures.molecular_digest(),
+                   'citation_trajectory_paths': [str(trajectory)]}
+        agents.validate('molecular', report, context)
+        with self.assertRaises(agents.AgentContractError):
+            agents.validate('molecular', report, {**context, 'citation_trajectory_paths': []})

@@ -1,0 +1,226 @@
+"""Role-specific progressive disclosure, with an independent citation universe."""
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+from typing import Any, Mapping
+
+from . import read_json
+from .catalog import CatalogStore, contribution_status, excerpt, settings
+from .research import ResearchStore
+
+
+def node_summary(node: Mapping[str, Any], limit: int = 500) -> dict[str, Any]:
+    keys = ('node_id', 'parent_id', 'lineage_id', 'stage', 'role', 'mechanism_signature',
+            'mechanism_result', 'anchor_eligibility', 'execution_status', 'aggregate_score',
+            'retained_mechanisms', 'source_complexity', 'task_safe', 'receipts_valid', 'code_hash')
+    summary = {k: copy.deepcopy(node[k]) for k in keys if k in node}
+    summary['retained_mechanisms'] = excerpt(list(node.get('retained_mechanisms', []))[:12], 200)
+    summary['retained_mechanism_count'] = len(node.get('retained_mechanisms', []))
+    intent = node.get('research_intent', {})
+    summary['research_intent'] = excerpt({k: intent[k] for k in ('mechanism', 'observed_bottleneck',
+        'expected_score_effect', 'falsifier',
+        'used_evidence_node_ids') if k in intent}, limit)
+    summary['research_intent']['activation_observables'] = [excerpt({k: o[k] for k in ('name', 'expected_direction') if k in o}, 180)
+        for o in intent.get('activation_observables', [])[:6]]
+    summary['research_intent']['observable_count'] = len(intent.get('activation_observables', []))
+    activation = node.get('activation_evidence') or {}
+    summary['activation_evidence'] = excerpt({k: activation[k] for k in ('finding_summary',
+        'falsifier_status') if k in activation}, limit)
+    for key in ('possible_failure_causes', 'applicability_conditions'):
+        summary['activation_evidence'][key] = excerpt(activation.get(key, [])[:3], 250)
+    molecular = node.get('molecular_assessment') or {}
+    summary['molecular_assessment'] = {'headline': excerpt(molecular.get('headline'), 220),
+        'transferable_gaps': excerpt(molecular.get('transferable_gaps', [])[:3], 200)}
+    summary['detail_note'] = 'Compact summary; full intent, all observables, conditions, chemistry and audit text remain in the indexed node.'
+    return summary
+
+
+def cluster_summary(cluster):
+    applicability = cluster.get('applicability_summary')
+    if isinstance(applicability, list):
+        applicability = applicability[:3]
+    return {'cluster_id': cluster.get('cluster_id'), 'stable_definition': excerpt(cluster.get('stable_definition'), 500),
+            'node_ids': cluster.get('node_ids', []), 'applicability_summary': excerpt(applicability, 250),
+            'detail_note': 'Legacy grouping; read indexed cluster for all original conditions and counts.'}
+
+
+def pending_intents(snapshot: Mapping[str, Any], ticket: Mapping[str, Any]) -> list[dict[str, Any]]:
+    return [{k: t.get(k) for k in ('ticket_id', 'parent_node_id', 'goal_id', 'approach_id',
+                                    'mechanism_ids', 'question', 'status', 'catalog_version')} |
+            {'mechanism': (t.get('research_intent') or {}).get('mechanism'),
+             'signature': (t.get('research_intent') or {}).get('mechanism_signature'),
+             'falsifier': excerpt((t.get('research_intent') or {}).get('falsifier'), 500)}
+            for t in snapshot.get('tickets', {}).values()
+            if t.get('ticket_id') != ticket.get('ticket_id') and t.get('research_intent')
+            and t.get('status') not in {'completed', 'failed', 'cancelled'}]
+
+
+def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
+                    snapshot: Mapping[str, Any], ticket: Mapping[str, Any] | None = None,
+                    view: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    ticket = ticket or {}; config = settings(policy)
+    context = copy.deepcopy({k: v for k, v in raw.items()
+                             if k not in {'evidence_view', 'node_dossiers', 'curate_view'}})
+    for field in ('blueprint', 'molecular_assessment'):
+        if context.get(field):
+            context[field] = excerpt(context[field], config['context_text_limit'])
+    view = view or raw.get('evidence_view') or {}
+    nodes = view.get('nodes', {})
+    store = CatalogStore(policy)
+    version = ticket.get('catalog_version')
+    if not version and role in {'curate', 'anchor_selector'}:
+        round_number = (snapshot.get('active_plan') or {}).get('round')
+        if round_number is not None:
+            version = read_json(store.root / 'rounds' / f'round-{round_number:04d}.json', {}).get('version')
+    release = store.load(version) if version else store.current()
+    if release:
+        version = release['version']
+    lineage_id = ticket.get('lineage_id') or raw.get('lineage_id') or raw.get('selected_lineage')
+    parent = ticket.get('parent_node_id') or ticket.get('node_id') or raw.get('current_anchor')
+    explicit = list(ticket.get('source_node_ids', [])) + list((ticket.get('research_intent') or {}).get('used_evidence_node_ids', []))
+    selected = list(dict.fromkeys([parent] + explicit))
+    if role == 'anchor_selector':
+        selected += list(raw.get('eligible_shortlist', {}).get('candidates', []))
+    if role == 'idea':
+        # One bounded finding for each distinct bound method, with full history indexed.
+        selected += [l.get('root_node') or l.get('anchor') for l in snapshot.get('lineages', {}).values()]
+    if role == 'draft':
+        selected += [n['node_id'] for n in sorted(nodes.values(), key=lambda n: n.get('created_at', ''), reverse=True)
+                     if n.get('lineage_id') == lineage_id][:config['context_related_nodes']]
+    mechanisms = set(ticket.get('mechanism_ids', []))
+    direct_ids = list(selected) + [o['node_id'] for o in raw.get('new_observations', [])]
+    if release:
+        for nid in direct_ids:
+            mechanisms.update(release['entries'].get(nid, {}).get('mechanism_ids', []))
+    if release and parent in release['entries']:
+        mechanisms.update(release['retained_compositions'].get(parent, []))
+        mechanisms.update(release['entries'][parent]['mechanism_ids'])
+    related = []
+    if release:
+        related = [e for e in release['entries'].values()
+                   if mechanisms.intersection(e['mechanism_ids']) or
+                   mechanisms.intersection(e['contribution'].get('target_mechanism_ids', []))]
+        related.sort(key=lambda e: (not any(c['status'] in {'counterexample', 'mixed'} for c in e['claims'].values()),
+                                    -(e.get('original_round') or 0), e['node_id']))
+        selected += [e['node_id'] for e in related[:config['context_related_nodes']]]
+    if role == 'curate':
+        selected += [o['node_id'] for o in raw.get('new_observations', [])]
+        context['new_observations'] = [excerpt({k: o[k] for k in ('node_id', 'parent_id',
+            'lineage_id', 'mechanism_signature', 'mechanism_result', 'anchor_eligibility',
+            'falsifier_status', 'finding_summary', 'aggregate_score', 'applicability_conditions',
+            'possible_failure_causes') if k in o}, 700) for o in raw.get('new_observations', [])]
+        # Newly registered intent is direct evidence. Large audit receipts stay
+        # accessible at the indexed original observation and published artifacts.
+        for brief, original in zip(context['new_observations'], raw.get('new_observations', [])):
+            brief['research_intent'] = original.get('research_intent')
+    selected = [nid for nid in dict.fromkeys(selected) if nid in nodes]
+    cluster_ids = {(view.get('observations', {}).get(nid) or {}).get('cluster_id') for nid in selected}
+    context['evidence_view'] = {
+        'scope': 'task', 'nodes': {nid: node_summary(nodes[nid]) for nid in selected},
+        'clusters': {cid: cluster_summary(c) for cid, c in view.get('clusters', {}).items() if cid in cluster_ids},
+        'observations': {}, 'blueprints': {}, 'blueprint_history': {},
+        'by_lineage': {lid: [nid for nid in selected if nodes[nid].get('lineage_id') == lid]
+                       for lid in sorted({nodes[nid].get('lineage_id', '') for nid in selected})},
+    }
+    context['evidence_index'] = {
+        'known_node_ids': sorted(nodes), 'known_cluster_ids': sorted(view.get('clusters', {})),
+        'node_path_template': str(policy / 'nodes/{node_id}.json'),
+        'observation_path_template': str(policy / 'curate/observations/{node_id}.json'),
+        'published_path_template': str(policy.parent / 'nodes/{node_id}'),
+        'catalog_version': version, 'catalog_path': str(store.root / 'versions' / version / 'catalog.json') if version else None,
+        'when_to_read': 'Read full intent/measurements, source or logs before asserting execution, a counterexample, equivalence or contribution. Read other indexed nodes when a cited dependency or analogy needs checking.',
+        'seed_scope': 'search seeds only', 'search_seeds': list(snapshot['settings']['search_seeds']),
+        'cluster_path_template': str(policy / 'curate/clusters/{cluster_id}.json'),
+        'contents': {'node': 'Original intent, activation analysis, score aggregate and Parent.',
+                     'observation': 'Original Curate-time state; may predate later replicas.',
+                     'published': 'Immutable implementation, search seed summaries, run logs and trajectories.'},
+    }
+    context['catalog'] = {'version': version, 'mechanisms': [], 'evidence': [], 'contribution_gaps': [],
+        'composition_status': 'reviewed' if parent in (release or {}).get('retained_compositions', {}) else 'needs_review',
+        'composition_note': 'An unknown composition is an evidence gap; an empty gap list does not establish all contributions.'}
+    if release:
+        context['catalog']['mechanisms'] = [excerpt(release['mechanisms'][mid], 600) for mid in sorted(mechanisms) if mid in release['mechanisms']]
+        context['catalog']['evidence'] = [excerpt({k: e[k] for k in ('node_id', 'parent_id', 'mechanism_ids',
+            'direction', 'score', 'claims', 'conditions', 'gaps', 'original_round', 'interpretation_status', 'interpretation_stale') if k in e}, 500) for e in related[:config['context_related_nodes']]]
+        context['catalog']['contribution_gaps'] = [contribution_status(release, mid, parent)
+            for mid in release['retained_compositions'].get(parent, [])] if parent else []
+    handoffs = (release or {}).get('handoffs', {})
+    ordered_handoffs = sorted(handoffs.items(), key=lambda pair: (
+        not bool(set(pair[1].get('source_node_ids', [])) & set(selected)),
+        -(pair[1].get('source', {}).get('round') or 0), pair[0]))
+    context['handoff'] = {k: excerpt(v, 700) for k, v in ordered_handoffs[:config['context_related_nodes']]}
+    context['evidence_index']['handoff_ids'] = sorted(handoffs)
+    if parent in nodes:
+        context['parent_intent'] = nodes[parent].get('research_intent')
+    if ticket.get('research_intent') and role != 'analyze':
+        context['bound_intent'] = ticket['research_intent']
+    context['pending_intents'] = pending_intents(snapshot, ticket)
+    context['task_research'] = {k: ticket.get(k) for k in ('goal_id', 'approach_id', 'question',
+        'mechanism_ids', 'source_node_ids', 'conditions', 'rationale', 'catalog_version', 'combination')}
+    context['evaluation_conditions'] = {
+        'stage': ticket.get('stage', snapshot['stage']),
+        'profile_epoch': snapshot.get('profile_epoch'),
+        'oracle_budget_per_task': snapshot['settings'].get('oracle_budget_per_task'),
+        'task_ids': snapshot['settings'].get('task_ids'),
+        'search_seeds': snapshot['settings']['search_seeds'],
+        'note': 'Per-ticket stage_profile is authoritative; opening deep research explicitly chooses a profile then requires its baseline.'}
+    if role == 'blueprint':
+        lineage = snapshot.get('lineages', {}).get(lineage_id, {})
+        cap = snapshot['settings']['development_max_children_per_lineage']
+        wave = snapshot['settings']['development_wave_size']
+        spent = sum(lineage.get('layer_waves', {}).values())
+        context['planning_budget'] = {'child_cap': cap, 'wave_size': wave,
+            'children_used': lineage.get('children_used', 0), 'waves_used': spent,
+            'remaining_children': cap - lineage.get('children_used', 0), 'remaining_waves': cap // wave - spent}
+    if role in {'idea', 'draft'}:
+        context['bound_methods'] = [excerpt({k: m[k] for k in ('method_name', 'method_thesis', 'method_tags',
+            'differentiation', 'first_improvement_direction', 'references') if k in m}, 400)
+            for m in raw.get('bound_methods', [])]
+        context['method_catalog'] = [{
+            'lineage_id': lid, 'method_name': (l.get('method_proposal') or {}).get('method_name'),
+            'root_node_id': l.get('root_node'), 'anchor_id': l.get('anchor')}
+            for lid, l in snapshot.get('lineages', {}).items() if l.get('method_proposal')]
+    if role == 'catalog_review' and release:
+        context['classification_index'] = {
+            'families': {k: excerpt(v, 300) for k, v in release['families'].items()},
+            'mechanisms': {k: {f: excerpt(v.get(f), 240) for f in ('name', 'family_ids', 'source_nodes', 'status')}
+                           for k, v in release['mechanisms'].items()},
+            'statistics': release['statistics']}
+    direction = snapshot.get('research_direction') or {}
+    if snapshot.get('stage') == 'research_in_depth' and direction.get('selected_lineage'):
+        research = ResearchStore(policy, direction['selected_lineage'], config)
+        state = research.load()
+        context['research_state'] = {k: excerpt(state[k], config['context_text_limit']) for k in ('goals', 'approaches', 'account', 'blocker')}
+        context['research_state']['experiments'] = {k: v for k, v in state['experiments'].items()
+            if v['status'] == 'admitted' or v.get('node_id') in selected}
+        context['research_state']['recent_progress'] = excerpt(
+            state['progress'][-config['context_related_nodes']:], config['context_text_limit'])
+        context['research_state']['history_path'] = str(research.root / 'CURRENT.json')
+        context['research_state']['review_due'] = research.review_due(state)
+        context['research_state']['limits'] = {k: config[k] for k in ('research_action_limit',
+            'research_oracle_limit', 'progress_review_interval_actions', 'stagnation_review_actions',
+            'max_goal_dependency_depth', 'max_goals', 'max_approaches')}
+    if role == 'anchor_selector':
+        context['node_dossiers'] = {nid: node_summary(n) for nid, n in raw.get('node_dossiers', {}).items()}
+        context['curate_view'] = context['evidence_view']['clusters']
+    return context
+
+
+def compact_focus(focus: dict[str, Any], context: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    result = copy.deepcopy(focus)
+    for key in ('parent', 'anchor'):
+        if result.get(key):
+            result[key] = node_summary(result[key])
+    if focus.get('parent') and focus.get('anchor') and focus['parent']['node_id'] == focus['anchor']['node_id']:
+        result['anchor'] = {'node_id': focus['anchor']['node_id'], 'same_as': 'focus.parent'}
+    result['method_proposal'] = excerpt(result.get('method_proposal'), 800)
+    if context:
+        for key in ('parent', 'anchor'):
+            node = result.get(key) or {}
+            nid = node.get('node_id')
+            if nid in context.get('evidence_view', {}).get('nodes', {}):
+                result[key] = {'node_id': nid, 'evidence_ref': f'context.evidence_view.nodes.{nid}'}
+    if result.get('active_layer'):
+        result['active_layer'] = excerpt(result['active_layer'], 1000)
+    return result

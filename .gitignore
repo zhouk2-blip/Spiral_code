@@ -6,6 +6,7 @@ __pycache__/
 haco-assets/
 data/
 runs/
+catalog_reviews/
 
 .evaluator-venv/
 .candidate-base-venv/
@@ -13,6 +14,7 @@ runs/
 .slots/
 .resources/
 .candidate-cache/
+.experiment-publish/
 
 # static export of the dashboard (dashboard/export_site.py)
 site/

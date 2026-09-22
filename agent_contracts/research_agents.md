@@ -19,11 +19,15 @@ These bind every role.
    eligibility, and human-only transitions are frozen outside your contract. A
    decision that restates or changes any of them is rejected.
 2. **Cite real evidence.** Every `node_id` and `cluster_id` you reference must
-   already exist in the evidence view you were given. Inventing an identifier is
+   already exist in the evidence view or evidence_index you were given. Indexed
+   artifacts may be read on demand; an excerpt need not inline every legal citation. Inventing an identifier is
    a rejection, not a rounding error.
-3. **One coherent mechanism per Child.** A bundle of unrelated modifications is
+3. **One attributable intervention per Child.** A bundle of unrelated modifications is
    split into separate experiments. In Development your change is scoped to the
    active Layer; every other Layer and its declared interface stays frozen.
+   A registered Research in Depth combination may use multiple source findings
+   with one code Parent. It tests the joint intervention, not separate causal
+   contributions of every component.
 4. **A Round Injection is advisory for one round.** Record `used`,
    `partially_used`, or `not_used` with a reason. It never reserves a ticket and
    never replaces an Anchor.
@@ -112,6 +116,13 @@ does not settle this case: changed applicability conditions, a materially
 changed Parent mechanism stack, a new explanation of the earlier failure, a
 prerequisite for a different causal claim, or a human request.
 
+With a published catalog, revisit is checked by specific mechanism identity,
+Parent and conditions. A wide family's failed variant is not a veto. Preserve
+ticket goal_id, approach_id, question, mechanism_ids, source_node_ids, conditions,
+rationale and catalog_version through the handoff. `parallel_rationale` explains
+overlap with an already bound intent. `direction` distinguishes add, modify,
+remove, validate and combination. Signatures remain legacy aliases, not identity.
+
 ## `debug` — bounded recovery
 
 **Receives** the recorded failure: the run log, the failing objective result,
@@ -151,6 +162,23 @@ scored materially worse is `confirmed` and Knowledge-only, not a failure.
 
 Do not invent numeric deltas. Trusted code derives every score value from the
 Evaluation Replicas.
+
+Catalog-enabled Analyze requests additionally return `evidence_interpretation`:
+five layered claims (execution, direct_behavior, downstream_behavior, score,
+contribution), falsifier_layers, conditions, open_questions and intervention
+direction. Each claim records prediction, observation, baseline_type, source
+paths, reason and a status: not_measured, undetermined, supported, counterexample,
+mixed or not_applicable. Optional structured measurements preserve values,
+Parent values, deltas, paired seeds, thresholds and checkable qualitative criteria.
+Use run-relative published source paths, optionally with a locating fragment.
+
+Triggered falsifiers refer to their registered layer; no rule mechanically
+replaces mechanism_result. Failed direct behavior after execution is an explicit
+counterexample at that layer. Missing measurements, insufficient measurement and
+observed counterexamples differ. A complete Child with an incomplete Parent panel
+has incomplete contribution evidence. Removal with increased score supports a
+conditional negative contribution of the removed component. Neither local
+activation nor score association proves mediation or transferable benefit.
 
 ### The two findings
 
@@ -195,8 +223,9 @@ are SMILES-text readings, not RDKit perception, and they exist so the agent's
 prose stays checkable: claiming rich ring systems over a set whose
 `ring_closure_rate` is near zero is a wrong answer.
 
-The full trajectories may be read freely, but every SMILES quoted in
-`cited_smiles` must appear in the digest. A molecule that appears in no
+The full indexed search trajectories may be read freely. Every SMILES quoted in
+`cited_smiles` must appear in the digest or the trusted request
+`citation_trajectory_paths`; uncommon citations are verified on demand. A molecule that appears in no
 trajectory the role was shown is rejected.
 
 ### The task-agnostic rule
@@ -368,3 +397,72 @@ complexity, then fewer retained mechanisms, then stable node identity.
 
 **May not** select outside the shortlist, invent evidence, change a stage,
 Layer, budget, or score, or treat a Round Injection as binding.
+
+
+## Versioned research catalog and persistent research
+
+These additions are enabled by publishing a complete catalog. Legacy experiment
+records remain readable and unchanged. See `docs/research-design.md` and
+`docs/research-operations.md` for storage and operations.
+
+Every role receives compact direct evidence, a frozen catalog version and an
+independent history index. Parent intent, the task's registered intent and key
+comparisons are direct inputs; long audit receipts stay in published artifacts.
+Read catalog counterexamples and applicability conditions as well as support.
+Full node/observation records, historical aliases and old catalog versions remain
+addressable. Missing artifacts are gaps, not zero-valued measurements.
+
+Blueprint receives explicit planning_budget (cap, wave size, spent and remaining).
+Code validates observable ownership, wave limits and Blueprint interfaces; semantic
+preservation of inactive Layers remains an implementation and Analyze obligation.
+
+Curate in a catalog-enabled campaign returns catalog_review with incremental
+interpretations and classifications. It does not rewrite legacy cluster files.
+It also returns open_questions, removable_mechanisms and lessons: structured rows
+carry statement, source_node_ids, conditions, status and optional mechanism_ids.
+Legacy string questions remain accepted. Original response paths and hashes are
+retained. Candidate eligibility counts are separate from actual Anchor changes.
+
+Search Policy additionally returns research_updates. It manages persistent goals
+(question or performance), approaches, sources, explicit criteria and scope,
+understanding, obstacles, dependencies and the next distinguishing experiment.
+A dependency must identify the obstacle it removes and how the result changes the
+original next step. Every portfolio item identifies the goal and approach and
+carries the rationale, question, source nodes, conditions, specific mechanisms and
+frozen catalog version. Combination plans name source_node_ids, compatibility,
+known_interactions, predicted_behavior and validation; code inheritance remains
+single-Parent. Success of sources or subgoals never closes a parent goal.
+
+Scientific criteria register `evidence_layer`; completion must use that layer and
+contribution criteria also register `mechanism_ids` and `contribution_scope`
+(component or joint). Joint results answer the specified combination question;
+component attribution requires its own evidence. Completion must cite
+a current interpretation, not a superseded interpretation of changed sources.
+Goal revisions preserve prior criteria and reopen the goal. Completion explicitly
+assesses every current criterion with direct source evidence; a scientific answer
+names the evidence layer. Performance requires complete paired measured results
+against the registered Parent and threshold. A counterexample is not a performance
+achievement. Goal and approach changes never reset the lineage's investment.
+
+Configuration supplies action/oracle limits and progress review conditions. At a
+review point, return a reasoned decision to continue, validate, take an alternative,
+solve a prerequisite, combine, suspend, redirect or expose a block. Sourced learning
+counts as progress without a score increase. An empty portfolio requires an
+explicit blocked review. Admission remains a program check, separate from the
+recommendation to continue. Global constraints, selected lineage and campaign
+stopping remain human authorities.
+
+## `catalog_review` — periodic and boundary knowledge review
+
+Receives the frozen catalog, classification index, source history index, new
+counterexamples and review reasons. Returns catalog_review with reason and
+base_version, and explicit mechanisms, families, assignments, interpretations,
+mappings, retained_compositions and handoffs where justified. Every identity or
+scientific interpretation has a source or remains needs_review. Merges and splits
+retain old IDs as mappings; old versions continue to resolve their own references.
+A legacy cluster can map to several specific mechanisms. Catalog reorganization
+never resets experiment age. No experiment slot is reserved while waiting.
+
+Knowledge review revises classification and synthesis; goal review chooses the
+next research action. Neither fabricates results, edits the experiment ledger,
+changes an Anchor, consumes oracle budget or advances a campaign stage.

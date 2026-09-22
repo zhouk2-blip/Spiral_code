@@ -1,0 +1,358 @@
+"""Persistent Research in Depth goals, approaches and budget admission.
+
+The selected lineage and global constraints belong to the campaign. Search
+Policy can revise local routes, not those authorities. State transitions are
+validated before a content-addressed revision is made visible.
+"""
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+from typing import Any, Mapping
+
+from . import ProtocolError, canonical_hash, finite_float, read_json, utc_now, write_json
+from .catalog import DEFAULTS
+
+
+def evidence_revision(entry: Mapping[str, Any]) -> str:
+    """Scientific content, independent of catalog names and publication time."""
+    return canonical_hash({
+        'receipts': entry.get('evidence_revision', entry.get('source_hash')),
+        'claims': entry.get('claims'), 'score': entry.get('score'),
+        'contribution': entry.get('contribution'), 'conditions': entry.get('conditions'),
+    })
+
+
+class ResearchStore:
+    def __init__(self, policy: Path, lineage_id: str, config: Mapping[str, Any] | None = None):
+        self.root = Path(policy) / 'research' / lineage_id
+        self.lineage_id = lineage_id
+        self.config = {**DEFAULTS, **dict(config or {})}
+
+    def load(self) -> dict[str, Any]:
+        pointer = read_json(self.root / 'CURRENT.json')
+        if pointer:
+            state = read_json(self.root / 'versions' / (pointer['version'] + '.json'))
+            if not state or canonical_hash(state) != pointer['version']:
+                raise ProtocolError('research revision is incomplete or corrupted')
+            return state
+        return {'schema_version': 1, 'lineage_id': self.lineage_id, 'goals': {}, 'approaches': {},
+                'experiments': {}, 'history': [], 'progress': [], 'blocker': None,
+                'account': {'admitted_actions': 0, 'completed_actions': 0, 'oracle_reserved': 0,
+                            'oracle_spent': 0, 'last_review_action': 0, 'last_progress_action': 0}}
+
+    def save(self, state: Mapping[str, Any]) -> str:
+        version = canonical_hash(state)
+        path = self.root / 'versions' / (version + '.json')
+        if not path.exists():
+            write_json(path, state)
+        write_json(self.root / 'CURRENT.json', {'version': version})
+        return version
+
+    def review_due(self, state: Mapping[str, Any] | None = None) -> list[str]:
+        state = state or self.load()
+        account = state['account']; reasons = []
+        if account['admitted_actions'] >= self.config['research_action_limit']:
+            reasons.append('lifetime action limit reached')
+        if account['oracle_spent'] + account['oracle_reserved'] >= self.config['research_oracle_limit']:
+            reasons.append('lifetime oracle limit reached')
+        if account['completed_actions'] - account['last_review_action'] >= self.config['progress_review_interval_actions']:
+            reasons.append('scheduled progress review')
+        if account['completed_actions'] - max(account['last_progress_action'], account['last_review_action']) >= self.config['stagnation_review_actions']:
+            reasons.append('no new supported learning or performance progress')
+        return reasons
+
+    def update(self, changes: Mapping[str, Any], evidence: Mapping[str, Any], catalog_version: str,
+               *, persist: bool = True) -> dict[str, Any]:
+        state = self.load()
+        change_id = canonical_hash({'changes': changes, 'catalog': catalog_version})
+        if any(event.get('change_id') == change_id for event in state['history']):
+            return state
+        goals, routes = state['goals'], state['approaches']
+        if self.review_due(state) and not changes.get('review'):
+            raise ProtocolError('a due progress review must record a decision and reason')
+        revised = set()
+        for supplied in changes.get('goals', []):
+            g = copy.deepcopy(supplied); gid = g['goal_id']
+            for key in ('question', 'global_relation', 'sources', 'criteria', 'scope'):
+                if not g.get(key):
+                    raise ProtocolError(f'goal requires {key}')
+            if g.get('kind') not in {'question', 'performance'}:
+                raise ProtocolError('goal kind must distinguish a question from performance')
+            if set(g['sources']) - set(evidence):
+                raise ProtocolError('goal cites unknown evidence')
+            if g['kind'] == 'performance' and not any(c.get('kind') == 'score' for c in g['criteria']):
+                raise ProtocolError('performance goal requires a measurable score criterion')
+            if any(c.get('kind') not in {'evidence', 'score'} or not c.get('criterion_id') or not c.get('description') for c in g['criteria']):
+                raise ProtocolError('goal criteria must be explicit')
+            if any(c['kind'] == 'evidence' and c.get('evidence_layer') not in
+                   {'execution', 'direct_behavior', 'downstream_behavior', 'score', 'contribution'} for c in g['criteria']):
+                raise ProtocolError('register the evidence layer each scientific criterion must answer')
+            old = goals.get(gid)
+            if gid in routes:
+                raise ProtocolError('goal and approach IDs must be distinct')
+            revision = old['revision'] if old else 1
+            if old and any(g[k] != old[k] for k in ('criteria', 'scope', 'question', 'kind')):
+                if not changes.get('reason'):
+                    raise ProtocolError('goal criteria revision requires a reason')
+                revision += 1; revised.add(gid)
+                state['history'].append({'event': 'criteria_revised', 'goal_id': gid,
+                                         'previous': copy.deepcopy(old), 'reason': changes['reason']})
+            goals[gid] = {**(old or {}), **g, 'revision': revision,
+                          'status': 'open' if not old or gid in revised else old['status'],
+                          'account_id': self.lineage_id, 'depends_on': g.get('depends_on', [])}
+        for supplied in changes.get('approaches', []):
+            a = copy.deepcopy(supplied); aid = a['approach_id']
+            if aid in goals:
+                raise ProtocolError('goal and approach IDs must be distinct')
+            if a.get('goal_id') not in goals:
+                raise ProtocolError('approach has no goal')
+            for key in ('idea', 'next_discriminator', 'reason'):
+                if not a.get(key):
+                    raise ProtocolError(f'approach requires {key}')
+            if (set(a.get('sources', [])) | set(a.get('support_node_ids', [])) |
+                set(a.get('counterexample_node_ids', []))) - set(evidence):
+                raise ProtocolError('approach cites unknown evidence')
+            old = routes.get(aid, {})
+            if old and old['goal_id'] != a['goal_id']:
+                raise ProtocolError('approach goal identity cannot be reassigned')
+            routes[aid] = {**old, **a, 'status': old.get('status', 'active'),
+                           'account_id': self.lineage_id, 'depends_on': a.get('depends_on', [])}
+        if len(goals) > self.config['max_goals'] or len(routes) > self.config['max_approaches']:
+            raise ProtocolError('research subdivision limit reached; review existing routes')
+        self._dependencies(goals, routes)
+        for aid, route in routes.items():
+            for other in route.get('reuses_approach_ids', []) + route.get('combines_approach_ids', []):
+                if other == aid or other not in routes:
+                    raise ProtocolError('result reuse requires another known approach')
+        for transition in changes.get('transitions', []):
+            ident = transition['id']; obj = goals.get(ident) or routes.get(ident)
+            if obj is None or not transition.get('reason'):
+                raise ProtocolError('transition requires a known target and reason')
+            status = transition['status']
+            if status not in {'active', 'open', 'suspended', 'blocked', 'ended', 'answered', 'achieved'}:
+                raise ProtocolError('unknown research status')
+            if (ident in goals and status == 'active') or (ident in routes and status == 'open'):
+                raise ProtocolError('goals reopen as open; approaches resume as active')
+            if ident in goals and status in {'answered', 'achieved'}:
+                if ident in revised:
+                    raise ProtocolError('revising criteria cannot simultaneously complete the original goal')
+                expected = 'answered' if obj['kind'] == 'question' else 'achieved'
+                if status != expected:
+                    raise ProtocolError('answering a question is distinct from performance achievement')
+                self._completion(obj, transition, evidence)
+            elif ident in routes and status in {'answered', 'achieved'}:
+                raise ProtocolError('end an approach with a reason; assess the goal separately')
+            obj['status'] = status
+            obj['status_reason'] = transition['reason']
+            if transition.get('assessment'):
+                obj['assessment'] = copy.deepcopy(transition['assessment'])
+        # A progress claim must cite a new source revision and an explicit outcome.
+        seen = {p['evidence_key'] for p in state['progress']}
+        seen_tokens = {token for p in state['progress'] for token in p.get('evidence_tokens', [])}
+        for progress in changes.get('progress', []):
+            refs = progress.get('source_nodes', [])
+            if not refs or set(refs) - set(evidence) or not progress.get('finding'):
+                raise ProtocolError('progress needs a finding and known source nodes')
+            if progress.get('kind') not in {'performance', 'counterexample', 'condition', 'measurement', 'control'}:
+                raise ProtocolError('unsupported progress kind')
+            if progress.get('kind') != 'performance' and any(evidence[n].get('interpretation_stale') for n in refs):
+                raise ProtocolError('stale interpretations cannot establish new learning progress')
+            if progress.get('kind') == 'performance' and not any(
+                evidence[n].get('score', {}).get('paired_complete') and
+                (finite_float(evidence[n]['score'].get('paired_mean_delta')) or 0) > 0 for n in refs):
+                raise ProtocolError('performance progress needs a positive complete paired result')
+            if progress.get('kind') == 'counterexample' and not any(
+                c.get('status') in {'counterexample', 'mixed'}
+                for n in refs for c in evidence[n].get('claims', {}).values()):
+                raise ProtocolError('counterexample progress needs an interpreted counterexample')
+            if progress.get('kind') in {'condition', 'measurement', 'control'} and not any(
+                c.get('status') in {'supported', 'counterexample', 'mixed'}
+                for n in refs for layer, c in evidence[n].get('claims', {}).items() if layer != 'score'):
+                raise ProtocolError('learning progress needs interpreted behavioral evidence')
+            tokens = {canonical_hash({'node_id': nid, 'revision': evidence_revision(evidence[nid])}) for nid in refs}
+            key = canonical_hash(sorted(tokens))
+            if key not in seen and tokens - seen_tokens:
+                state['progress'].append({**progress, 'evidence_key': key, 'evidence_tokens': sorted(tokens),
+                                          'catalog_version': catalog_version})
+                state['account']['last_progress_action'] = state['account']['completed_actions']
+                seen.add(key)
+                seen_tokens.update(tokens)
+        review = changes.get('review')
+        if review:
+            if review.get('decision') not in {'continue', 'validate', 'alternative', 'prerequisite', 'combine', 'suspend', 'redirect', 'blocked'} or not review.get('reason'):
+                raise ProtocolError('progress review requires a decision and reason')
+            state['account']['last_review_action'] = state['account']['completed_actions']
+            state['blocker'] = review['reason'] if review['decision'] == 'blocked' else None
+        state['evidence_index'] = {nid: {'source_hash': e.get('source_hash'), 'research_revision': evidence_revision(e),
+            'parent_id': e.get('parent_id'), 'mechanism_ids': e.get('mechanism_ids', [])} for nid, e in evidence.items()}
+        state['catalog_version'] = catalog_version
+        state['history'].append({'event': 'policy_update', 'change_id': change_id,
+                                 'catalog_version': catalog_version, 'changes': copy.deepcopy(changes), 'at': utc_now()})
+        if persist:
+            self.save(state)
+        return state
+
+    def _dependencies(self, goals, routes):
+        objects = {**goals, **routes}
+        def walk(ident, ancestors):
+            if ident in ancestors:
+                raise ProtocolError('research dependency cycle')
+            if len(ancestors) >= self.config['max_goal_dependency_depth']:
+                raise ProtocolError('research prerequisite depth limit')
+            for edge in objects[ident].get('depends_on', []):
+                target = edge.get('id')
+                if target not in objects or not edge.get('obstacle') or not edge.get('decision_effect'):
+                    raise ProtocolError('dependency must name the obstacle and how its result changes the next decision')
+                walk(target, ancestors + [ident])
+        for ident in objects:
+            walk(ident, [])
+
+    def _completion(self, goal, transition, evidence):
+        assessment = transition.get('assessment', {})
+        if assessment.get('criteria_revision') != goal['revision']:
+            raise ProtocolError('completion must assess the current criteria revision')
+        rows = {row['criterion_id']: row for row in assessment.get('criteria', [])}
+        for criterion in goal['criteria']:
+            row = rows.get(criterion['criterion_id'], {})
+            refs = row.get('source_nodes', [])
+            if not refs or set(refs) - set(evidence) or not row.get('reason'):
+                raise ProtocolError('each criterion needs direct evidence, not child-goal completion')
+            if criterion['kind'] == 'score':
+                threshold = finite_float(criterion.get('minimum_delta'))
+                if threshold is None or not criterion.get('parent_id'):
+                    raise ProtocolError('performance criterion needs a threshold and Parent')
+                if not any(evidence[nid].get('score', {}).get('paired_complete') and
+                           evidence[nid].get('parent_id') == criterion['parent_id'] and
+                           finite_float(evidence[nid]['score'].get('paired_mean_delta')) is not None and
+                           evidence[nid]['score']['paired_mean_delta'] >= threshold for nid in refs):
+                    raise ProtocolError('recorded matched scores do not meet the performance criterion')
+            elif row.get('conclusion') not in {'supported', 'counterexample', 'bounded_answer'}:
+                raise ProtocolError('scientific answer requires an explicit evidence conclusion')
+            else:
+                layer = row.get('evidence_layer')
+                if layer not in {'execution', 'direct_behavior', 'downstream_behavior', 'contribution', 'score'}:
+                    raise ProtocolError('scientific answer must identify its evidence layer')
+                if layer != criterion['evidence_layer']:
+                    raise ProtocolError('completion evidence layer differs from the registered criterion')
+                if any(evidence[n].get('interpretation_stale') for n in refs):
+                    raise ProtocolError('stale interpretations must be reviewed before answering a current research question')
+                acceptable = ({'supported', 'counterexample', 'mixed'} if row['conclusion'] == 'bounded_answer'
+                              else {row['conclusion'], 'mixed'})
+                if not any(evidence[n].get('claims', {}).get(layer, {}).get('status') in acceptable for n in refs):
+                    raise ProtocolError('the cited evidence does not support the claimed scientific answer')
+                if layer == 'contribution':
+                    targets = set(criterion.get('mechanism_ids', []))
+                    for nid in refs:
+                        contribution = evidence[nid].get('contribution') or {}
+                        measured_targets = set(contribution.get('target_mechanism_ids', []))
+                        joint = contribution.get('conclusion') == 'interaction' or len(measured_targets) > 1
+                        if joint and (criterion.get('contribution_scope') != 'joint' or targets != measured_targets):
+                            raise ProtocolError('joint contribution cannot answer a component criterion')
+                        if targets and targets != measured_targets:
+                            raise ProtocolError('contribution evidence does not target the registered mechanisms')
+                        if contribution.get('conclusion') == 'unresolved':
+                            raise ProtocolError('unresolved contribution cannot answer the registered criterion')
+            for nid in refs:
+                entry = evidence[nid]
+                if criterion.get('parent_id') and entry.get('parent_id') != criterion['parent_id']:
+                    raise ProtocolError('criterion evidence uses a different Parent')
+                if criterion.get('conditions') and not set(criterion['conditions']) <= set(entry.get('conditions', [])):
+                    raise ProtocolError('criterion applicability conditions are not established')
+
+    def admit(self, tickets: list[Mapping[str, Any]], *, oracle_per_ticket: int,
+              state: dict[str, Any] | None = None, persist: bool = True) -> dict[str, Any]:
+        state = copy.deepcopy(state or self.load())
+        if oracle_per_ticket < 0:
+            raise ProtocolError('negative oracle reservation')
+        if len({t['ticket_id'] for t in tickets}) != len(tickets):
+            raise ProtocolError('duplicate research ticket identity')
+        for ticket in tickets:
+            old = state['experiments'].get(ticket['ticket_id'])
+            if old and canonical_hash(old['ticket']) != canonical_hash(ticket):
+                raise ProtocolError('an admitted research ticket is immutable')
+        new = [t for t in tickets if t['ticket_id'] not in state['experiments']]
+        account = state['account']
+        if new and self.review_due(state):
+            raise ProtocolError('research review required: ' + '; '.join(self.review_due(state)))
+        if account['admitted_actions'] + len(new) > self.config['research_action_limit']:
+            raise ProtocolError('research lifetime action budget rejects admission')
+        if account['oracle_spent'] + account['oracle_reserved'] + len(new) * oracle_per_ticket > self.config['research_oracle_limit']:
+            raise ProtocolError('research lifetime oracle budget rejects admission')
+        for ticket in new:
+            if ticket.get('kind') == 'baseline':
+                state['experiments'][ticket['ticket_id']] = {
+                    'ticket': copy.deepcopy(dict(ticket)), 'status': 'admitted',
+                    'reserved_oracle': oracle_per_ticket, 'node_id': None, 'goal_revision': None,
+                    'purpose': 'mandatory profile comparison baseline; no scientific goal completion'}
+                continue
+            goal = state['goals'].get(ticket.get('goal_id'))
+            approach = state['approaches'].get(ticket.get('approach_id'))
+            if not goal or not approach or approach['goal_id'] != goal['goal_id']:
+                raise ProtocolError('ticket must identify a persistent goal and its approach')
+            if goal['status'] != 'open' or approach['status'] != 'active':
+                raise ProtocolError('ticket targets an inactive goal or approach')
+            for key in ('question', 'catalog_version', 'rationale', 'source_node_ids', 'conditions', 'mechanism_ids'):
+                if not ticket.get(key):
+                    raise ProtocolError(f'research ticket requires {key}')
+            if ticket['catalog_version'] != state.get('catalog_version'):
+                raise ProtocolError('ticket must use the reviewed, frozen catalog version')
+            if set(ticket['source_node_ids']) - set(state.get('evidence_index', {})):
+                raise ProtocolError('ticket cites unknown research evidence')
+            combination = ticket.get('combination')
+            if combination and (len(combination.get('source_node_ids', [])) < 2 or
+                                any(not combination.get(k) for k in ('compatibility', 'known_interactions', 'predicted_behavior', 'validation'))):
+                raise ProtocolError('combination requires sources, compatibility, interactions and a validation plan')
+            if combination and set(combination['source_node_ids']) - set(state.get('evidence_index', {})):
+                raise ProtocolError('combination cites unknown source evidence')
+            for other in new:
+                if other is ticket:
+                    break
+                if (other.get('parent_node_id') == ticket.get('parent_node_id') and
+                    set(other.get('mechanism_ids', [])) == set(ticket['mechanism_ids']) and
+                    not ticket.get('parallel_rationale')):
+                    raise ProtocolError('parallel work on the same mechanisms requires a complementary experiment rationale')
+            state['experiments'][ticket['ticket_id']] = {
+                'ticket': copy.deepcopy(dict(ticket)), 'status': 'admitted', 'reserved_oracle': oracle_per_ticket,
+                'node_id': None, 'goal_revision': goal['revision']}
+        account['admitted_actions'] += len(new)
+        account['oracle_reserved'] += len(new) * oracle_per_ticket
+        if persist:
+            self.save(state)
+        return state
+
+    def absorb(self, tickets: Mapping[str, Any], nodes: Mapping[str, Any],
+               replicas: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        state = self.load()
+        for tid, experiment in state['experiments'].items():
+            ticket = tickets.get(tid, {})
+            if experiment['status'] != 'admitted' or ticket.get('status') not in {'completed', 'failed', 'cancelled'}:
+                continue
+            node = nodes.get(ticket.get('node_id'), {})
+            # Missing receipts cannot refund consumed capacity after a failure.
+            spent = int(node.get('oracle_usage') if node.get('oracle_usage') is not None else
+                        (0 if ticket.get('status') == 'cancelled' and ticket.get('slot') is None else experiment['reserved_oracle']))
+            by_seed = (replicas or {}).get(ticket.get('node_id'), {})
+            receipt_seeds = [by_seed.get(str(seed)) for seed in ticket.get('seeds', [])]
+            exact_receipts = bool(receipt_seeds) and all(r for r in receipt_seeds)
+            if exact_receipts:
+                spent = sum(r['oracle_receipt']['total_calls'] for r in receipt_seeds)
+            # A replication pays for this ticket's seeds, never the node's entire accumulated panel.
+            if ticket.get('kind') in {'replication', 'baseline'} and not exact_receipts:
+                spent = min(spent, experiment['reserved_oracle'])
+            experiment.update(status=ticket['status'], node_id=ticket.get('node_id'), oracle_spent=spent,
+                              spend_basis='ticket_seed_receipts' if exact_receipts else 'node_receipts_or_conservative_reservation',
+                              outcome={'mechanism_result': node.get('mechanism_result'),
+                                       'anchor_eligibility': node.get('anchor_eligibility')})
+            state['account']['completed_actions'] += 1
+            state['account']['oracle_reserved'] -= experiment['reserved_oracle']
+            state['account']['oracle_spent'] += spent
+        for objects, key in ((state['goals'], 'goal_id'), (state['approaches'], 'approach_id')):
+            for ident, obj in objects.items():
+                experiments = [e for e in state['experiments'].values() if e['ticket'].get(key) == ident]
+                obj['investment'] = {'actions': len(experiments),
+                    'oracle_spent': sum(e.get('oracle_spent', 0) for e in experiments),
+                    'oracle_reserved': sum(e['reserved_oracle'] for e in experiments if e['status'] == 'admitted')}
+                obj['attempted_nodes'] = [e['node_id'] for e in experiments if e.get('node_id')]
+        self.save(state)
+        return state

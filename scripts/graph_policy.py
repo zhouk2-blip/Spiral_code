@@ -24,6 +24,7 @@ if str(REPO_ROOT) not in sys.path:
 from scripts.policy_core import (  # noqa: E402
     ProtocolError,
     append_jsonl,
+    canonical_hash,
     read_json,
     utc_now,
     validate_payload,
@@ -35,6 +36,10 @@ from scripts.policy_core import (  # noqa: E402
     evidence,
     execution,
     molecules,
+    catalog,
+    contexts,
+    research,
+    reviews,
 )
 
 
@@ -171,16 +176,50 @@ def sync_command(paths: Paths) -> dict[str, Any]:
 def plan_command(paths: Paths) -> dict[str, Any]:
     with campaign_lock(paths):
         snapshot = load_snapshot(paths)
+        if any(t.get('status') not in campaign.TERMINAL_TICKET_STATES for t in snapshot['tickets'].values()):
+            existing = read_json(paths.plans / f"round-{snapshot['active_plan']['round']:04d}.json")
+            if existing:
+                return existing
         ledger = paths.ledger()
         view = ledger.view("campaign", snapshot)
+        managed = reviews.enabled(paths.root)
+        research_store = None
+        research_state = None
+        if managed:
+            # Complete any post-commit catalog/account work before allowing a
+            # new plan to replace the closed round's tickets.
+            if _resume_round_close(paths, snapshot, view) is not None:
+                snapshot = load_snapshot(paths)
+                view = ledger.view('campaign', snapshot)
+            try:
+                reviews.request_review(paths.root, snapshot, view)
+            except agents.PendingAgentDecision:
+                if catalog.settings(paths.root)['require_semantic_review']:
+                    raise
+            catalog_store = catalog.CatalogStore(paths.root)
+            round_pin = read_json(catalog_store.root / 'rounds' / f"round-{snapshot['round'] + 1:04d}.json")
+            release = catalog_store.load(round_pin['version']) if round_pin else catalog_store.current()
+            view['catalog'] = release
+            transaction = read_json(paths.root / 'catalog/plan_transactions' / f"round-{snapshot['round'] + 1:04d}.json")
+            if transaction and transaction['base_sequence'] == snapshot['sequence']:
+                if transaction.get('research_state'):
+                    research.ResearchStore(paths.root, transaction['research_state']['lineage_id']).save(transaction['research_state'])
+                work_plan = transaction['plan']
+                snapshot = campaign.register_plan(snapshot, work_plan)
+                write_json(paths.plans / f"round-{work_plan['round']:04d}.json", work_plan)
+                commit(paths, snapshot, 'round_planned', {'round': work_plan['round'], 'plan_hash': work_plan['plan_hash']})
+                return work_plan
         decision = None
         if snapshot["stage"] == "research_in_depth":
+            direction = campaign.research_direction(snapshot)
+            if managed:
+                research_store = research.ResearchStore(paths.root, direction['selected_lineage'], catalog.settings(paths.root))
+                research_state = research_store.load()
             epoch = snapshot.get("profile_epoch") or {}
             if not epoch or epoch.get("baselined"):
-                direction = campaign.research_direction(snapshot)
                 decision = agents.request(
                     "search_policy",
-                    agents.context_for(
+                    contexts.compact_context('search_policy', agents.context_for(
                         "search_policy",
                         global_objective=campaign.global_objective(snapshot),
                         selected_lineage=direction["selected_lineage"],
@@ -195,9 +234,28 @@ def plan_command(paths: Paths) -> dict[str, Any]:
                         allowed_oracle_batches=snapshot["settings"][
                             "suggestion_batch_size_by_stage"
                         ]["research_in_depth"]["agent_choice"],
-                    ),
+                    ), paths.root, snapshot,
+                        ticket={'catalog_version': release['version']} if managed else None, view=view),
                     paths.adapter(),
                 )
+                if managed:
+                    for position in decision['portfolio']:
+                        mids = []
+                        for reference in position.get('mechanism_ids', []):
+                            resolved = catalog.resolve_reference(release, reference)
+                            if len(resolved) > 1:
+                                raise ProtocolError('ambiguous mechanism alias in portfolio; select concrete catalog identities')
+                            if not resolved and not reference.startswith('m-'):
+                                raise ProtocolError('unknown mechanism reference in portfolio')
+                            mids.extend(resolved or [reference])
+                        position['mechanism_ids'] = sorted(set(mids))
+                    research_state = research_store.update(decision.get('research_updates', {}),
+                        release['entries'], release['version'], persist=False)
+                    if not decision['portfolio']:
+                        if not research_state.get('blocker'):
+                            raise ProtocolError('empty portfolio must record a blocked progress review and request human guidance')
+                        research_store.save(research_state)
+                        raise ProtocolError('research blocked: ' + research_state['blocker'])
             if not epoch:
                 # Opening the stage: the Agent picks the oracle feedback batch,
                 # then the protocol re-baselines the Anchor under that profile.
@@ -210,9 +268,36 @@ def plan_command(paths: Paths) -> dict[str, Any]:
                 snapshot = campaign.open_profile_epoch(
                     snapshot, int(batch), rationale=decision["policy_summary"]
                 )
+                if research_store and research_state:
+                    # Opening the profile is a separate durable campaign event.
+                    # Keep the policy decision before it so an interrupted
+                    # baseline plan can recover goals and reserve its own cost.
+                    research_store.save(research_state)
                 commit(paths, snapshot, "profile_epoch_opened", snapshot["profile_epoch"])
                 decision = None
         work_plan = campaign.plan(snapshot, view, decision)
+        if managed:
+            version = reviews.pin_round(paths.root, work_plan['round'])
+            work_plan['catalog_version'] = version
+            for ticket in work_plan['tickets']:
+                if ticket.get('catalog_version') not in (None, version):
+                    raise ProtocolError('portfolio catalog version differs from the frozen round version')
+                ticket['catalog_version'] = version
+                ticket.setdefault('goal_id', f"{ticket['stage']}:{ticket['lineage_id']}:{ticket.get('layer_id') or 'method'}")
+                ticket.setdefault('approach_id', ticket.get('layer_id') or ticket['kind'])
+                ticket.setdefault('question', ticket.get('objective') or 'Establish the bound method and its evidence.')
+                ticket.setdefault('rationale', (decision or {}).get('policy_summary') or ticket['question'])
+                ticket.setdefault('mechanism_ids', [])
+                ticket.setdefault('source_node_ids', [ticket['parent_node_id']] if ticket.get('parent_node_id') else [])
+                ticket.setdefault('conditions', ['frozen stage profile', 'declared Parent and active Layer'])
+            if research_store and (decision is not None or any(t['kind'] == 'baseline' for t in work_plan['tickets'])):
+                cost = len(snapshot['settings']['search_seeds']) * len(snapshot['settings']['task_ids']) * snapshot['settings']['oracle_budget_per_task']
+                research_state = research_store.admit(work_plan['tickets'], oracle_per_ticket=cost, state=research_state, persist=False)
+            work_plan['plan_hash'] = canonical_hash({k: v for k, v in work_plan.items() if k not in {'plan_hash', 'created_at'}})
+            write_json(paths.root / 'catalog/plan_transactions' / f"round-{work_plan['round']:04d}.json",
+                       {'base_sequence': snapshot['sequence'], 'plan': work_plan, 'research_state': research_state})
+            if research_store and research_state:
+                research_store.save(research_state)
         snapshot = campaign.register_plan(snapshot, work_plan)
         write_json(paths.plans / f"round-{work_plan['round']:04d}.json", work_plan)
         commit(
@@ -245,7 +330,7 @@ def next_command(paths: Paths, slot: int) -> dict[str, Any]:
         return reservation
 
 
-def agent_context(
+def _raw_agent_context(
     paths: Paths,
     snapshot: Mapping[str, Any],
     ticket: Mapping[str, Any],
@@ -288,7 +373,7 @@ def agent_context(
         return agents.context_for(
             "analyze",
             node_id=node_id,
-            research_intent=ticket.get("research_intent"),
+            research_intent=ticket.get("research_intent") or view['nodes'].get(reused_node(ticket), {}).get('research_intent'),
             # The molecular assessment, when this ticket already has one, so the
             # finding can speak about the chemistry as well as the mechanism.
             molecular_assessment=read_json(
@@ -316,6 +401,54 @@ def agent_context(
     raise ProtocolError(f"role {role} is dispatched by plan or close-round, not per ticket")
 
 
+def agent_context(paths, snapshot, ticket, role, ledger, view, *, node_id=None):
+    raw = _raw_agent_context(paths, snapshot, ticket, role, ledger, view, node_id=node_id)
+    result = contexts.compact_context(role, raw, paths.root, snapshot, ticket, view)
+    result['comparison_parent_id'] = reused_node(ticket) or ticket.get('parent_node_id')
+    result['require_layered_evidence'] = bool(ticket.get('catalog_version') and ticket['kind'] in INTENT_ROLE and role == 'analyze')
+    if role in {'analyze', 'molecular'}:
+        parent_id = result['comparison_parent_id']
+        parent_replicas = {str(s): read_json(paths.root / 'replicas' / str(parent_id) / f'seed-{s}.json')
+            for s in snapshot['settings']['search_seeds']
+            if (paths.root / 'replicas' / str(parent_id) / f'seed-{s}.json').is_file()}
+        parent_lock = paths.run / 'nodes' / str(parent_id) / 'requirements.lock'
+        if parent_lock.is_file():
+            for replica in parent_replicas.values():
+                replica['environment_lock_hash'] = catalog.sha256(parent_lock)
+        replicas = {}
+        slot = ticket.get('slot')
+        if slot is not None:
+            reservation = read_json(paths.slots / f'slot-{int(slot)}.ticket.json', {})
+            staging = paths.repo / '.worktrees' / f'slot-{int(slot)}' / 'runs/staging'
+            result['citation_trajectory_paths'] = [str(p) for seed in snapshot['settings']['search_seeds']
+                for p in sorted((staging / f'seed-{seed}' / 'trajectories').glob('*.jsonl'))]
+            for seed, summary in execution.iter_summaries(staging):
+                if seed in snapshot['settings']['search_seeds']:
+                    replicas[str(seed)] = execution.replica_from_summary(summary, seed=seed, slot=slot,
+                        gpu_id=reservation.get('gpu_id', slot), profile=reservation['stage_profile'],
+                        artifact_dir=staging / f'seed-{seed}')
+                    if (staging / 'requirements.lock').is_file():
+                        replicas[str(seed)]['environment_lock_hash'] = catalog.sha256(staging / 'requirements.lock')
+        result['comparison'] = catalog.comparison({'parent_id': parent_id}, replicas, parent_replicas,
+            snapshot['settings']['search_seeds'], snapshot['settings']['minimum_mean_effect_by_stage'][ticket['stage']])
+        if reused_node(ticket):
+            result['comparison']['baseline_type'] = 'same_code_profile_baseline' if ticket['kind'] == 'baseline' else 'same_node_replication'
+            code_parent = view['nodes'].get(parent_id, {}).get('parent_id')
+            if code_parent and ticket['kind'] == 'replication':
+                original_replicas = {str(seed): read_json(paths.root / 'replicas' / code_parent / f'seed-{seed}.json')
+                    for seed in snapshot['settings']['search_seeds']
+                    if (paths.root / 'replicas' / code_parent / f'seed-{seed}.json').is_file()}
+                lock = paths.run / 'nodes' / code_parent / 'requirements.lock'
+                if lock.is_file():
+                    for replica in original_replicas.values():
+                        replica['environment_lock_hash'] = catalog.sha256(lock)
+                result['code_parent_comparison'] = catalog.comparison({'parent_id': code_parent},
+                    {**parent_replicas, **replicas}, original_replicas, snapshot['settings']['search_seeds'],
+                    snapshot['settings']['minimum_mean_effect_by_stage'][ticket['stage']])
+        result['evidence_layers'] = list(catalog.LAYERS)
+    return result
+
+
 def molecular_digest(
     paths: Paths, ticket: Mapping[str, Any], settings: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -332,12 +465,12 @@ def molecular_digest(
     seed_dirs = [
         path
         for path in sorted(staging.glob("seed-*"))
-        if path.is_dir() and path.name.split("-", 1)[-1] not in hidden
+        if path.is_dir() and path.name.split("-", 1)[-1] in {str(seed) for seed in settings['search_seeds']}
     ]
     return molecules.node_digest(seed_dirs, tasks=list(settings["task_ids"]))
 
 
-def agent_focus(
+def _raw_agent_focus(
     paths: Paths,
     snapshot: Mapping[str, Any],
     ticket: Mapping[str, Any],
@@ -384,7 +517,8 @@ def agent_focus(
                 paths, parent_id, snapshot["settings"]["confirmation_seeds"]
             ),
             "this_node_evaluations": (
-                sorted(str(path) for path in (worktree / "runs" / "staging").glob("seed-*"))
+                sorted(str(path) for path in (worktree / "runs" / "staging").glob("seed-*")
+                       if path.name.split('-', 1)[-1] in {str(s) for s in snapshot['settings']['search_seeds']})
                 if worktree and (worktree / "runs" / "staging").is_dir()
                 else []
             ),
@@ -393,6 +527,7 @@ def agent_focus(
                 sorted(
                     str(path)
                     for path in (worktree / "runs" / "staging").glob("seed-*/trajectories/*.jsonl")
+                    if path.parent.parent.name.split('-', 1)[-1] in {str(s) for s in snapshot['settings']['search_seeds']}
                 )
                 if worktree and (worktree / "runs" / "staging").is_dir()
                 else []
@@ -416,6 +551,23 @@ def agent_focus(
             "role_contract": str(paths.repo / "agent_contracts" / "research_agents.md"),
         },
     }
+
+
+def agent_focus(paths, snapshot, ticket, role, view):
+    focus = _raw_agent_focus(paths, snapshot, ticket, role, view)
+    parent = reused_node(ticket) or ticket.get('parent_node_id')
+    node_id = ticket.get('node_id')
+    focus['lineage_history_ids'] = focus.pop('siblings')
+    focus['siblings'] = sorted(nid for nid in focus['lineage_history_ids']
+                               if view['nodes'][nid].get('parent_id') == parent
+                               and nid not in {parent, node_id}) if parent else []
+    # After publication prefer immutable node artifacts over recycled slot paths.
+    if node_id and (paths.run / 'nodes' / node_id).is_dir():
+        focus['artifacts']['candidate_source'] = _node_file(paths, node_id, 'optimize.py')
+        focus['artifacts']['this_node_evaluations'] = [e['directory'] for e in _seed_artifacts(paths, node_id, snapshot['settings']['confirmation_seeds'])]
+        focus['artifacts']['this_node_trajectories'] = _trajectory_files(paths, node_id, snapshot['settings']['confirmation_seeds'])
+    focus['artifact_resolution'] = 'Published node paths are authoritative; staging paths apply only to the active unpublished ticket.'
+    return contexts.compact_focus(focus)
 
 
 def _node_file(paths: Paths, node_id: Any, name: str) -> str | None:
@@ -502,9 +654,9 @@ def brief_command(paths: Paths, slot: int, role: str | None = None) -> dict[str,
     brief = {
         "role": resolved,
         "payload_kind": agents.ROLE_PAYLOADS[resolved],
-        "ticket": ticket,
+        "ticket": {k: v for k, v in ticket.items() if k != 'research_intent'},
         "stage_profile": reservation["stage_profile"],
-        "focus": agent_focus(paths, snapshot, ticket, resolved, view),
+        "focus": contexts.compact_focus(agent_focus(paths, snapshot, ticket, resolved, view), context),
         "context": context,
         "response_path": str(paths.root / "responses" / f"{ticket['ticket_id']}-{resolved}.json"),
         "requested_at": utc_now(),
@@ -556,8 +708,47 @@ def bind_intent_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[
             )
         context = agent_context(paths, snapshot, ticket, role, ledger, view)
         intent = agents.validate(role, read_json(input_path) or {}, context)
-        if intent.get("revisited_cluster"):
+        if intent.get("revisited_cluster") and not reviews.enabled(paths.root):
             ledger.may_reopen(str(intent["revisited_cluster"]), intent)
+        if reviews.enabled(paths.root):
+            release = catalog.CatalogStore(paths.root).load(ticket['catalog_version'])
+            references = intent.get('mechanism_ids') or ticket.get('mechanism_ids') or []
+            mids = []
+            for reference in references:
+                resolved = catalog.resolve_reference(release, reference)
+                if len(resolved) > 1:
+                    raise ProtocolError('ambiguous mechanism alias; select concrete identities from its catalog mapping')
+                if not resolved and not reference.startswith('m-'):
+                    raise ProtocolError('unknown mechanism reference; declare a new stable m- identity explicitly')
+                mids.extend(resolved or [reference])
+            mids = sorted(set(mids))
+            if not mids:
+                mids = ['m-' + canonical_hash({'ticket': ticket_id})[:16]]
+            planned = {mid for ref in ticket.get('mechanism_ids', [])
+                       for mid in (catalog.resolve_reference(release, ref) or [ref])}
+            if planned and planned != set(mids):
+                raise ProtocolError('intent changed the frozen ticket mechanism targets')
+            if intent.get('combination') and not ticket.get('combination'):
+                raise ProtocolError('a combination requires an explicitly registered portfolio plan')
+            if ticket.get('combination'):
+                if intent.get('combination') not in (None, ticket['combination']):
+                    raise ProtocolError('intent changed the frozen combination validation plan')
+                intent['combination'] = ticket['combination']
+            ticket['mechanism_ids'] = mids
+            intent['mechanism_ids'] = mids
+            for key in ('goal_id', 'approach_id', 'question', 'catalog_version', 'source_node_ids', 'conditions', 'rationale'):
+                if key in ticket:
+                    if key in intent and intent[key] != ticket[key]:
+                        raise ProtocolError(f'bound intent changed the frozen ticket {key}')
+                    intent[key] = ticket[key]
+            if ticket.get('intervention_direction'):
+                if intent.get('direction') not in (None, ticket['intervention_direction']):
+                    raise ProtocolError('intent changed the frozen intervention direction')
+                intent['direction'] = ticket['intervention_direction']
+            elif ticket['kind'] == 'ablation':
+                intent.setdefault('direction', 'remove')
+            catalog.check_revisit(release, ticket, intent)
+            agents.validate(role, intent, context)
         ticket["research_intent"] = intent
         ticket["status"] = "running"
         if ticket.get("slot") is not None:
@@ -726,6 +917,7 @@ def record_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, 
                 result["analysis"],
                 agents.context_for(
                     "analyze",
+                    require_layered_evidence=bool(ticket.get('catalog_version') and ticket['kind'] in INTENT_ROLE),
                     node_id=expected_node_id,
                     research_intent=result["research_intent"],
                 ),
@@ -743,6 +935,7 @@ def record_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, 
                     molecular_digest=molecular_digest(
                         paths, ticket, snapshot["settings"]
                     ),
+                    citation_trajectory_paths=_trajectory_files(paths, expected_node_id, snapshot['settings']['confirmation_seeds']),
                 ),
             )
 
@@ -815,6 +1008,10 @@ def close_round_command(paths: Paths) -> dict[str, Any]:
     with campaign_lock(paths):
         snapshot = load_snapshot(paths)
         ledger = paths.ledger()
+        if reviews.enabled(paths.root):
+            recovered = _resume_round_close(paths, snapshot, ledger.view('campaign', snapshot))
+            if recovered is not None:
+                return recovered
 
         if not snapshot.get("pending_anchor_selection"):
             if not campaign.round_complete(snapshot):
@@ -824,15 +1021,17 @@ def close_round_command(paths: Paths) -> dict[str, Any]:
             observations = [ledger.observe(str(item["node_id"]), snapshot) for item in results]
             curate = agents.request(
                 "curate",
-                agents.context_for(
+                contexts.compact_context('curate', agents.context_for(
                     "curate",
                     round=int(snapshot["round"]),
                     new_observations=observations,
                     evidence_view=view,
-                ),
+                ), paths.root, snapshot, view=view),
                 paths.adapter(),
             )
-            ledger.apply_curate_report(curate, observations, int(snapshot["round"]))
+            if not reviews.enabled(paths.root):
+                ledger.apply_curate_report(curate, observations, int(snapshot["round"]))
+            base_sequence = snapshot['sequence']
             snapshot = campaign.note_saturation(snapshot, curate["saturation"])
             snapshot["last_curate_report"] = curate
 
@@ -843,16 +1042,10 @@ def close_round_command(paths: Paths) -> dict[str, Any]:
                 write_json(
                     paths.shortlists / f"round-{snapshot['round']:04d}-{lineage_id}.json", shortlist
                 )
-            commit(paths, snapshot, "round_evidence_closed", {"shortlists": sorted(pending)})
             if not pending:
-                report = _write_report(paths, snapshot, view, results, curate, {})
-                return {
-                    "round": snapshot["round"],
-                    "stage": snapshot["stage"],
-                    "campaign_status": snapshot["campaign_status"],
-                    "anchors": {},
-                    "report": str(report),
-                }
+                return _commit_round_close(paths, snapshot, view, results, curate, {}, {},
+                    base_sequence=base_sequence, event='round_evidence_closed', detail={'shortlists': []})
+            commit(paths, snapshot, "round_evidence_closed", {"shortlists": sorted(pending)})
 
         pending = snapshot["pending_anchor_selection"]
         view = ledger.view("campaign", snapshot)
@@ -867,18 +1060,70 @@ def close_round_command(paths: Paths) -> dict[str, Any]:
                 lineage_id,
                 shortlist,
             )
+        base_sequence = snapshot['sequence']
         snapshot = campaign.close_round(snapshot, results, decisions, evidence_view=view)
         snapshot.pop("last_curate_report", None)
         anchors = {lineage_id: snapshot["lineages"][lineage_id]["anchor"] for lineage_id in pending}
-        commit(paths, snapshot, "round_closed", {"anchors": anchors})
-        report = _write_report(paths, snapshot, view, results, curate, pending)
-        return {
-            "round": snapshot["round"],
-            "stage": snapshot["stage"],
-            "campaign_status": snapshot["campaign_status"],
-            "anchors": anchors,
-            "report": str(report),
-        }
+        return _commit_round_close(paths, snapshot, view, results, curate, pending, anchors,
+            base_sequence=base_sequence, event='round_closed', detail={'anchors': anchors})
+
+
+def _close_transaction_path(paths, snapshot):
+    round_number = (snapshot.get('active_plan') or {}).get('round')
+    return paths.root / 'catalog/round_transactions' / f'round-{round_number:04d}.json' if round_number is not None else None
+
+
+def _commit_round_close(paths, snapshot, view, results, curate, shortlists, anchors, *, base_sequence, event, detail):
+    transaction = {'base_sequence': base_sequence, 'snapshot': snapshot, 'results': results,
+                   'curate': curate, 'shortlists': shortlists, 'anchors': anchors,
+                   'event': event, 'detail': detail}
+    if reviews.enabled(paths.root):
+        write_json(_close_transaction_path(paths, snapshot), transaction)
+    commit(paths, snapshot, event, detail)
+    return _finish_round_close(paths, transaction, view)
+
+
+def _resume_round_close(paths, snapshot, view):
+    path = _close_transaction_path(paths, snapshot)
+    transaction = read_json(path) if path else None
+    if not transaction:
+        return None
+    if transaction.get('result'):
+        return transaction['result']
+    target = transaction['snapshot']
+    if snapshot['sequence'] < target['sequence']:
+        if snapshot['sequence'] != transaction['base_sequence']:
+            raise ProtocolError('round close transaction conflicts with campaign state; inspect before resuming')
+        commit(paths, target, transaction['event'], transaction['detail'])
+    elif snapshot['round'] != target['round']:
+        raise ProtocolError('unfinished round ingestion belongs to a different round')
+    return _finish_round_close(paths, transaction, view)
+
+
+def _finish_round_close(paths, transaction, view):
+    snapshot = transaction['snapshot']
+    report = paths.reports / f"round-{snapshot['round']:04d}.json"
+    if not report.is_file():
+        report = _write_report(paths, snapshot, view, transaction['results'], transaction['curate'], transaction['shortlists'])
+    if reviews.enabled(paths.root):
+        _absorb_research_round(paths, snapshot, view)
+        reviews.finish_round(paths.root, load_snapshot(paths), view, transaction['curate'])
+    result = {'round': snapshot['round'], 'stage': snapshot['stage'],
+              'campaign_status': snapshot['campaign_status'], 'anchors': transaction['anchors'],
+              'report': str(report)}
+    if reviews.enabled(paths.root):
+        transaction['result'] = result
+        write_json(_close_transaction_path(paths, snapshot), transaction)
+    return result
+
+
+def _absorb_research_round(paths, snapshot, view):
+    direction = snapshot.get('research_direction') or {}
+    if reviews.enabled(paths.root) and direction.get('selected_lineage'):
+        replicas = {nid: {str(seed): read_json(paths.root / 'replicas' / nid / f'seed-{seed}.json')
+            for seed in snapshot['settings']['search_seeds']
+            if (paths.root / 'replicas' / nid / f'seed-{seed}.json').is_file()} for nid in view['nodes']}
+        research.ResearchStore(paths.root, direction['selected_lineage'], catalog.settings(paths.root)).absorb(snapshot['tickets'], view['nodes'], replicas)
 
 
 def _anchor_decision(
@@ -897,7 +1142,7 @@ def _anchor_decision(
     try:
         return agents.request(
             "anchor_selector",
-                agents.context_for(
+                contexts.compact_context('anchor_selector', agents.context_for(
                     "anchor_selector",
                     current_anchor=shortlist["current_anchor"],
                     eligible_shortlist=shortlist,
@@ -913,7 +1158,7 @@ def _anchor_decision(
                     },
                     curate_view=view["clusters"],
                     active_round_injection=snapshot.get("active_injection"),
-                ),
+                ), paths.root, snapshot, view=view),
                 paths.adapter(),
             )
     except agents.PendingAgentDecision:
@@ -936,7 +1181,7 @@ def _round_results(snapshot: Mapping[str, Any], view: Mapping[str, Any]) -> list
     results = []
     for ticket in snapshot["tickets"].values():
         node_id = ticket.get("node_id")
-        if ticket.get("status") != "completed" or not node_id:
+        if ticket.get("status") not in {"completed", "failed"} or not node_id:
             continue
         results.append(
             {

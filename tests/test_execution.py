@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -220,8 +221,13 @@ class BootstrapSurfaceTest(unittest.TestCase):
                 )
 
     def test_the_legacy_isolation_probe_is_absent(self) -> None:
+        # Inspect shipped and unignored source files, not experiment artifacts,
+        # virtual environments or recycled worktrees on the shared filesystem.
+        names = subprocess.check_output(
+            ['git', 'ls-files', '--cached', '--others', '--exclude-standard', '-z'],
+            cwd=REPO_ROOT, text=True).split('\0')
         for pattern in ("probe_candidate_isolation", "isolation_report_cuda", "isolation-cuda"):
-            self.assertEqual(list(REPO_ROOT.glob(f"**/{pattern}*")), [])
+            self.assertEqual([name for name in names if any(part.startswith(pattern) for part in Path(name).parts)], [])
         for path in self.SHELL + [REPO_ROOT / "evaluate.py", REPO_ROOT / "candidate_execution.py"]:
             text = path.read_text(encoding="utf-8")
             self.assertNotIn("isolation_report", text, f"{path.name} still references an Isolation Report")

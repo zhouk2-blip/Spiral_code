@@ -26,11 +26,13 @@ and gives you the path it prints, `.slots/slot-N.brief.json`. Read that first.
 | `context.molecular_digest.tasks` | per task: the best, worst, final, and initial molecules with their scores, the score span, and string-level counters over everything the optimizer proposed |
 | `focus.artifacts.this_node_trajectories` | the full per-task trajectory files, every proposed molecule in evaluation order |
 | `focus.artifacts.parent_trajectories` | the same for the Parent, your comparison baseline |
-| `focus.parent` | the Parent node with its scores, so you can see whether the chemistry moved with the score |
+| `focus.parent` | the Parent ID and evidence_ref into `context.evidence_view.nodes`, with scores and chemistry |
 
 `context.molecular_digest` is exactly what the protocol validates your citations
 against. Read the full trajectory files freely to form your judgement, but every
-SMILES you quote in `cited_smiles` must appear in the digest.
+SMILES you quote in `cited_smiles` must appear in the digest or in a search
+trajectory listed in `context.citation_trajectory_paths`. Validation checks those
+trusted paths on demand; response-supplied paths are never authority.
 
 Write your JSON to the `response_path` the brief names.
 
@@ -76,8 +78,15 @@ where that matters.
 You never score, rank, select, or judge whether the mechanism activated. Score
 comes from the Evaluation Replicas and activation from `analyze`. Do not invent
 molecules, scores, or counts: every number you cite comes from the digest or the
-trajectories, and every molecule you quote appears in the digest.
+trajectories, and every molecule you quote appears in the digest or the indexed search trajectories.
 
 An objective the trajectories do not cover is reported in
 `tasks_without_trajectories` and you simply omit it. Never describe molecules you
-were not shown."""
+were not shown.
+
+Use `context.comparison` to distinguish complete Child evaluation from complete
+Parent pairing. Published Parent trajectories are authoritative; read legal
+search-seed history through `context.evidence_index`, and explicitly report missing
+paths or absent comparisons. Transferable gaps keep their original source and
+conditions when consumed through the catalog; chemistry association is not
+component attribution."""
