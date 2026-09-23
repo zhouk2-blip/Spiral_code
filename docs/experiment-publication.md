@@ -42,7 +42,7 @@ python3 -B scripts/publish_experiments.py verify-remote
 Repeat `--run-tag`, `--ticket` or `--node-id` to select multiple entries.
 If a manual backfill is interrupted, repeat `publish`; after a completed build,
 `push` resumes its prepared commits. Repeating identical publication is a no-op
-for node branch commits. `--refresh-docs` regenerates method pages without
+for node branch commits and aggregate indexes. `--refresh-docs` regenerates method pages without
 recompressing unchanged artifacts. Publication never runs the evaluator, calls
 an oracle, changes an Anchor or advances a campaign.
 

@@ -149,6 +149,10 @@ class ExperimentBranchesTest(unittest.TestCase):
         write_json(original_response, {'finding': 'Original ticket analysis.'})
         self.args.replace = False; self.args.node_id = None; self.args.ticket = None
         publisher.publish_complete(self.args, self.work)
+        first_publication = publisher.git(self.work / 'repository', 'rev-parse', 'HEAD')
+        repeated = publisher.publish_complete(self.args, self.work)
+        self.assertEqual(repeated['unchanged'], 1)
+        self.assertEqual(publisher.git(self.work / 'repository', 'rev-parse', 'HEAD'), first_publication)
         first = (node / 'result.json').read_bytes()
         replica = 'r0002-00-replication-L01'
         attempt = node / 'attempts' / replica

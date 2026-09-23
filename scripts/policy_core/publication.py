@@ -475,7 +475,7 @@ def write_indexes(export: Path, report: dict, repository_url: str):
         nodes=run['nodes'];write_json(root/'index.json',run)
         overview.append(f'| [{tag}](runs/{tag}/README.md) | {len(nodes)} | {len(run["unpublished"])} |')
         lines=[f'# {tag}', '', '[All runs](../../README.md) · [Machine-readable index](index.json)', '',
-               f'{len(nodes)} archived nodes. Campaign snapshot: `{run["campaign"]}`.', '',
+               f'{len(nodes)} archived nodes. Campaign snapshot: `{json.dumps(run["campaign"],sort_keys=True)}`.', '',
                '| Node | Lineage | Parent | Execution | Seeds | Missing optional artifacts |',
                '| --- | --- | --- | --- | --- | --- |']
         for row in sorted(nodes,key=lambda x:(x.get('lineage_id') or '',x['node_id'])):

@@ -124,7 +124,7 @@ def build(args,work):
     for tag,run in inventory['runs'].items():
         retained={r['node_id']:r for r in report['runs'].get(tag,{}).get('nodes',[])} if selected is not None else {}
         retained.update({row['node_id']:row for row in run['nodes'] if (tag,row['node_id']) in built})
-        result={**run,'nodes':sorted(retained.values(),key=lambda r:r['node_id']),
+        result={**report['runs'].get(tag,{}),**run,'nodes':sorted(retained.values(),key=lambda r:r['node_id']),
                 'unpublished':run['unpublished']+[{'node_id':r['node_id'],'reason':r['reason']} for r in errors if r['run_tag']==tag]}
         report['runs'][tag]=result
     publication.write_indexes(export,report,args.repository_url)
