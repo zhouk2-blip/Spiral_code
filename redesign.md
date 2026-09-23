@@ -187,7 +187,7 @@ An Anchor decision occurs only after:
 
 ### 3.5 Research Ticket and Execution Slot
 
-A **Research Ticket** is a planned action: create a Child, run an ablation, collect missing replica evidence, or perform bounded recovery.
+A **Research Ticket** is a planned action: create a Child, run an ablation, collect missing replica evidence, or repair a failed execution.
 
 An **Execution Slot** is one GPU-backed worker that runs at most one Evaluation Replica at a time. The two quantities must not be conflated:
 
@@ -391,7 +391,7 @@ For each of the sixteen Method Lineages:
 6. The Improve Child runs on seed 0 and must finish `ok`.
 7. Analyze and Curate record the paired result.
 
-The Improve cannot start before the root succeeds. A failed attempt enters bounded Debug/recovery and does not satisfy the pair. If recovery is exhausted, the lineage becomes nonviable and a replacement lineage is created. Discovery requires sixteen successful root-plus-Improve pairs; crashed nodes do not count toward the quota.
+The Improve cannot start before the root succeeds. A failed attempt enters Debug/recovery and does not satisfy the pair. Cumulative recovery attempts are recorded for audit only: they cannot make the lineage nonviable, create a replacement lineage, or advance or end a stage. Normal repair, retries and per-execution timeouts remain in force. The legacy `recovery_attempt_limit` setting is accepted but ignored. Discovery requires sixteen successful root-plus-Improve pairs; crashed nodes do not count toward the quota.
 
 Each lineage contributes one representative:
 

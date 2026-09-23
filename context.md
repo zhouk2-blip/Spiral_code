@@ -49,7 +49,7 @@ A bounded set of Children that share one Anchor and one open research scope befo
 _Avoid_: Generation, chain
 
 **Research Ticket**:
-One planned research action, such as creating a Child, running an ablation, gathering missing replica evidence, or performing bounded recovery. A Research Ticket is scheduled onto an Execution Slot but is not itself a GPU or an Algorithm Node.
+One planned research action, such as creating a Child, running an ablation, gathering missing replica evidence, or repairing a failed execution. A Research Ticket is scheduled onto an Execution Slot but is not itself a GPU or an Algorithm Node.
 _Avoid_: Execution Slot, Algorithm Node, permanent lane
 
 ## Campaign progression

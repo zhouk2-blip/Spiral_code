@@ -70,7 +70,6 @@ _SETTING_DEFAULTS: dict[str, Any] = {
     },
     "deep_research_soft_round_budget": None,
     "degenerate_task_ids": [],
-    "recovery_attempt_limit": 2,
 }
 
 
@@ -101,6 +100,9 @@ def normalize_settings(raw: Mapping[str, Any]) -> dict[str, Any]:
     A production campaign cannot start until every ``supplied`` or
     ``calibrated`` value is present; the precise missing field is named so a
     bootstrap failure is actionable.
+
+    An explicitly supplied legacy ``recovery_attempt_limit`` is retained for
+    frozen settings/hash compatibility, but no longer controls campaign policy.
     """
     if not isinstance(raw, Mapping):
         raise CampaignError("campaign settings must be a JSON object")
@@ -1755,7 +1757,9 @@ def complete_ticket(
             lineage["first_improve_node"] = node_id
         return updated
 
-    # A failed attempt enters bounded recovery. It never satisfies the pair.
+    # Preserve the repair target and historical failure count. The count is
+    # diagnostic only: it must not eliminate a lineage or advance its stage.
+    # A failed attempt never satisfies the Discovery pair.
     lineage["recovery_target"] = node_id
     lineage["recovery_attempts"] = int(lineage["recovery_attempts"]) + 1
     if ticket["kind"] in {"improve", "ablation"} and node_id not in lineage["counted_children"]:
@@ -1763,15 +1767,6 @@ def complete_ticket(
         # cap remains a real bound rather than something failures can evade.
         lineage["counted_children"].append(node_id)
         lineage["children_used"] = int(lineage["children_used"]) + 1
-    limit = int(updated["settings"]["recovery_attempt_limit"])
-    if lineage["recovery_attempts"] > limit:
-        if updated["stage"] == "discovery":
-            lineage["state"] = "nonviable"
-            lineage["nonviable_reason"] = "bounded recovery exhausted"
-            _replace_lineage(updated, lineage)
-        elif updated["stage"] == "development":
-            lineage["state"] = "development_complete"
-            lineage["completion_reason"] = "bounded recovery exhausted"
     return updated
 
 
@@ -1828,14 +1823,6 @@ def open_profile_epoch(
         "opened_at": utc_now(),
     }
     return updated
-
-
-def _replace_lineage(snapshot: dict[str, Any], failed: Mapping[str, Any]) -> None:
-    serial = int(snapshot["lineage_serial"]) + 1
-    snapshot["lineage_serial"] = serial
-    replacement = _lineage_id(serial)
-    snapshot["lineages"][replacement] = _new_lineage(replacement)
-    snapshot["lineages"][failed["lineage_id"]]["replaced_by"] = replacement
 
 
 def round_complete(snapshot: Mapping[str, Any]) -> bool:

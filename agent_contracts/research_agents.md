@@ -123,7 +123,7 @@ rationale and catalog_version through the handoff. `parallel_rationale` explains
 overlap with an already bound intent. `direction` distinguishes add, modify,
 remove, validate and combination. Signatures remain legacy aliases, not identity.
 
-## `debug` — bounded recovery
+## `debug` — failure repair
 
 **Receives** the recorded failure: the run log, the failing objective result,
 and the Candidate stderr.

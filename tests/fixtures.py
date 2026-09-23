@@ -45,7 +45,6 @@ SETTINGS: dict[str, Any] = {
     "base_task_timeout_seconds": 3600,
     "prepare_timeout_seconds": 3600,
     "node_timeout_grace_seconds": 900,
-    "recovery_attempt_limit": 1,
 }
 
 

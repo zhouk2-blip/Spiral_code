@@ -192,6 +192,20 @@ proof of arbitrary code is claimed.
 
 ## Per-ticket handoff and recovery
 
+`recovery_attempts` remains a cumulative audit count of recorded failed attempts,
+including failures before a recovery ticket. It no longer controls lineage
+viability, replacement, stage completion or campaign termination. New campaign
+settings omit `recovery_attempt_limit`; old settings may keep it, but its value
+is ignored. Explicit legacy values remain in frozen settings so their hashes and
+historical references are preserved. No configuration migration is required.
+Existing terminal decisions and experimental records are not rewritten or
+automatically reopened by this change.
+
+Normal repair and retry scheduling remains in place. Each execution still has
+its frozen prepare, task and node timeouts. Failed Children still consume the
+normal Child allowance, and research budget admission and human gates still
+apply independently of the diagnostic counter.
+
 `brief` returns an immutable request path, a `phase` and an `intent_hash`.
 Give that path to the role. After `bind-intent`, use the returned apply brief;
 the earlier plan request remains unchanged. The runner checks the run, ticket,

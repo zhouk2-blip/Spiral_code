@@ -307,7 +307,9 @@
         },
         "recovery_attempt_limit": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "deprecated": true,
+          "description": "Legacy compatibility only. Retained when supplied to preserve frozen settings and hashes; ignored for retries, lineage viability, phase progression and termination."
         }
       }
     },

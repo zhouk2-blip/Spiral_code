@@ -141,6 +141,11 @@ seed panel, or any evaluator internal.
   with its oracle and resource receipts, plus the Analyze report. It computes the
   aggregate evidence, the two result fields, and the immutable Curate
   observation, then releases the slot.
+- Failed attempts retain their repair target and cumulative `recovery_attempts`
+  for audit. That counter cannot eliminate or replace a lineage, complete a
+  stage, or terminate a campaign. The legacy `recovery_attempt_limit` setting is
+  accepted but ignored. Normal repair and retry paths, per-execution timeouts,
+  Child allowances, and budget admission checks still apply.
 - `graph_policy.py close-round` runs Curate, freezes the Eligible Shortlist,
   consults the Anchor Selector, applies the decision or the fallback, advances
   Layer and stage state, and writes the round report.

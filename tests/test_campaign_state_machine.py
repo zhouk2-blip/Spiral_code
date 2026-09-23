@@ -1,6 +1,7 @@
 """State-machine coverage: legal transitions, quotas, gates, and human control."""
 from __future__ import annotations
 
+import copy
 import json
 import unittest
 from pathlib import Path
@@ -33,7 +34,10 @@ class CampaignStateMachineTest(unittest.TestCase):
         second = self.campaign.plan()
         self.assertTrue(all(ticket["kind"] == "improve" for ticket in second["tickets"]))
 
-    def test_failed_root_retries_then_makes_the_lineage_nonviable(self) -> None:
+    def test_failed_root_keeps_repairing_beyond_a_legacy_recovery_limit(self) -> None:
+        self.campaign, handle = fixtures.temporary_campaign(recovery_attempt_limit=1)
+        self.addCleanup(handle.cleanup)
+        original_lineages = set(self.campaign.snapshot['lineages'])
         work_plan = self.campaign.plan()
         ticket = work_plan["tickets"][0]
         self.campaign.bind_proposal(ticket)
@@ -46,13 +50,41 @@ class CampaignStateMachineTest(unittest.TestCase):
             self.campaign.bind_proposal(other)
             self.campaign.complete(other)
         self.campaign.close()
+        for status in ('retryable', 'buggy', 'retryable', 'ok'):
+            recovery = self.campaign.plan()
+            repair = next(item for item in recovery['tickets'] if item['lineage_id'] == ticket['lineage_id'])
+            self.assertEqual(repair['kind'], 'recovery')
+            self.assertEqual(repair['parent_node_id'], self.campaign.snapshot['lineages'][ticket['lineage_id']]['recovery_target'])
+            repaired_node = self.campaign.complete(repair, status=status)
+            for other in recovery['tickets']:
+                if other['ticket_id'] != repair['ticket_id']:
+                    self.campaign.complete(other)
+            lineage = self.campaign.snapshot['lineages'][ticket['lineage_id']]
+            self.assertEqual(lineage['state'], 'discovery_active')
+            self.assertFalse(lineage.get('replaced_by'))
+            self.assertEqual(set(self.campaign.snapshot['lineages']), original_lineages)
+            self.campaign.close()
+        lineage = self.campaign.snapshot['lineages'][ticket['lineage_id']]
+        self.assertEqual(lineage['recovery_attempts'], 4)
+        self.assertEqual(lineage['root_node'], repaired_node)
+        self.assertIsNone(lineage['recovery_target'])
+
+        # A later Improve failure shares the historical counter but still gets
+        # a structural repair after the root has already recovered successfully.
+        improvement = self.campaign.plan()
+        for child in improvement['tickets']:
+            self.campaign.complete(child, status='buggy' if child['lineage_id'] == ticket['lineage_id'] else 'ok')
+        self.campaign.close()
         recovery = self.campaign.plan()
-        repair = next(item for item in recovery["tickets"] if item["lineage_id"] == ticket["lineage_id"])
-        self.assertEqual(repair["kind"], "recovery")
-        self.campaign.complete(repair, status="buggy")
-        lineage = self.campaign.snapshot["lineages"][ticket["lineage_id"]]
-        self.assertEqual(lineage["state"], "nonviable")
-        self.assertTrue(lineage["replaced_by"], "an exhausted lineage is replaced, not abandoned")
+        repair = next(t for t in recovery['tickets'] if t['lineage_id'] == ticket['lineage_id'])
+        self.assertEqual((repair['kind'], repair['role']), ('recovery', 'structural'))
+        for child in recovery['tickets']:
+            self.campaign.complete(child)
+        self.campaign.close()
+        self.campaign.run_discovery()
+        self.assertEqual(self.campaign.snapshot['stage'], 'development')
+        self.assertEqual(self.campaign.snapshot['lineages'][ticket['lineage_id']]['recovery_attempts'], 5)
+        self.assertEqual(set(self.campaign.snapshot['lineages']), original_lineages)
 
     def test_top_k_screen_retains_exactly_the_survivor_count(self) -> None:
         self.campaign.run_discovery()
@@ -70,6 +102,71 @@ class CampaignStateMachineTest(unittest.TestCase):
             self.assertFalse(hidden & set(node["evaluations"]))
 
     # -- Development ------------------------------------------------------
+
+    def test_failed_children_do_not_end_development_at_the_recovery_limit(self) -> None:
+        self.campaign, handle = fixtures.temporary_campaign(recovery_attempt_limit=1)
+        self.addCleanup(handle.cleanup)
+        self.campaign.run_discovery()
+        for ticket in self.campaign.plan()['tickets']:
+            self.campaign.bind_blueprint(ticket)
+        self.campaign.close()
+        anchors = {lid: l['anchor'] for lid, l in self.campaign.snapshot['lineages'].items()
+                   if l['state'] == 'development_active'}
+        profile = campaign.stage_profile(self.campaign.snapshot, 'development')
+        for ticket in self.campaign.plan()['tickets']:
+            self.campaign.complete(ticket, status='retryable')
+        for lid in anchors:
+            lineage = self.campaign.snapshot['lineages'][lid]
+            self.assertEqual(lineage['recovery_attempts'], 2)
+            self.assertEqual(lineage['state'], 'development_active')
+            self.assertEqual(lineage['children_used'], 2, 'Failed Children still use the normal experiment allowance.')
+            self.assertEqual(lineage['anchor'], anchors[lid])
+        self.campaign.close()
+        self.assertEqual(self.campaign.snapshot['campaign_status'], 'development')
+        followup = self.campaign.plan()
+        self.assertEqual({t['lineage_id'] for t in followup['tickets']}, set(anchors))
+        self.assertEqual(campaign.stage_profile(self.campaign.snapshot, 'development'), profile)
+        for ticket in followup['tickets']:
+            self.campaign.complete(ticket, macro=.6)
+        self.campaign.close()
+        self.campaign.run_development()
+        self.assertEqual(self.campaign.snapshot['campaign_status'], 'awaiting_human_selection')
+        self.assertTrue(all(self.campaign.snapshot['lineages'][lid]['completion_reason'] != 'bounded recovery exhausted'
+                            for lid in anchors))
+
+    def test_frozen_failure_counter_does_not_end_active_lineage(self) -> None:
+        for limit in (None, 0, 1, 2):
+            with self.subTest(legacy_limit=limit):
+                overrides = {} if limit is None else {'recovery_attempt_limit': limit}
+                instance, handle = fixtures.temporary_campaign(**overrides)
+                self.addCleanup(handle.cleanup)
+                if limit is None:
+                    self.assertNotIn('recovery_attempt_limit', instance.snapshot['settings'])
+                ticket = instance.plan()['tickets'][0]
+                instance.bind_proposal(ticket)
+                lid = ticket['lineage_id']
+                instance.snapshot['lineages'][lid]['recovery_attempts'] = 100
+                frozen = json.loads(json.dumps(instance.snapshot))
+                before = copy.deepcopy(frozen)
+                updated = campaign.complete_ticket(frozen, ticket['ticket_id'], 'n-aaaaaaaaaaaa', 'buggy')
+                self.assertEqual(frozen, before, 'Historical input snapshots remain immutable.')
+                self.assertEqual(updated['settings'], before['settings'])
+                self.assertEqual(updated['settings_hash'], before['settings_hash'])
+                self.assertEqual(updated['lineages'][lid]['recovery_attempts'], 101)
+                self.assertEqual(updated['lineages'][lid]['state'], 'discovery_active')
+                self.assertEqual(len(updated['lineages']), len(before['lineages']))
+
+    def test_loading_historical_terminal_decisions_does_not_reopen_them(self) -> None:
+        historical = copy.deepcopy(self.campaign.snapshot)
+        lineage = next(iter(historical['lineages'].values()))
+        for state, field in (('nonviable', 'nonviable_reason'), ('development_complete', 'completion_reason')):
+            lineage.update(state=state, recovery_attempts=100)
+            lineage[field] = 'bounded recovery exhausted'
+            loaded = campaign.advance(json.loads(json.dumps(historical)))
+            restored = loaded['lineages'][lineage['lineage_id']]
+            self.assertEqual(restored['state'], state)
+            self.assertEqual(restored[field], 'bounded recovery exhausted')
+            self.assertEqual(restored['recovery_attempts'], 100)
 
     def test_development_needs_a_blueprint_before_any_wave(self) -> None:
         self.campaign.run_discovery()
@@ -413,6 +510,18 @@ class CampaignStateMachineTest(unittest.TestCase):
         self.assertEqual(settings["search_seeds"], [0, 1, 2])
         self.assertEqual(len(settings["confirmation_seeds"]), 3)
         self.assertEqual(settings["oracle_budget_per_task"], 300)
+        self.assertNotIn('recovery_attempt_limit', settings)
+
+    def test_legacy_recovery_setting_is_preserved_on_normalization(self) -> None:
+        for limit in (0, 1, 2):
+            with self.subTest(legacy_limit=limit):
+                raw = fixtures.settings(recovery_attempt_limit=limit)
+                before = copy.deepcopy(raw)
+                frozen = campaign.normalize_settings(raw)
+                self.assertEqual(raw, before)
+                self.assertEqual(frozen['recovery_attempt_limit'], limit)
+                self.assertEqual(campaign.normalize_settings(frozen), frozen)
+                self.assertEqual(campaign.settings_hash(campaign.normalize_settings(frozen)), campaign.settings_hash(frozen))
 
 
 if __name__ == "__main__":
