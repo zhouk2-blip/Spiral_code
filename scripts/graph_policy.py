@@ -13,6 +13,8 @@ import contextlib
 import fcntl
 import json
 import re
+import subprocess
+import shutil
 import sys
 from pathlib import Path
 from typing import Any, Iterator, Mapping, Sequence
@@ -40,6 +42,7 @@ from scripts.policy_core import (  # noqa: E402
     contexts,
     research,
     reviews,
+    handoffs,
 )
 
 
@@ -76,12 +79,17 @@ class Paths:
 def campaign_lock(paths: Paths) -> Iterator[None]:
     paths.root.mkdir(parents=True, exist_ok=True)
     paths.lock.touch(exist_ok=True)
-    with paths.lock.open("r+", encoding="utf-8") as handle:
+    paths.slots.mkdir(parents=True, exist_ok=True)
+    with (paths.slots / '.handoff.lock').open('a+b') as shared, paths.lock.open("r+", encoding="utf-8") as handle:
+        # Slot files are shared across runs; serialize metadata handoffs across
+        # campaign locks as well. No evaluator or semantic wait holds this lock.
+        fcntl.flock(shared.fileno(), fcntl.LOCK_EX)
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
         try:
             yield
         finally:
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            fcntl.flock(shared.fileno(), fcntl.LOCK_UN)
 
 
 def load_snapshot(paths: Paths) -> dict[str, Any]:
@@ -159,7 +167,7 @@ def sync_command(paths: Paths) -> dict[str, Any]:
         snapshot = load_snapshot(paths)
         pool = execution.SlotPool(paths.slots, snapshot["settings"]["assigned_gpu_ids"])
         pool.register()
-        recovered = execution.recover(pool, paths.slots)
+        recovered = execution.recover(pool, paths.slots, run_tag=paths.run_tag, settings_hash=snapshot['settings_hash'])
         view = paths.ledger().view("campaign", snapshot)
         commit(paths, snapshot, "campaign_synced", {"recovered_slots": recovered})
         return {
@@ -312,6 +320,15 @@ def plan_command(paths: Paths) -> dict[str, Any]:
 def next_command(paths: Paths, slot: int) -> dict[str, Any]:
     with campaign_lock(paths):
         snapshot = load_snapshot(paths)
+        old = read_json(paths.slots / f'slot-{slot}.ticket.json', {})
+        if (old.get('run_tag') not in (None, paths.run_tag) or
+                (old and old.get('run_tag') is None and
+                 old.get('stage_profile', {}).get('settings_hash') != snapshot['settings_hash'])):
+            raise ProtocolError('slot still belongs to another run; reconcile its owner first')
+        if (paths.slots / f'slot-{slot}.blueprint.json').exists():
+            raise ProtocolError('slot has an interrupted Blueprint binding; repeat bind-blueprint first')
+        if (paths.slots / f'slot-{slot}.finalized.json').exists() or (paths.repo / '.worktrees' / f'slot-{slot}').exists():
+            raise ProtocolError('slot has unfinished cleanup; finalize its previous ticket first')
         snapshot, ticket = campaign.reserve_ticket(snapshot, slot)
         stage = "confirmation" if snapshot["campaign_status"] == "confirmation_pending" else ticket["stage"]
         profile = campaign.stage_profile(
@@ -320,12 +337,14 @@ def next_command(paths: Paths, slot: int) -> dict[str, Any]:
         pool = execution.SlotPool(paths.slots, snapshot["settings"]["assigned_gpu_ids"])
         pool.claim(slot, ticket["ticket_id"], ticket["seeds"][0] if ticket["seeds"] else -1)
         reservation = {
+            "run_tag": paths.run_tag,
             "ticket": ticket,
             "stage_profile": profile,
             "gpu_id": pool.gpu_ids[slot],
             "profile_epoch": (snapshot.get("profile_epoch") or {}).get("epoch"),
         }
         write_json(paths.slots / f"slot-{slot}.ticket.json", reservation)
+        (paths.slots / f'slot-{slot}.brief.json').unlink(missing_ok=True)
         commit(paths, snapshot, "ticket_reserved", {"ticket_id": ticket["ticket_id"], "slot": slot})
         return reservation
 
@@ -342,9 +361,8 @@ def _raw_agent_context(
 ) -> dict[str, Any]:
     """Build the context one research role is judged against.
 
-    The brief the subagent reads and the context the protocol validates against
-    are the same object, so an agent can never be rejected for missing evidence
-    it was never shown.
+    Briefs and validation share this role contract. Binding also rechecks the
+    reservation and newer parallel intents against the current campaign state.
     """
     lineage_id = str(ticket["lineage_id"])
     settings = snapshot["settings"]
@@ -370,15 +388,15 @@ def _raw_agent_context(
             evidence_view=view,
         )
     if role == "analyze":
+        molecular, molecular_path = handoffs.report(paths, ticket, 'molecular')
         return agents.context_for(
             "analyze",
             node_id=node_id,
             research_intent=ticket.get("research_intent") or view['nodes'].get(reused_node(ticket), {}).get('research_intent'),
             # The molecular assessment, when this ticket already has one, so the
             # finding can speak about the chemistry as well as the mechanism.
-            molecular_assessment=read_json(
-                paths.root / "responses" / f"{ticket['ticket_id']}-molecular.json"
-            ),
+            molecular_assessment=molecular,
+            molecular_report_path=str(molecular_path),
         )
     if role == "molecular":
         return agents.context_for(
@@ -420,15 +438,17 @@ def agent_context(paths, snapshot, ticket, role, ledger, view, *, node_id=None):
         if slot is not None:
             reservation = read_json(paths.slots / f'slot-{int(slot)}.ticket.json', {})
             staging = paths.repo / '.worktrees' / f'slot-{int(slot)}' / 'runs/staging'
-            result['citation_trajectory_paths'] = [str(p) for seed in snapshot['settings']['search_seeds']
-                for p in sorted((staging / f'seed-{seed}' / 'trajectories').glob('*.jsonl'))]
-            for seed, summary in execution.iter_summaries(staging):
+            result['citation_trajectory_paths'] = handoffs.trajectories(
+                handoffs.active_seed_dirs(paths, ticket, snapshot['settings']['search_seeds']))
+            for seed in ticket['seeds']:
                 if seed in snapshot['settings']['search_seeds']:
-                    replicas[str(seed)] = execution.replica_from_summary(summary, seed=seed, slot=slot,
-                        gpu_id=reservation.get('gpu_id', slot), profile=reservation['stage_profile'],
-                        artifact_dir=staging / f'seed-{seed}')
-                    if (staging / 'requirements.lock').is_file():
-                        replicas[str(seed)]['environment_lock_hash'] = catalog.sha256(staging / 'requirements.lock')
+                    replica = execution.replica_from_artifacts(staging / f'seed-{seed}', seed=seed,
+                        slot=slot, gpu_id=reservation['gpu_id'], profile=reservation['stage_profile'],
+                        run_tag=paths.run_tag, ticket_id=ticket['ticket_id'])
+                    if replica:
+                        replicas[str(seed)] = replica
+                        if (staging / 'requirements.lock').is_file():
+                            replica['environment_lock_hash'] = catalog.sha256(staging / 'requirements.lock')
         result['comparison'] = catalog.comparison({'parent_id': parent_id}, replicas, parent_replicas,
             snapshot['settings']['search_seeds'], snapshot['settings']['minimum_mean_effect_by_stage'][ticket['stage']])
         if reused_node(ticket):
@@ -460,13 +480,7 @@ def molecular_digest(
     slot = ticket.get("slot")
     if slot is None:
         return {"tasks": [], "tasks_without_trajectories": list(settings["task_ids"])}
-    staging = paths.repo / ".worktrees" / f"slot-{int(slot)}" / "runs" / "staging"
-    hidden = {str(seed) for seed in settings["confirmation_seeds"]}
-    seed_dirs = [
-        path
-        for path in sorted(staging.glob("seed-*"))
-        if path.is_dir() and path.name.split("-", 1)[-1] in {str(seed) for seed in settings['search_seeds']}
-    ]
+    seed_dirs = handoffs.active_seed_dirs(paths, ticket, settings['search_seeds'])
     return molecules.node_digest(seed_dirs, tasks=list(settings["task_ids"]))
 
 
@@ -516,22 +530,9 @@ def _raw_agent_focus(
             "parent_evaluations": _seed_artifacts(
                 paths, parent_id, snapshot["settings"]["confirmation_seeds"]
             ),
-            "this_node_evaluations": (
-                sorted(str(path) for path in (worktree / "runs" / "staging").glob("seed-*")
-                       if path.name.split('-', 1)[-1] in {str(s) for s in snapshot['settings']['search_seeds']})
-                if worktree and (worktree / "runs" / "staging").is_dir()
-                else []
-            ),
+            "this_node_evaluations": [str(p) for p in handoffs.active_seed_dirs(paths, ticket, snapshot['settings']['search_seeds'])],
             # The proposed molecules behind the scalar score, one file per task.
-            "this_node_trajectories": (
-                sorted(
-                    str(path)
-                    for path in (worktree / "runs" / "staging").glob("seed-*/trajectories/*.jsonl")
-                    if path.parent.parent.name.split('-', 1)[-1] in {str(s) for s in snapshot['settings']['search_seeds']}
-                )
-                if worktree and (worktree / "runs" / "staging").is_dir()
-                else []
-            ),
+            "this_node_trajectories": handoffs.trajectories(handoffs.active_seed_dirs(paths, ticket, snapshot['settings']['search_seeds'])),
             "parent_trajectories": _trajectory_files(
                 paths, parent_id, snapshot["settings"]["confirmation_seeds"]
             ),
@@ -562,11 +563,14 @@ def agent_focus(paths, snapshot, ticket, role, view):
                                if view['nodes'][nid].get('parent_id') == parent
                                and nid not in {parent, node_id}) if parent else []
     # After publication prefer immutable node artifacts over recycled slot paths.
-    if node_id and (paths.run / 'nodes' / node_id).is_dir():
+    if ticket.get('status') in campaign.TERMINAL_TICKET_STATES and node_id and (paths.run / 'nodes' / node_id).is_dir():
         focus['artifacts']['candidate_source'] = _node_file(paths, node_id, 'optimize.py')
         focus['artifacts']['this_node_evaluations'] = [e['directory'] for e in _seed_artifacts(paths, node_id, snapshot['settings']['confirmation_seeds'])]
         focus['artifacts']['this_node_trajectories'] = _trajectory_files(paths, node_id, snapshot['settings']['confirmation_seeds'])
-    focus['artifact_resolution'] = 'Published node paths are authoritative; staging paths apply only to the active unpublished ticket.'
+    focus['artifact_resolution'] = 'Active ticket evidence comes from its staging seeds; historical evidence uses accepted archived attempts.'
+    if ticket['kind'] == 'blueprint':
+        focus['artifacts']['worktree'] = None
+        focus['artifacts']['candidate_source'] = _node_file(paths, parent, 'optimize.py')
     return contexts.compact_focus(focus)
 
 
@@ -588,28 +592,16 @@ def _trajectory_files(paths: Paths, node_id: Any, hidden: Sequence[int] = ()) ->
     """One published node's per-task trajectories, never a Confirmation Seed."""
     if not node_id:
         return []
-    directory = paths.run / "nodes" / str(node_id)
-    withheld = {str(seed) for seed in hidden}
-    return sorted(
-        str(path)
-        for path in directory.glob("seed-*/trajectories/*.jsonl")
-        if path.parent.parent.name.split("-", 1)[-1] not in withheld
-    )
+    return handoffs.trajectories(handoffs.accepted_seed_dirs(paths, node_id, hidden))
 
 
 def _seed_artifacts(paths: Paths, node_id: Any, hidden: Sequence[int] = ()) -> list[dict[str, str]]:
     """Resolve a node's per-seed output, never revealing a Confirmation Seed."""
     if not node_id:
         return []
-    directory = paths.run / "nodes" / str(node_id)
-    if not directory.is_dir():
-        return []
-    withheld = {str(seed) for seed in hidden}
     seeds = []
-    for seed_dir in sorted(directory.glob("seed-*")):
+    for seed_dir in handoffs.accepted_seed_dirs(paths, node_id, hidden):
         label = seed_dir.name.split("-", 1)[1]
-        if label in withheld:
-            continue
         entry = {"seed": label, "directory": str(seed_dir)}
         for name in ("summary.json", "run.log"):
             if (seed_dir / name).is_file():
@@ -624,9 +616,14 @@ def brief_command(paths: Paths, slot: int, role: str | None = None) -> dict[str,
     ``plan`` and ``close-round`` write their own briefs for the campaign-wide
     roles. This covers the roles bound to one Research Ticket.
     """
-    reservation = read_json(paths.slots / f"slot-{int(slot)}.ticket.json")
-    if not isinstance(reservation, dict):
-        raise ProtocolError(f"slot {slot} holds no reserved ticket")
+    with campaign_lock(paths):
+        snapshot = load_snapshot(paths)
+        reservation = handoffs.reservation(paths, snapshot, slot)
+        return _write_brief(paths, snapshot, reservation, role)
+
+
+def _write_brief(paths, snapshot, reservation, role=None):
+    slot = int(reservation['ticket']['slot'])
     ticket = reservation["ticket"]
     resolved = role or (
         "blueprint" if ticket["kind"] == "blueprint" else INTENT_ROLE.get(str(ticket["kind"]))
@@ -635,7 +632,6 @@ def brief_command(paths: Paths, slot: int, role: str | None = None) -> dict[str,
         raise ProtocolError(
             f"a {ticket['kind']} ticket re-runs an existing Algorithm Node and needs no subagent"
         )
-    snapshot = load_snapshot(paths)
     ledger = paths.ledger()
     view = ledger.view("campaign", snapshot)
     node_id = None
@@ -661,13 +657,25 @@ def brief_command(paths: Paths, slot: int, role: str | None = None) -> dict[str,
         "response_path": str(paths.root / "responses" / f"{ticket['ticket_id']}-{resolved}.json"),
         "requested_at": utc_now(),
     }
+    phase = ('apply' if ticket.get('research_intent') else 'plan') if resolved in {'draft', 'improve', 'debug'} else 'assess'
+    brief['phase'] = phase
+    brief['run_tag'] = paths.run_tag
+    brief['intent_hash'] = canonical_hash(ticket['research_intent']) if ticket.get('research_intent') else None
+    revision = canonical_hash({k: v for k, v in brief.items() if k != 'requested_at'})[:16]
+    request_path = paths.root / 'requests' / f"{ticket['ticket_id']}-{resolved}-{phase}-{revision}.json"
+    brief['request_path'] = str(request_path)
     path = paths.slots / f"slot-{int(slot)}.brief.json"
     write_json(path, brief)
+    if not request_path.exists():
+        write_json(request_path, brief)
     write_json(paths.root / "requests" / f"{ticket['ticket_id']}-{resolved}.json", brief)
     return {
         "role": resolved,
         "ticket_id": ticket["ticket_id"],
-        "brief": str(path),
+        "brief": str(request_path),
+        "slot_brief": str(path),
+        "phase": phase,
+        "intent_hash": brief['intent_hash'],
         "response_path": brief["response_path"],
     }
 
@@ -676,6 +684,9 @@ def bind_idea_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[st
     with campaign_lock(paths):
         snapshot = campaign.advance(load_snapshot(paths))
         ticket = require_ticket(snapshot, ticket_id)
+        handoffs.active_ticket(paths, snapshot, ticket_id)
+        if ticket['kind'] != 'draft':
+            raise ProtocolError('only a draft ticket can bind a method proposal')
         ledger = paths.ledger()
         context = agent_context(
             paths, snapshot, ticket, "idea", ledger, ledger.view("campaign", snapshot)
@@ -698,6 +709,7 @@ def bind_intent_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[
     with campaign_lock(paths):
         snapshot = campaign.advance(load_snapshot(paths))
         ticket = require_ticket(snapshot, ticket_id)
+        handoffs.active_ticket(paths, snapshot, ticket_id)
         ledger = paths.ledger()
         view = ledger.view("campaign", snapshot)
         role = INTENT_ROLE.get(str(ticket["kind"]))
@@ -749,6 +761,11 @@ def bind_intent_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[
                 intent.setdefault('direction', 'remove')
             catalog.check_revisit(release, ticket, intent)
             agents.validate(role, intent, context)
+        staged = handoffs.staging(paths, ticket)
+        has_execution = staged and any(
+            list(staged.glob(pattern)) for pattern in ('seed-*/summary.json', 'seed-*/execution.json'))
+        if has_execution and canonical_hash(ticket.get('research_intent')) != canonical_hash(intent):
+            raise ProtocolError('cannot change the registered intent after evaluation evidence exists')
         ticket["research_intent"] = intent
         ticket["status"] = "running"
         if ticket.get("slot") is not None:
@@ -763,20 +780,64 @@ def bind_intent_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[
             "intent_bound",
             {"ticket_id": ticket_id, "mechanism": intent["mechanism"][:120]},
         )
-        return {"ticket_id": ticket_id, "research_intent": intent}
+        refreshed = _write_brief(paths, snapshot, reservation, role)
+        return {"ticket_id": ticket_id, "research_intent": intent, **refreshed}
+
+
+def _cleanup_blueprint_slot(paths, ticket):
+    slot = ticket.get('slot')
+    if slot is None:
+        return
+    worktree = paths.repo / '.worktrees' / f'slot-{slot}'
+    if worktree.exists():
+        if any((worktree / 'runs/staging').glob('seed-*')):
+            raise ProtocolError('Blueprint slot unexpectedly contains evaluation artifacts; preserve it for inspection')
+        if (worktree / '.git').exists():
+            subprocess.run(['git', '-C', str(paths.repo), 'worktree', 'remove', '--force', str(worktree)],
+                           check=True, capture_output=True, text=True)
+        else:
+            shutil.rmtree(worktree)
+    for suffix in ('ticket.json', 'brief.json', 'state'):
+        (paths.slots / f'slot-{slot}.{suffix}').unlink(missing_ok=True)
 
 
 def bind_blueprint_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, Any]:
     with campaign_lock(paths):
-        snapshot = campaign.advance(load_snapshot(paths))
+        snapshot = load_snapshot(paths)
         ticket = require_ticket(snapshot, ticket_id)
+        payload = read_json(input_path) or {}
+        fingerprint = canonical_hash(payload)
+        receipt_path = paths.root / 'blueprint_bindings' / f'{ticket_id}.json'
+        receipt = read_json(receipt_path)
+        marker = paths.slots / f"slot-{ticket.get('slot')}.blueprint.json"
+        if receipt:
+            if receipt['input_hash'] != fingerprint:
+                raise ProtocolError('Blueprint binding retry has a different response fingerprint')
+            if ticket.get('status') == 'completed' and receipt.get('outcome'):
+                if read_json(marker) == {'run_tag': paths.run_tag, 'ticket_id': ticket_id}:
+                    marker.unlink()
+                return {**receipt['outcome'], 'already_bound': True}
+            # Cleanup may already have removed the reservation. The durable
+            # transaction is then the authority, never the response by itself.
+            if canonical_hash(ticket) != receipt['ticket_hash']:
+                raise ProtocolError('interrupted Blueprint binding no longer matches its ticket')
+            reserved = read_json(paths.slots / f"slot-{ticket['slot']}.ticket.json")
+            if reserved:
+                handoffs.active_ticket(paths, snapshot, ticket_id)
+            owner = read_json(paths.slots / f"slot-{ticket['slot']}.json", {})
+            if owner.get('ticket_id') not in (None, ticket_id):
+                raise ProtocolError('Blueprint slot has been reassigned; preserve its current owner')
+        else:
+            handoffs.active_ticket(paths, snapshot, ticket_id)
+        if ticket['kind'] != 'blueprint':
+            raise ProtocolError('only a blueprint ticket can bind a Blueprint')
         lineage_id = str(ticket["lineage_id"])
         lineage = snapshot["lineages"][lineage_id]
         ledger = paths.ledger()
         view = ledger.view("campaign", snapshot)
         context = agent_context(paths, snapshot, ticket, "blueprint", ledger, view)
-        blueprint = agents.validate("blueprint", read_json(input_path) or {}, context)
-        previous = view["blueprints"].get(lineage_id)
+        blueprint = receipt['blueprint'] if receipt else agents.validate("blueprint", payload, context)
+        previous = receipt['previous'] if receipt else view["blueprints"].get(lineage_id)
         carried, _waves = campaign.carry_layer_progress(lineage, blueprint, previous)
         campaign.validate_blueprint(
             blueprint,
@@ -792,6 +853,15 @@ def bind_blueprint_command(paths: Paths, ticket_id: str, input_path: Path) -> di
         snapshot = campaign.apply_blueprint(snapshot, lineage_id, blueprint, previous)
         lineage = snapshot["lineages"][lineage_id]
         ticket = snapshot["tickets"][ticket_id]
+        if not receipt:
+            receipt = {'input_hash': fingerprint, 'ticket_hash': canonical_hash(ticket),
+                       'blueprint': blueprint, 'previous': previous}
+            write_json(receipt_path, receipt)
+        owner = {'run_tag': paths.run_tag, 'ticket_id': ticket_id}
+        if read_json(marker, owner) != owner:
+            raise ProtocolError('Blueprint cleanup marker belongs to another task')
+        write_json(marker, owner)
+        _cleanup_blueprint_slot(paths, ticket)
         ledger.store_blueprint(blueprint)
         ticket["status"] = "completed"
         if ticket.get("slot") is not None:
@@ -799,6 +869,14 @@ def bind_blueprint_command(paths: Paths, ticket_id: str, input_path: Path) -> di
                 int(ticket["slot"])
             )
             snapshot["slot_reservations"].pop(str(ticket["slot"]), None)
+        outcome = {
+            "lineage_id": lineage_id,
+            "blueprint_version": lineage["blueprint_version"],
+            "development_order": blueprint["development_order"],
+            "layer_status": lineage["layer_status"],
+            "layer_waves": lineage["layer_waves"],
+        }
+        write_json(receipt_path, {**receipt, 'outcome': outcome})
         commit(
             paths,
             snapshot,
@@ -810,13 +888,8 @@ def bind_blueprint_command(paths: Paths, ticket_id: str, input_path: Path) -> di
                 "revision_of": (previous or {}).get("blueprint_version"),
             },
         )
-        return {
-            "lineage_id": lineage_id,
-            "blueprint_version": lineage["blueprint_version"],
-            "development_order": blueprint["development_order"],
-            "layer_status": lineage["layer_status"],
-            "layer_waves": lineage["layer_waves"],
-        }
+        marker.unlink(missing_ok=True)
+        return outcome
 
 
 def assemble_command(paths: Paths, slot: int) -> dict[str, Any]:
@@ -825,9 +898,13 @@ def assemble_command(paths: Paths, slot: int) -> dict[str, Any]:
     Receipts are derived here from the frozen stage profile, so a replica can
     never be described by anything except what the evaluator actually produced.
     """
-    reservation = read_json(paths.slots / f"slot-{slot}.ticket.json")
-    if not isinstance(reservation, dict):
-        raise ProtocolError(f"slot {slot} holds no reserved ticket")
+    with campaign_lock(paths):
+        return _assemble(paths, slot)
+
+
+def _assemble(paths, slot):
+    snapshot = load_snapshot(paths)
+    reservation = handoffs.reservation(paths, snapshot, slot)
     ticket = reservation["ticket"]
     profile = reservation["stage_profile"]
     staging = paths.repo / ".worktrees" / f"slot-{slot}" / "runs" / "staging"
@@ -837,19 +914,18 @@ def assemble_command(paths: Paths, slot: int) -> dict[str, Any]:
         raise ProtocolError(f"slot {slot} has no optimize.py to hash")
 
     replicas = []
-    for seed, summary in execution.iter_summaries(staging):
-        replicas.append(
-            execution.replica_from_summary(
-                summary,
-                seed=seed,
-                slot=slot,
-                gpu_id=int(reservation.get("gpu_id", slot)),
-                profile=profile,
-                artifact_dir=staging / f"seed-{seed}",
-            )
-        )
+    extra = {int(p.name.split('-', 1)[1]) for p in staging.glob('seed-*')
+             if p.is_dir() and p.name.split('-', 1)[1].isdigit()} - set(ticket['seeds'])
+    if extra:
+        raise ProtocolError(f'staging contains seeds outside the ticket: {sorted(extra)}')
+    for seed in ticket['seeds']:
+        replica = execution.replica_from_artifacts(staging / f'seed-{seed}', seed=seed,
+            slot=slot, gpu_id=reservation['gpu_id'], profile=profile,
+            run_tag=paths.run_tag, ticket_id=ticket['ticket_id'])
+        if replica:
+            replicas.append(replica)
     if not replicas:
-        raise ProtocolError(f"slot {slot} produced no evaluator summary")
+        raise ProtocolError(f"slot {slot} produced no evaluator summary or trusted failure receipt")
     missing = sorted(set(ticket["seeds"]) - {item["seed"] for item in replicas})
     if missing:
         raise ProtocolError(f"slot {slot} is missing Evaluation Replicas for seeds {missing}")
@@ -863,17 +939,26 @@ def assemble_command(paths: Paths, slot: int) -> dict[str, Any]:
         intent = target.get("research_intent")
     if intent is None:
         raise ProtocolError(f"ticket {ticket['ticket_id']} has no bound Research Intent")
+    analysis, _ = handoffs.report(paths, ticket, 'analyze')
+    molecular, _ = handoffs.report(paths, ticket, 'molecular')
     result = execution.completed_result(
         ticket,
         source=source.read_bytes(),
         dependency_lock=lock.read_bytes() if lock.is_file() else b"",
         research_intent=intent,
         replicas=replicas,
-        analysis=read_json(staging / "analysis.json"),
-        molecular=read_json(staging / "molecular.json")
-        or read_json(paths.root / "responses" / f"{ticket['ticket_id']}-molecular.json"),
+        analysis=analysis,
+        molecular=molecular,
         profile_epoch=epoch,
     )
+    result['run_tag'] = paths.run_tag
+    node_id = evidence.node_id_for(result['code_hash'], epoch)
+    handoffs.archive_replica_refs(paths, result, ticket['ticket_id'], node_id)
+    # Preserve canonical responses in the archive too; consumers used the same
+    # conflict-checked report resolver, so these copies cannot silently diverge.
+    for name, value in (('analysis', analysis), ('molecular', molecular)):
+        if value is not None:
+            write_json(staging / f'{name}.json', value)
     write_json(staging / "result.json", result)
     return {
         "ticket_id": ticket["ticket_id"],
@@ -892,14 +977,19 @@ def record_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, 
         result = read_json(input_path)
         if not isinstance(result, dict):
             raise ProtocolError(f"{input_path} is not a completed-result object")
-        result.setdefault("ticket_id", ticket_id)
-        result.setdefault("lineage_id", ticket["lineage_id"])
-        result.setdefault("stage", ticket["stage"])
-        result.setdefault("parent_node_id", ticket.get("parent_node_id"))
-        result.setdefault("layer_id", ticket.get("layer_id"))
-        result.setdefault("blueprint_version", ticket.get("blueprint_version"))
-        if result.get("research_intent") is None:
-            result["research_intent"] = ticket.get("research_intent")
+        result_hash = canonical_hash(result)
+        receipt_path = paths.root / 'recordings' / f'{ticket_id}.json'
+        prior = read_json(receipt_path)
+        if ticket.get('status') in campaign.TERMINAL_TICKET_STATES:
+            if prior and prior['result_hash'] == result_hash and prior.get('outcome'):
+                return {**prior['outcome'], 'already_recorded': True}
+            raise ProtocolError('completed ticket cannot accept a different or unverified result')
+        frozen = handoffs.active_ticket(paths, snapshot, ticket_id)
+        target = read_json(paths.root / 'nodes' / f'{reused_node(ticket)}.json', {})
+        intent = ticket.get('research_intent') or target.get('research_intent')
+        result = handoffs.validate_result(paths, snapshot, ticket, result, intent, frozen)
+        if result.get('role') != execution._node_role(ticket):
+            raise ProtocolError('result role differs from the frozen intervention')
 
         ledger = paths.ledger()
         succeeded = any(item["execution_status"] == "ok" for item in result["replicas"])
@@ -911,6 +1001,11 @@ def record_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, 
         expected_node_id = evidence.node_id_for(
             str(result["code_hash"]), result.get("profile_epoch")
         )
+        existing = read_json(paths.root / 'nodes' / f'{expected_node_id}.json', {})
+        if existing and existing['lineage_id'] != ticket['lineage_id']:
+            raise ProtocolError('evaluated Algorithm Node belongs to another lineage')
+        if reused_node(ticket) and result['code_hash'] != target.get('code_hash'):
+            raise ProtocolError('replication/baseline changed the inherited implementation')
         if result.get("analysis"):
             agents.validate(
                 "analyze",
@@ -935,10 +1030,16 @@ def record_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, 
                     molecular_digest=molecular_digest(
                         paths, ticket, snapshot["settings"]
                     ),
-                    citation_trajectory_paths=_trajectory_files(paths, expected_node_id, snapshot['settings']['confirmation_seeds']),
+                    citation_trajectory_paths=handoffs.trajectories(handoffs.active_seed_dirs(paths, ticket, snapshot['settings']['search_seeds'])),
                 ),
             )
 
+        if prior and prior['result_hash'] != result_hash:
+            raise ProtocolError('interrupted record has a different result fingerprint')
+        write_json(receipt_path, {'result_hash': result_hash})
+        handoffs.archive_replica_refs(paths, result, ticket_id, expected_node_id, input_path)
+        for replica in result['replicas']:
+            replica['recording_hash'] = result_hash
         node_id = ledger.record(result, snapshot)
         observation = ledger.observe(
             node_id, snapshot, injection=_injection_disposition(snapshot, result)
@@ -958,6 +1059,13 @@ def record_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, 
         )
         if ticket["kind"] == "baseline" and node.get("execution_status") == "ok":
             snapshot = campaign.rebaseline_anchor(snapshot, str(ticket["lineage_id"]), node_id)
+        outcome = {
+            'node_id': node_id, 'code_hash': node.get('code_hash'), 'seeds': node.get('evaluations'),
+            'execution_status': node.get('execution_status'), 'mechanism_result': node.get('mechanism_result'),
+            'anchor_eligibility': node.get('anchor_eligibility'), 'aggregate_score': node.get('aggregate_score'),
+            'observation': observation['node_id'],
+        }
+        write_json(receipt_path, {'result_hash': result_hash, 'outcome': outcome})
         commit(
             paths,
             snapshot,
@@ -970,16 +1078,7 @@ def record_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, 
                 "anchor_eligibility": node.get("anchor_eligibility"),
             },
         )
-        return {
-            "node_id": node_id,
-            "code_hash": node.get("code_hash"),
-            "seeds": node.get("evaluations"),
-            "execution_status": node.get("execution_status"),
-            "mechanism_result": node.get("mechanism_result"),
-            "anchor_eligibility": node.get("anchor_eligibility"),
-            "aggregate_score": node.get("aggregate_score"),
-            "observation": observation["node_id"],
-        }
+        return outcome
 
 
 def _injection_disposition(
@@ -1105,12 +1204,13 @@ def _finish_round_close(paths, transaction, view):
     report = paths.reports / f"round-{snapshot['round']:04d}.json"
     if not report.is_file():
         report = _write_report(paths, snapshot, view, transaction['results'], transaction['curate'], transaction['shortlists'])
+    review_result = None
     if reviews.enabled(paths.root):
         _absorb_research_round(paths, snapshot, view)
-        reviews.finish_round(paths.root, load_snapshot(paths), view, transaction['curate'])
+        review_result = reviews.finish_round(paths.root, load_snapshot(paths), view, transaction['curate'])
     result = {'round': snapshot['round'], 'stage': snapshot['stage'],
               'campaign_status': snapshot['campaign_status'], 'anchors': transaction['anchors'],
-              'report': str(report)}
+              'report': str(report), 'catalog_review': review_result}
     if reviews.enabled(paths.root):
         transaction['result'] = result
         write_json(_close_transaction_path(paths, snapshot), transaction)
@@ -1146,6 +1246,7 @@ def _anchor_decision(
                     "anchor_selector",
                     current_anchor=shortlist["current_anchor"],
                     eligible_shortlist=shortlist,
+                    current_curate_report=snapshot.get('last_curate_report'),
                     stage=snapshot["stage"],
                     global_objective=campaign.global_objective(snapshot),
                     active_layer=_active_layer(snapshot, lineage_id, view),
@@ -1292,13 +1393,7 @@ BACKFILL_PAYLOADS = {
 
 
 def _published_seed_dirs(paths: Paths, node_id: str, hidden: Sequence[int]) -> list[Path]:
-    withheld = {str(seed) for seed in hidden}
-    directory = paths.run / "nodes" / str(node_id)
-    return [
-        path
-        for path in sorted(directory.glob("seed-*"))
-        if path.is_dir() and path.name.split("-", 1)[-1] not in withheld
-    ]
+    return handoffs.accepted_seed_dirs(paths, node_id, hidden)
 
 
 def _backfill_missing(node: Mapping[str, Any]) -> list[str]:
@@ -1365,6 +1460,7 @@ def backfill_brief_command(
                 "stage": node.get("stage"),
                 "lineage_id": node.get("lineage_id"),
                 "molecular_digest": digest,
+                "citation_trajectory_paths": handoffs.trajectories(seed_dirs),
             },
             "artifacts": {
                 "node_dir": str(paths.run / "nodes" / target),
@@ -1447,6 +1543,7 @@ def backfill_apply_command(
                     molecular_digest=molecules.node_digest(
                         seed_dirs, tasks=list(settings["task_ids"])
                     ),
+                    citation_trajectory_paths=handoffs.trajectories(seed_dirs),
                 ),
             )
             changed.append("molecular")

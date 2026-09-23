@@ -10,6 +10,7 @@ cd "$(git rev-parse --show-toplevel)"
 
 N="$1"; run_tag="$2"; seed="$3"; mode="${4:-}"; repo="$PWD"; WT=".worktrees/slot-$N"
 ticket_file=".slots/slot-$N.ticket.json"
+python3 -B scripts/slot_receipts.py check --slot "$N" --run-tag "$run_tag" --seed "$seed" --ready >/dev/null
 candidate_staging="$WT/runs/staging"
 candidate_py="$candidate_staging/.venv/bin/python"
 evaluator_py="$repo/.evaluator-venv/bin/python"
@@ -91,6 +92,8 @@ nohup bash -c '
   cores="$8"; memory="$9"; gpus="${10}"; limit="${11}"; shift 11
   bash "$runner" "$cores" "$memory" "$gpus" "$limit" "$@" > "$log" 2>&1
   code=$?
+  python3 -B "${runner%/*}/slot_receipts.py" parse --slot "$slot" --run-tag "$run_tag" \
+    --ticket "$ticket" --seed "$seed" --exit-code "$code" >> "$log" 2>&1
   printf "run_tag=%s slot=%s ticket=%s seed=%s exit=%s\n" \
     "$run_tag" "$slot" "$ticket" "$seed" "$code" >> "$events"
 ' _ "$repo/scripts/run_with_lease.sh" "$staging/run.log" "$repo/.slots/events.log" \

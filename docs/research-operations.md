@@ -138,6 +138,42 @@ Inactive Layer preservation is a prompt/Analyze obligation beyond the program's
 checks of observable ownership, interfaces and wave budget; no semantic equivalence
 proof of arbitrary code is claimed.
 
+## Per-ticket handoff and recovery
+
+`brief` returns an immutable request path, a `phase` and an `intent_hash`.
+Give that path to the role. After `bind-intent`, use the returned apply brief;
+the earlier plan request remains unchanged. The runner checks the run, ticket,
+seed and intent before evaluation. A changed intent cannot be registered after
+evaluation evidence exists. The shared slot alias is only a convenience pointer.
+
+Molecular and Analyze write to the absolute `response_path` in their briefs.
+Assemble reads these canonical responses and archives them. Legacy staging
+reports remain accepted, but conflicting response/staging copies are rejected.
+Do not retry by changing report copies or fabricating a completed result.
+
+`slot_run.sh` saves a ticket-bound `execution.json` after the process exits.
+The parser accepts timeouts with no summary, including truncated JSON, as failed
+replicas. Unknown scores stay null; unknown oracle consumption does not refund
+the reserved research budget. The exit receipt records a process fact, not a
+mechanism verdict. For manually supervised execution, `slot_parse.sh N RUN_TAG
+SEED EXIT_CODE` records the actual observed exit code. Never invent that code
+to mark an unexecuted seed complete.
+
+Retry `slot_finalize.sh N RUN_TAG` after interrupted finalization. The accepted
+replica records its run-relative `artifact_ref`; same-seed recovery can point to
+`nodes/NODE/attempts/TICKET/seed-N` while preserving the first archive. Recording
+the identical result again does not count another attempt. Keep both the archive
+and `policy/recordings/` receipts when moving a run. Publication retries remain
+separate from evaluation, as described in [experiment publication](experiment-publication.md).
+
+A Blueprint needs no Candidate worktree or environment. If its binding is
+interrupted, repeat the original `bind-blueprint --run-tag RUN_TAG --ticket
+TICKET --input RESPONSE.json` command with the same response. Its journal in
+`policy/blueprint_bindings/` and `.slots/slot-N.blueprint.json` guard cleanup and
+keep the slot unavailable until completion. The retry preserves other tasks;
+do not delete the marker to make the slot appear free. Normal `next` refuses a
+foreign run's slot, unfinished finalization, or incomplete Blueprint cleanup.
+
 ## Before a human opens Research in Depth
 
 Read the build report and unresolved catalog questions. Review the selected

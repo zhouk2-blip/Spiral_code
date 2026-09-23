@@ -27,7 +27,7 @@ The request's `context` holds:
 | `curate_view` | the Mechanism Clusters, which is what `curate_findings_used` must cite |
 | `active_round_injection` | the human's one-round advisory context, or null |
 
-`context` is exactly what the protocol validates your decision against.
+Validation uses the role contract, frozen task identity and catalog version; binding also rechecks current pending intents.
 
 The shortlist is also written to
 `runs/RUN_TAG/policy/shortlists/round-NNNN-<lineage>.json`.
@@ -70,4 +70,8 @@ Use `context.catalog` for specific mechanisms, counterexamples and attribution
 limits, and `context.research_state` for persistent goals and remaining routes.
 Selection eligibility and actual promotion history are distinct from mechanism
 contribution. A new Anchor's changed variants or conditions may invalidate reuse
-of older contribution evidence; identify that gap for the next planning boundary."""
+of older contribution evidence; identify that gap for the next planning boundary.
+
+`context.current_curate_report` carries this round's Curate findings and sourced
+handoffs before selection. The catalog remains pinned to the round version; a
+new interpretation is not an experimental result."""

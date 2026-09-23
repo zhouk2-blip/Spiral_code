@@ -16,16 +16,16 @@ Start with the task and direct evidence in one brief; follow its history index w
 python3 scripts/graph_policy.py brief --run-tag RUN_TAG --slot N --role analyze
 ```
 
-and gives you the path it prints, `.slots/slot-N.brief.json`. Read that first.
+and gives you the immutable request path in the command's `brief` field. Read that file first. The per-slot brief is only a changing convenience alias.
 
 | Field | What it gives you |
 | --- | --- |
 | `ticket`, `stage_profile` | Frozen task, Parent, seeds and evaluation conditions; research links include goal, approach, question, rationale, sources, conditions and catalog version |
 | `focus.parent`, `focus.anchor` | Node identity and `evidence_ref` into `context.evidence_view.nodes`; follow the reference for score and behavior evidence |
 | `focus.siblings`, `focus.lineage_history_ids` | Same-Parent children, separately from the full lineage history |
-| `focus.active_layer`, `context.blueprint` | Development scope and frozen interfaces, when applicable |
+| `focus.active_layer`, `focus.artifacts.blueprint` | Development scope and frozen interfaces, when applicable |
 | `focus.artifacts` | Candidate source and published Parent summaries, logs and trajectories; missing artifacts must be reported |
-| `context.parent_intent`, `context.bound_intent` | Original Parent intent and any already bound task intent |
+| `context.parent_intent`, `context.research_intent` | Original Parent intent and any already bound task intent |
 | `context.evidence_view` | Relevant compact node and legacy cluster summaries; long audit records are indexed |
 | `context.evidence_index` | Valid citation IDs, exact path templates, catalog version and guidance for reading full evidence on demand; search seeds only |
 | `context.catalog` | Specific mechanisms, relevant support and counterexamples, applicability conditions and contribution gaps |
@@ -33,21 +33,24 @@ and gives you the path it prints, `.slots/slot-N.brief.json`. Read that first.
 | `context.pending_intents` | Bound, unfinished same-round work; explain complementary or deliberate overlapping interventions |
 | `context.handoff` | Open questions, removable mechanisms and lessons with their source and status |
 
-`context` is exactly what the protocol validates your decision against. Citations may also name real nodes in `evidence_index.known_node_ids` after reading their indexed artifacts. An excerpt is not the complete audit.
+Validation uses the role contract, frozen task identity and catalog version; binding also rechecks current pending intents. Citations may also name real nodes in `evidence_index.known_node_ids` after reading their indexed artifacts. An excerpt is not the complete audit.
 
 Write your JSON to the `response_path` the brief names.
 
 For this role the brief is written after every seed has run, so
 `focus.artifacts.this_node_evaluations` lists this node's own `seed-N`
 directories with their `summary.json`, `tasks/`, `trajectories/`, and logs.
-`focus.artifacts.parent_evaluations` gives the same for the Parent, which is
-your comparison baseline. `context.node_id` is the node you must name, and
+`focus.artifacts.parent_evaluations` is a list of objects with `.directory`,
+`.summary`, `.run` and `.seed`, resolving the Parent's accepted attempts. A root
+has no Parent; report that comparison as unavailable. `context.node_id` is the node you must name, and
 `context.research_intent` holds the observables you must measure.
 
 ## What to do
 
 1. Measure every observable in `context.research_intent.activation_observables`,
-   on this node and on the Parent. Report the observed direction for each.
+   on this node and, when present, on the Parent. For roots use the registered
+   absolute or qualitative criteria and mark Parent values unavailable. Report
+   the observed direction and measurement gaps for each.
 2. Decide `mechanism_result`:
    - `confirmed` if the mechanism ran and the observables moved as predicted;
    - `refuted` if the mechanism did not activate;
@@ -126,7 +129,12 @@ counterexample in direct_behavior. Local activation alone never proves contribut
 Separate not_measured from undetermined and counterexample. Preserve numerical
 values, Parent values, matched seeds, deltas and applicable thresholds; preserve
 checkable qualitative criteria without inventing a universal threshold. Use
-`context.comparison` for the actual code-Parent pairing and profile mismatches.
+`context.comparison.baseline_type` to distinguish a code-Parent comparison,
+same-node replication and a same-code profile baseline. For replication,
+`context.code_parent_comparison`, when present, separately compares the original
+code Parent. Replication and baseline are additional evaluations, not a new
+mechanism intervention. Read `context.molecular_report_path` for the complete
+Molecular report when its inline summary omits relevant details.
 An incomplete Parent panel does not become a complete comparison because the Child
 has three seeds. A timeout is not itself a mechanism refutation. A removal that
 improves scores can support negative contribution of the removed component under

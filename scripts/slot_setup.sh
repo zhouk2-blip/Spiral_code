@@ -7,13 +7,10 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
-UV_BIN="$(command -v uv || true)"
-if [ -z "$UV_BIN" ] && [ -x "${HOME}/.local/bin/uv" ]; then UV_BIN="${HOME}/.local/bin/uv"; fi
-[ -n "$UV_BIN" ] || { echo "slot_setup: uv is required" >&2; exit 1; }
-
 N="$1"; run_tag="$2"; WT=".worktrees/slot-$N"; ticket_file=".slots/slot-$N.ticket.json"
 [ ! -e "$WT" ] || { echo "slot_setup: occupied slot $N" >&2; exit 1; }
 [ -s "$ticket_file" ] || { echo "slot_setup: slot $N has no reserved ticket" >&2; exit 1; }
+python3 -B scripts/slot_receipts.py check --slot "$N" --run-tag "$run_tag" >/dev/null
 
 mapfile -t ticket < <(python3 -c '
 import json, sys
@@ -27,6 +24,14 @@ print(ticket["lineage_id"])
 print(ticket.get("node_id") or ticket.get("parent_node_id") or "")
 ' "$ticket_file")
 ticket_id="${ticket[0]}"; kind="${ticket[1]}"; lineage="${ticket[2]}"; parent_node="${ticket[3]}"
+if [ "$kind" = blueprint ]; then
+  echo "slot_setup: Blueprint reads archived source; no worktree or environment is needed"
+  exit 0
+fi
+
+UV_BIN="$(command -v uv || true)"
+if [ -z "$UV_BIN" ] && [ -x "${HOME}/.local/bin/uv" ]; then UV_BIN="${HOME}/.local/bin/uv"; fi
+[ -n "$UV_BIN" ] || { echo "slot_setup: uv is required" >&2; exit 1; }
 
 framework_ref="agent/root"
 lock="runs/$run_tag/base.lock"

@@ -470,6 +470,10 @@ class Ledger:
     ) -> dict[str, Any]:
         seed = int(raw["seed"])
         previous = self._load_replica(node_id, seed)
+        if (previous and raw.get('recording_hash') and
+                previous.get('recording_hash') == raw['recording_hash'] and
+                previous.get('accepted_ticket_id') == raw.get('accepted_ticket_id')):
+            return previous
         replica = {
             "node_id": node_id,
             "code_hash": code_hash,
@@ -487,6 +491,9 @@ class Ledger:
             "attempt": int(previous["attempt"]) + 1 if previous else 1,
             "recorded_at": utc_now(),
         }
+        for key in ('artifact_ref', 'accepted_ticket_id', 'recording_hash', 'execution_receipt'):
+            if key in raw:
+                replica[key] = raw[key]
         validate_payload("evaluation_replica", replica, label=f"replica {node_id} seed {seed}")
         write_json(self.replicas_dir / node_id / f"seed-{seed}.json", replica)
         return replica

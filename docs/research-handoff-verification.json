@@ -1,0 +1,208 @@
+{
+  "checked_at": "2026-09-22",
+  "baseline_commit": "45067868b9206cee6c46b193965ca862ca9d80ea",
+  "scope": "Software fixes tested in temporary campaigns; actual runs read only. No evaluator, oracle, lineage selection, catalog switch or campaign advancement.",
+  "full_suite": {
+    "command": "python3 -B -m unittest discover -s tests -t . -q",
+    "passed": 328,
+    "failed": 0,
+    "skipped": 0,
+    "new_handoff_tests": 23
+  },
+  "additional_checks": [
+    "Claude/Codex projection sync",
+    "shell syntax",
+    "git diff whitespace"
+  ],
+  "integrity": {
+    "original_files_verified": 16055,
+    "critical_hashes_verified": 1500,
+    "original_changes": [],
+    "catalog_version": "v-24964df668985ce7564d5081",
+    "catalog_source_hashes_verified": 850,
+    "changed_catalog_sources": [],
+    "identical_catalog_rebuild": true,
+    "coverage_matches_ledger": true,
+    "runs": {
+      "SPIRAL": {
+        "sequence": 247,
+        "round": 7,
+        "stage": "development",
+        "campaign_status": "development",
+        "updated_at": "2026-09-04T22:24:31.242455+00:00"
+      },
+      "SPIRAL2": {
+        "sequence": 477,
+        "round": 13,
+        "stage": "development",
+        "campaign_status": "awaiting_human_selection",
+        "updated_at": "2026-09-21T04:41:52.022751+00:00"
+      }
+    }
+  },
+  "historical_context_replay": {
+    "catalog_version": "v-24964df668985ce7564d5081",
+    "preview_only": true,
+    "rows": [
+      {
+        "after_bytes": 342299,
+        "before_bytes": 1005547,
+        "missing_artifacts": [],
+        "role": "idea",
+        "source_request": "requests/r0001-15-draft-L16-idea.json",
+        "top_level_bytes": {
+          "context": 285052,
+          "focus": 3743,
+          "historical_requested_at": 34,
+          "preview_only": 4,
+          "role": 6,
+          "source_note": 164,
+          "stage_profile": 362,
+          "ticket": 480
+        }
+      },
+      {
+        "after_bytes": 149730,
+        "before_bytes": 1488186,
+        "missing_artifacts": [],
+        "role": "draft",
+        "source_request": "requests/r0001-14-draft-L15-draft.json",
+        "top_level_bytes": {
+          "context": 114824,
+          "focus": 10898,
+          "historical_requested_at": 34,
+          "preview_only": 4,
+          "role": 7,
+          "source_note": 164,
+          "stage_profile": 362,
+          "ticket": 479
+        }
+      },
+      {
+        "after_bytes": 296864,
+        "before_bytes": 30527887,
+        "missing_artifacts": [],
+        "role": "improve",
+        "source_request": "requests/r0013-11-improve-L16-improve.json",
+        "top_level_bytes": {
+          "context": 227614,
+          "focus": 21627,
+          "historical_requested_at": 34,
+          "preview_only": 4,
+          "role": 9,
+          "source_note": 164,
+          "stage_profile": 364,
+          "ticket": 594
+        }
+      },
+      {
+        "after_bytes": 87864,
+        "before_bytes": 4811201,
+        "missing_artifacts": [],
+        "role": "debug",
+        "source_request": "requests/r0005-00-recovery-L16-debug.json",
+        "top_level_bytes": {
+          "context": 57762,
+          "focus": 15796,
+          "historical_requested_at": 34,
+          "preview_only": 4,
+          "role": 7,
+          "source_note": 164,
+          "stage_profile": 362,
+          "ticket": 513
+        }
+      },
+      {
+        "after_bytes": 79620,
+        "before_bytes": 4983606,
+        "missing_artifacts": [],
+        "role": "blueprint",
+        "source_request": "requests/r0007-03-blueprint-L03-blueprint.json",
+        "top_level_bytes": {
+          "context": 56084,
+          "focus": 9590,
+          "historical_requested_at": 34,
+          "preview_only": 4,
+          "role": 11,
+          "source_note": 164,
+          "stage_profile": 364,
+          "ticket": 507
+        }
+      },
+      {
+        "after_bytes": 275168,
+        "before_bytes": 351590,
+        "missing_artifacts": [],
+        "role": "analyze",
+        "source_request": "requests/r0013-10-improve-L03-analyze.json",
+        "top_level_bytes": {
+          "context": 215200,
+          "focus": 17619,
+          "historical_requested_at": 34,
+          "preview_only": 4,
+          "role": 9,
+          "source_note": 164,
+          "stage_profile": 364,
+          "ticket": 606
+        }
+      },
+      {
+        "after_bytes": 298754,
+        "before_bytes": 353673,
+        "missing_artifacts": [],
+        "role": "molecular",
+        "source_request": "requests/r0013-10-improve-L03-molecular.json",
+        "top_level_bytes": {
+          "context": 221954,
+          "focus": 17619,
+          "historical_requested_at": 34,
+          "preview_only": 4,
+          "role": 11,
+          "source_note": 164,
+          "stage_profile": 364,
+          "ticket": 606
+        }
+      },
+      {
+        "after_bytes": 521708,
+        "before_bytes": 32124612,
+        "missing_artifacts": [],
+        "role": "curate",
+        "source_request": "requests/curate-5633c6052320.json",
+        "top_level_bytes": {
+          "context": 459512,
+          "focus": 89,
+          "historical_requested_at": 34,
+          "preview_only": 4,
+          "role": 8,
+          "source_note": 164,
+          "stage_profile": 4,
+          "ticket": 49
+        }
+      },
+      {
+        "after_bytes": 153884,
+        "before_bytes": 362889,
+        "missing_artifacts": [],
+        "role": "anchor_selector",
+        "source_request": "requests/anchor_selector-35c0f77cb453.json",
+        "top_level_bytes": {
+          "context": 125663,
+          "focus": 89,
+          "historical_requested_at": 34,
+          "preview_only": 4,
+          "role": 17,
+          "source_note": 164,
+          "stage_profile": 4,
+          "ticket": 49
+        }
+      }
+    ]
+  },
+  "remaining_scientific_review": {
+    "mechanism_identities_pending": 82,
+    "node_interpretations_pending": 102,
+    "retained_compositions_reviewed": 0,
+    "actual_research_in_depth_requests": 0
+  }
+}

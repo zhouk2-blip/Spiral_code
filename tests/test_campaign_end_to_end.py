@@ -46,6 +46,8 @@ class EndToEndCampaignTest(unittest.TestCase):
         served = 0
         for path in sorted((self.paths.root / "requests").glob("*.json")):
             request = read_json(path)
+            if request['role'] not in {'curate', 'anchor_selector', 'search_policy', 'catalog_review'}:
+                continue
             target = Path(request["response_path"])
             if target.is_file():
                 continue
@@ -374,6 +376,8 @@ class EndToEndCampaignTest(unittest.TestCase):
             except agents.PendingAgentDecision:
                 for path in sorted((self.paths.root / "requests").glob("*.json")):
                     request = read_json(path)
+                    if request['role'] not in {'curate', 'anchor_selector', 'search_policy'}:
+                        continue
                     target = Path(request["response_path"])
                     if target.is_file():
                         continue

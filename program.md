@@ -46,8 +46,8 @@ plan  ..  next --slot N  ..  slot_setup  ..  subagent  ..  slot_run per seed
 
 `python3 scripts/graph_policy.py plan --run-tag RUN_TAG`
 
-The work plan is frozen and hashed. In Research in Depth this call first
-dispatches the `search_policy` subagent. If its decision file is missing the
+The work plan is frozen and hashed. A catalog-enabled run first resolves any
+due `catalog_review`. In Research in Depth it then dispatches `search_policy`. If its decision file is missing the
 command exits 3 and names the request and response paths. Run the subagent, write
 its JSON to the named response path, and re-run.
 
@@ -67,7 +67,8 @@ file, and none of those values may be recomputed.
 This creates a detached worktree from the current framework, copies the ticket's
 Parent source from its finalized server archive, and installs that node's
 environment lock. It reserves no hardware and does not require the historical
-Parent GitHub branch.
+Parent GitHub branch. A Blueprint ticket reads the archived Parent directly;
+setup creates no worktree or environment for it.
 
 ### 4. Write the brief, then run the research subagent
 
@@ -75,12 +76,14 @@ Every per-ticket subagent reads one brief. Write it first:
 
 `python3 scripts/graph_policy.py brief --run-tag RUN_TAG --slot N --role ROLE`
 
-The command prints the path, `.slots/slot-N.brief.json`, and the response path
-the subagent must write to. The brief carries the ticket, the frozen stage
-profile, the lineage's Algorithm Nodes with their three-seed evidence, the
-active Layer, the Mechanism Cluster ids, resolved paths to the parent's per-seed
-`summary.json` and `run.log`, and the exact context the protocol will validate
-the decision against. Hand the subagent that path and nothing else.
+The command returns an immutable `brief` path and an absolute `response_path`.
+Hand the subagent that `brief` path. The `.slots/slot-N.brief.json` alias is
+refreshed on binding and removed when the slot is reassigned. Requests declare
+`phase` and the bound `intent_hash`. They carry the frozen task/profile, available
+seed evidence and comparison completeness, relevant mechanisms, and paths to the
+Parent's accepted summaries, logs and trajectories. Validation rechecks task
+identity and current parallel intents; it does not assume a mutable slot alias
+still describes the original task.
 
 Omit `--role` and it resolves from the ticket kind. A `draft` ticket needs two
 briefs in order: `--role idea`, then `--role draft`.
@@ -92,12 +95,15 @@ Dispatch by ticket kind.
 | `draft` | `idea`, then `draft plan`, then `draft apply` | `bind-idea`, then `bind-intent` |
 | `improve` | `improve plan`, then `improve apply` | `bind-intent` |
 | `ablation` | `improve plan` scoped to removal, then `improve apply` | `bind-intent` |
-| `recovery` | `debug` | `bind-intent` |
+| `recovery` | `debug plan`, then `debug apply` | `bind-intent` |
 | `blueprint` | `blueprint` | `bind-blueprint` |
 | `replication`, `baseline` | none | none |
 
 `search_policy` is dispatched by `plan`, and `curate` and `anchor_selector` by
-`close-round`. You do not invoke them per ticket.
+`close-round`. Catalog review uses its separate request directory and holds no
+experiment slot. A missing response exits 3 from graph_policy; the maintenance
+`research_catalog.py review` command uses exit 2. Follow the named request and
+response paths, then repeat the same command.
 
 Bind before running anything:
 
@@ -107,7 +113,14 @@ Bind before running anything:
 A rejected decision is a contract failure, not a retry prompt. Read the error,
 give it back to the subagent, and let it correct the decision.
 
-A `blueprint` ticket carries no seeds. Bind the blueprint and the ticket is done.
+After `bind-intent`, dispatch apply with the fresh immutable `brief` path returned
+by that command. It contains the normalized bound intent; keep the earlier plan
+request as history.
+
+A `blueprint` ticket carries no seeds. Binding completes it and cleans up any
+legacy setup worktree before releasing the slot. If interrupted, repeat the same
+`bind-blueprint` command and response; its durable journal completes cleanup.
+An unfinished Blueprint marker prevents another task from claiming the slot.
 
 ### 5. Smoke, then evaluate every seed
 
@@ -131,7 +144,7 @@ describes what the generated molecules are, and names the chemistry they lack.
 Its `transferable_gaps` are task-agnostic by contract, because the optimizer
 they eventually reach never learns which objective it is optimizing.
 
-Write its JSON to `runs/staging/molecular.json`. The role is skipped for a
+Write its JSON to the absolute `response_path` in the Molecular brief. The role is skipped for a
 ticket whose seeds all failed, since there are no molecules to read.
 
 ### 7. Analyze
@@ -148,15 +161,20 @@ It never decides eligibility.
 
 ### 8. Record
 
-Write the `analyze` subagent's JSON to `runs/staging/analysis.json`, then run
+Write the Analyze JSON to its brief's absolute `response_path`, then run
 `scripts/slot_finalize.sh N RUN_TAG`.
 
 Finalization calls `graph_policy.py assemble`, which reads every
-`seed-N/summary.json` and derives the replicas, the oracle receipts, and the
-resource receipts from the frozen stage profile. You never hand-build a replica
+`seed-N/summary.json` and derives the replicas, oracle receipts and resource
+receipts from the frozen stage profile. The runner/parser also records a
+ticket-bound `execution.json`; if a timeout prevented summary creation, assemble
+records a failed replica with unknown score/consumption. Unknown consumption
+retains conservative budget accounting. Assemble imports the canonical reports
+into the archive and rejects conflicting response/staging copies. You never hand-build a replica
 payload or a receipt. It then commits the source, publishes the node directory,
 calls `graph_policy.py record`, releases the Execution Slot, and removes the
-worktree.
+worktree. A durable publication job then exports and pushes the complete node
+branch; upload retries use the archive without evaluation.
 
 ### 9. Close the round
 
@@ -166,7 +184,9 @@ This dispatches `curate`, freezes the Eligible Shortlist, dispatches
 `anchor_selector`, applies the decision or the deterministic fallback, advances
 Layer and stage state, and writes the round report under
 `runs/RUN_TAG/policy/reports/`. Both dispatches use the same exit-3
-request-and-response handshake as `plan`.
+request-and-response handshake as `plan`. The selector also receives the current
+Curate report while retaining the round's catalog pin. The close result reports
+any pending catalog review; a subsequent plan resumes it before new work.
 
 Discovery closes without an Anchor Selector. Its Top-K and survivor gates are
 deterministic.

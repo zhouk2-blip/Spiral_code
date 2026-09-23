@@ -17,7 +17,7 @@ Everything you need is in one file. Before dispatching you the orchestrator runs
 python3 scripts/graph_policy.py brief --run-tag RUN_TAG --slot N --role molecular
 ```
 
-and gives you the path it prints, `.slots/slot-N.brief.json`. Read that first.
+and gives you the immutable request path in the command's `brief` field. Read that file first. The per-slot brief is only a changing convenience alias.
 
 | Field | What it gives you |
 | --- | --- |
@@ -28,13 +28,14 @@ and gives you the path it prints, `.slots/slot-N.brief.json`. Read that first.
 | `focus.artifacts.parent_trajectories` | the same for the Parent, your comparison baseline |
 | `focus.parent` | the Parent ID and evidence_ref into `context.evidence_view.nodes`, with scores and chemistry |
 
-`context.molecular_digest` is exactly what the protocol validates your citations
-against. Read the full trajectory files freely to form your judgement, but every
+The digest and the trusted search trajectory list define the citation evidence. Read the full trajectory files freely to form your judgement, but every
 SMILES you quote in `cited_smiles` must appear in the digest or in a search
 trajectory listed in `context.citation_trajectory_paths`. Validation checks those
 trusted paths on demand; response-supplied paths are never authority.
 
-Write your JSON to the `response_path` the brief names.
+Write your JSON to the absolute `response_path` the brief names. Analyze and
+assemble read that same report; do not create a conflicting staging copy.
+An empty digest cannot support per-task molecule claims.
 
 ## What to do
 
@@ -81,7 +82,7 @@ molecules, scores, or counts: every number you cite comes from the digest or the
 trajectories, and every molecule you quote appears in the digest or the indexed search trajectories.
 
 An objective the trajectories do not cover is reported in
-`tasks_without_trajectories` and you simply omit it. Never describe molecules you
+`context.molecular_digest.tasks_without_trajectories` and you simply omit it. Never describe molecules you
 were not shown.
 
 Use `context.comparison` to distinguish complete Child evaluation from complete

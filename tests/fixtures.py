@@ -226,6 +226,27 @@ def summary(
     }
 
 
+def evaluator_summary(*, seed, macro=.4, batch_size=10, status='ok'):
+    """Schema-valid evaluator output for tests that exercise the real assembler."""
+    from evaluation_contract import CandidateEvaluationResult, ObjectiveResult, STANDARD_BENCHMARK_SUITE
+    objectives = []
+    for task in TASKS:
+        if status == 'ok':
+            objective = ObjectiveResult.success(task=task, seed=seed, oracle_calls=300,
+                initial_top1=0.0, final_top1=macro, auc=macro,
+                accepted_attempts=290, invalid_attempts=0, duplicate_attempts=0,
+                budget_full_attempts=0, oracle_seconds=1.0, wall_seconds=2.0,
+                trajectory=f'trajectories/{task}.jsonl')
+        else:
+            objective = ObjectiveResult.failure(status=status, error_kind='fixture_failure',
+                error='Synthetic execution failure.', task=task, seed=seed, oracle_calls=17,
+                wall_seconds=2.0, trajectory=f'trajectories/{task}.jsonl')
+        objectives.append(objective)
+    return CandidateEvaluationResult.from_objectives(suite=STANDARD_BENCHMARK_SUITE,
+        standard=True, seed=seed, budget_per_task=300, initial_evaluations=10,
+        suggestion_batch_size=batch_size, objectives=objectives, wall_seconds=12.0).to_dict()
+
+
 def stage_profile(snapshot: Mapping[str, Any], stage: str, batch_size: int = 10) -> dict[str, Any]:
     return campaign.stage_profile(snapshot, stage, batch_size=batch_size)
 

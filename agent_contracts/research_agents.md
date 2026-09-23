@@ -75,7 +75,7 @@ profile.
 
 ## `improve` — one coherent mechanism on top of a Parent
 
-**Receives** the Parent implementation and its complete evidence — three-seed
+**Receives** the Parent implementation and its available evidence — completed-seed
 mean, deviation, per-task means, activation evidence, Curate observations and
 clusters — plus the active Layer and its Blueprint in Development. Research in Depth has no
 Blueprint and usually no Research Brief; there the direction comes from the
@@ -466,3 +466,14 @@ never resets experiment age. No experiment slot is reserved while waiting.
 Knowledge review revises classification and synthesis; goal review chooses the
 next research action. Neither fabricates results, edits the experiment ledger,
 changes an Anchor, consumes oracle budget or advances a campaign stage.
+
+## Ticket handoff identity
+
+Per-ticket requests have immutable paths, explicit phases and a binding hash.
+After bind-intent, apply reads the fresh request returned by that command.
+Reports are written to the request's absolute response_path; Analyze and assemble
+use the same resolver, and conflicting staging copies are rejected. Active
+replications read current ticket seeds; Parent evidence resolves the accepted
+archived attempt. Root comparisons have no fabricated Parent. Missing evaluator
+summaries are represented only by trusted execution-failure receipts, with
+unknown scores and oracle consumption left unknown.

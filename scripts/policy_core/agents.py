@@ -298,7 +298,7 @@ def _check_molecular(payload: Mapping[str, Any], context: Mapping[str, Any]) -> 
         )
     digest = context.get("molecular_digest") or {}
     known_tasks = {str(task.get("task") or "") for task in digest.get("tasks") or []}
-    if known_tasks:
+    if 'molecular_digest' in context:
         named = {str(item["task"]) for item in payload["per_task"]}
         unknown = sorted(named - known_tasks)
         if unknown:
@@ -416,7 +416,7 @@ def _check_search_policy(payload: Mapping[str, Any], context: Mapping[str, Any])
             raise AgentContractError(f"Agent Search Policy cites unknown nodes {invented}")
     clusters = _known_clusters(context)
     if clusters:
-        unknown = sorted(set(payload["curate_findings_used"] or []) - clusters)
+        unknown = sorted(set(payload.get("curate_findings_used") or []) - clusters)
         if unknown:
             raise AgentContractError(f"Agent Search Policy cites unknown Curate findings {unknown}")
     if not context.get("active_round_injection") and payload["injection_disposition"]["status"] not in {

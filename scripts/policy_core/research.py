@@ -334,9 +334,13 @@ class ResearchStore:
                         (0 if ticket.get('status') == 'cancelled' and ticket.get('slot') is None else experiment['reserved_oracle']))
             by_seed = (replicas or {}).get(ticket.get('node_id'), {})
             receipt_seeds = [by_seed.get(str(seed)) for seed in ticket.get('seeds', [])]
-            exact_receipts = bool(receipt_seeds) and all(r for r in receipt_seeds)
+            exact_receipts = bool(receipt_seeds) and all(
+                r and r['oracle_receipt'].get('total_calls') is not None and
+                r.get('accepted_ticket_id', tid) == tid for r in receipt_seeds)
             if exact_receipts:
                 spent = sum(r['oracle_receipt']['total_calls'] for r in receipt_seeds)
+            elif any(r and r['oracle_receipt'].get('total_calls') is None for r in receipt_seeds):
+                spent = max(spent, experiment['reserved_oracle'])
             # A replication pays for this ticket's seeds, never the node's entire accumulated panel.
             if ticket.get('kind') in {'replication', 'baseline'} and not exact_receipts:
                 spent = min(spent, experiment['reserved_oracle'])

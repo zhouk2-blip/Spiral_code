@@ -12,10 +12,11 @@ evidence a node needs.
 from __future__ import annotations
 
 import time
+import json
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping, Sequence
 
-from . import ProtocolError, finite_float, read_json, utc_now, write_json
+from . import ProtocolError, canonical_hash, finite_float, read_json, utc_now, write_json
 from .evidence import compute_code_hash, source_complexity
 
 MARKER_PHASES = ("prepared", "artifact_published")
@@ -57,6 +58,8 @@ class SlotPool:
             }
             path = self._path(index)
             existing = read_json(path)
+            if existing and existing.get('state') == 'busy' and existing.get('gpu_id') != gpu_id:
+                raise ExecutionError('cannot remap a GPU while its slot belongs to an active ticket')
             if isinstance(existing, dict) and existing.get("gpu_id") == gpu_id:
                 record = existing
             write_json(path, record)
@@ -316,6 +319,51 @@ def completed_result(
     }
 
 
+def replica_from_artifacts(directory, *, seed, slot, gpu_id, profile, run_tag, ticket_id):
+    """Record a real execution failure without inventing scores or oracle usage."""
+    from evaluation_contract import EvaluationContractError, validate_candidate_evaluation_payload
+    receipt = read_json(directory / 'execution.json')
+    expected = {'run_tag': run_tag, 'ticket_id': ticket_id, 'slot': slot, 'seed': seed,
+                'profile_hash': canonical_hash(profile)}
+    if receipt and any(receipt.get(key) != value for key, value in expected.items()):
+        raise ExecutionError('failure receipt belongs to a different ticket, seed or profile')
+    invalid = None
+    try:
+        summary = read_json(directory / 'summary.json')
+    except ProtocolError as exc:
+        if not isinstance(exc.__cause__, json.JSONDecodeError):
+            raise
+        summary = None
+        invalid = str(exc)
+    if summary is not None:
+        try:
+            validate_candidate_evaluation_payload(summary)
+            if summary['seed'] != seed:
+                raise ExecutionError('summary seed differs from its ticket directory')
+            replica = replica_from_summary(summary, seed=seed, slot=slot, gpu_id=gpu_id,
+                                           profile=profile, artifact_dir=directory)
+            if receipt:
+                replica['execution_receipt'] = receipt
+                if receipt['status'] != 'ok':
+                    replica['execution_status'] = receipt['status']
+            return replica
+        except EvaluationContractError as exc:
+            invalid = str(exc)
+    if receipt is None:
+        if invalid:
+            raise ExecutionError('invalid summary has no trusted execution receipt: ' + invalid)
+        return None
+    if receipt.get('status') not in {'retryable', 'buggy', 'invalid'}:
+        raise ExecutionError('a missing/invalid summary cannot represent a successful evaluation')
+    return {'seed': seed, 'execution_status': receipt['status'], 'macro_score': None,
+            'per_task_scores': {}, 'logs_and_artifacts': str(directory),
+            'oracle_receipt': {'budget_per_task': profile['oracle_budget_per_task'],
+                'suggestion_batch_size': profile['suggestion_batch_size'], 'calls_by_task': {},
+                'compliant': False, 'violation': 'Evaluator summary unavailable; oracle consumption is unknown.'},
+            'resource_receipt': resource_receipt(slot=slot, gpu_id=gpu_id, profile=profile),
+            'execution_receipt': receipt}
+
+
 def _node_role(ticket: Mapping[str, Any]) -> str:
     """Classify the node this ticket produces.
 
@@ -370,10 +418,14 @@ def marker_ready(path: Path) -> bool:
     return isinstance(marker, dict) and marker.get("phase") == MARKER_PHASES[-1]
 
 
-def recover(pool: SlotPool, markers_root: Path) -> list[dict[str, Any]]:
+def recover(pool: SlotPool, markers_root: Path, *, run_tag=None, settings_hash=None) -> list[dict[str, Any]]:
     """Reconcile slots after a restart; a stale claim never blocks the queue."""
     recovered: list[dict[str, Any]] = []
     for index in range(pool.count):
+        owner = read_json(markers_root / f'slot-{index}.ticket.json', {})
+        if run_tag is not None and owner:
+            if owner.get('run_tag', run_tag) != run_tag or (owner.get('stage_profile') or {}).get('settings_hash') != settings_hash:
+                continue
         record = read_json(pool._path(index))
         if not isinstance(record, dict) or record.get("state") != "busy":
             continue

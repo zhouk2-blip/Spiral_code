@@ -214,7 +214,9 @@ def compact_focus(focus: dict[str, Any], context: Mapping[str, Any] | None = Non
             result[key] = node_summary(result[key])
     if focus.get('parent') and focus.get('anchor') and focus['parent']['node_id'] == focus['anchor']['node_id']:
         result['anchor'] = {'node_id': focus['anchor']['node_id'], 'same_as': 'focus.parent'}
-    result['method_proposal'] = excerpt(result.get('method_proposal'), 800)
+    # The currently bound method is implementation input, not historical prose.
+    # Keep it complete; historical bound_methods remain compact and indexed.
+    result['method_proposal'] = copy.deepcopy(focus.get('method_proposal'))
     if context:
         for key in ('parent', 'anchor'):
             node = result.get(key) or {}

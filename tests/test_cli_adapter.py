@@ -158,7 +158,7 @@ class CliAdapterTest(unittest.TestCase):
             seed_dir = staging / f"seed-{seed}"
             seed_dir.mkdir()
             (seed_dir / "summary.json").write_text(
-                json.dumps(fixtures.summary(seed=seed, macro=0.41))
+                json.dumps(fixtures.evaluator_summary(seed=seed, macro=0.41))
             )
         node_id = evidence.node_id_for(
             evidence.compute_code_hash(b"import optimizer\nrun()\n", b"numpy==1.26.4\n")
@@ -188,13 +188,17 @@ class CliAdapterTest(unittest.TestCase):
         reserved["ticket"]["seeds"] = [0, 1, 2]
         reserved["ticket"]["research_intent"] = fixtures.intent()
         (self.repo / ".slots" / "slot-0.ticket.json").write_text(json.dumps(reserved))
+        snapshot_path = self.repo / 'runs' / self.run_tag / 'policy/snapshot.json'
+        snapshot = json.loads(snapshot_path.read_text())
+        snapshot['tickets'][reserved['ticket']['ticket_id']] = reserved['ticket']
+        snapshot_path.write_text(json.dumps(snapshot))
 
         worktree = self.repo / ".worktrees" / "slot-0"
         staging = worktree / "runs" / "staging"
         (staging / "seed-0").mkdir(parents=True)
         (worktree / "optimize.py").write_text("import optimizer\n")
         (staging / "seed-0" / "summary.json").write_text(
-            json.dumps(fixtures.summary(seed=0, macro=0.4))
+            json.dumps(fixtures.evaluator_summary(seed=0, macro=0.4))
         )
         result = subprocess.run(
             [sys.executable, str(CLI), "--repo", str(self.repo), "assemble",

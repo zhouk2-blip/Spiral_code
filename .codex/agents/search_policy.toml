@@ -30,7 +30,7 @@ The request's `context` holds:
 | `open_profile_epoch` | true only on the first plan of the stage |
 | `allowed_oracle_batches` | the values you may choose from when that is true |
 
-`context` is exactly what the protocol validates your decision against.
+Validation uses the role contract, frozen task identity and catalog version; binding also rechecks current pending intents.
 
 `current_anchor` is given to you directly. Do not go looking through campaign
 state files for it: the task and the legal history index are in this request, and the campaign

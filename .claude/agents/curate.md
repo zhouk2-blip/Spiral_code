@@ -20,11 +20,11 @@ The request's `context` holds:
 | Field | What it gives you |
 | --- | --- |
 | `round` | the round being closed |
-| `new_observations` | every immutable observation from this round, each with its node id, mechanism signature, Research Intent, activation evidence, replica scores, `mechanism_result`, and `anchor_eligibility` |
+| `new_observations` | compact new-observation summaries with complete registered Research Intents; read full activation evidence and replica scores through the node/observation paths in `evidence_index` |
 | `evidence_view.nodes` | relevant compact nodes; other source records are available via `evidence_index` |
 | `evidence_view.clusters` | the existing Mechanism Clusters, so you can reuse a `stable_definition` |
 
-`context` is exactly what the protocol validates your decision against.
+Validation uses the role contract, frozen task identity and catalog version; binding also rechecks current pending intents.
 
 ## What to do
 

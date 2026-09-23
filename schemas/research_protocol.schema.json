@@ -709,6 +709,21 @@
         "recorded_at": {
           "type": "string",
           "minLength": 1
+        },
+        "artifact_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "accepted_ticket_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "recording_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "execution_receipt": {
+          "$ref": "#/$defs/execution_receipt"
         }
       }
     },
@@ -3144,7 +3159,10 @@
                 }
               },
               "contribution_scope": {
-                "enum": ["component", "joint"]
+                "enum": [
+                  "component",
+                  "joint"
+                ]
               },
               "conditions": {
                 "type": "array",
@@ -3928,6 +3946,54 @@
           ]
         },
         "reason": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "execution_receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run_tag",
+        "ticket_id",
+        "slot",
+        "seed",
+        "profile_hash",
+        "exit_code",
+        "status",
+        "observed_at"
+      ],
+      "properties": {
+        "run_tag": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ticket_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "slot": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "profile_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "exit_code": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "status": {
+          "$ref": "#/$defs/execution_status"
+        },
+        "observed_at": {
           "type": "string",
           "minLength": 1
         }
