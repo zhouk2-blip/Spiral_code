@@ -57,4 +57,17 @@ itself, and it should say plainly that this is a recovery rather than a new
 mechanism, because that is what a reader of the dashboard needs to know.
 
 A repair is not a research Child. If the only way to make the node run is to
-change what the method does, say so instead of doing it."""
+change what the method does, say so instead of doing it.
+
+## Catalog identity selection in plan
+
+When the request has a catalog version, inspect its global family navigation and
+read the closest identities at catalog.detail_path. Bind an existing mechanism
+ID for reuse or a variant whenever its principle is unchanged. Declaring a new
+mechanism requires catalog_selection with catalog_version, nearest_mechanism_ids,
+nearest_family_ids, choice, reason, distinction and family_ids. Choices are reuse,
+variant, new_mechanism or new_family; variants describe their implementation
+difference and new families provide family_reason. Do not infer equivalence from
+wording, layer names or equal scores. Preserve the frozen ticket target, question,
+source evidence and conditions. A repair that preserves the method normally
+reuses its identity with an implementation variant."""

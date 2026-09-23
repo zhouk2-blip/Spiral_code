@@ -5,12 +5,24 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from . import ProtocolError, canonical_hash, read_json, utc_now, write_json
-from . import agents, contexts
+from . import agents, contexts, catalog_maintenance as maintenance
 from .catalog import CatalogStore, settings
 
 
 def enabled(policy: Path) -> bool:
     return settings(policy)['enabled'] and (Path(policy) / 'catalog/CURRENT.json').is_file()
+
+
+def initialize(policy: Path) -> dict[str, Any]:
+    """Idempotent catalog initialization used by bootstrap and maintenance CLI."""
+    store = CatalogStore(policy)
+    current = store.current()
+    if current:
+        return {'status': 'already_initialized', 'version': current['version']}
+    release = store.build({'reason': 'Initial source index; semantic processing is explicitly unread.'})
+    version = store.stage(release)
+    result = store.publish(version)
+    return {**result, 'status': 'initialized', 'version': version}
 
 
 def review_reasons(policy: Path, snapshot: Mapping[str, Any], *, manual: bool = False) -> list[str]:
@@ -40,7 +52,7 @@ def request_review(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str,
     if current is None:
         raise ProtocolError('build and publish an initial catalog before requesting review')
     last = read_json(policy / 'catalog/reviews/LAST.json', {})
-    if manual and not pending and last.get('version') == current['version']:
+    if manual and not pending and last.get('version') == current['version'] and last.get('full_history_processed'):
         return {'status': 'already_reviewed', 'version': current['version'], 'reasons': reasons}
     # Publishing CURRENT and recording review completion are separate durable
     # writes. Recover the latter without discarding an already applied response.
@@ -56,6 +68,10 @@ def request_review(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str,
                'catalog_version': current['version'],
                'review_scope': {'all_node_ids': sorted(view['nodes']),
                                 'purpose': 'Review identities, counterexamples, missing coverage, conditions and handoffs; every claim needs a source.'}}
+        raw['review_scope'].update(maintenance.scope(current, snapshot))
+        raw['review_scope']['carryover'] = current.get('coverage_summary', {})
+        raw['review_scope']['full_reclassification'] = manual or any('stage boundary' in reason for reason in reasons)
+        raw['review_iteration'] = len(list((policy / 'catalog/reviews/completed').glob('*.json')))
         context = contexts.compact_context('catalog_review', raw, policy, snapshot, view=view)
         # Save request before attempting dispatch so retries resolve the same version.
         pending = {'context': context, 'round': snapshot['round'], 'reasons': reasons,
@@ -65,6 +81,7 @@ def request_review(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str,
     response = agents.request('catalog_review', pending['context'], adapter)
     if response.get('base_version') not in (None, pending['context']['catalog_version']):
         raise ProtocolError('review response cites another catalog version')
+    maintenance.validate_review_admission(current, response)
     release = store.build(response)
     version = store.stage(release)
     publication = {'version': version, 'response_hash': canonical_hash(response)}
@@ -76,12 +93,16 @@ def request_review(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str,
 
 def _complete_review(policy: Path, pending: Mapping[str, Any], publication: Mapping[str, Any]) -> dict[str, Any]:
     version = publication['version']
+    coverage = CatalogStore(policy).load(version).get('coverage_summary', {})
     write_json(policy / 'catalog/reviews/LAST.json', {'round': pending['round'],
-        'boundary': pending['boundary'], 'version': version, 'response_hash': publication['response_hash']})
+        'boundary': pending['boundary'], 'version': version, 'response_hash': publication['response_hash'],
+        'workflow_completed': True, 'full_history_processed': coverage.get('full_history_processed', False),
+        'coverage': coverage})
     # Keep the answered pending record as history; an absent/empty pointer marks completion.
     write_json(policy / 'catalog/reviews/completed' / (canonical_hash(pending) + '.json'), pending)
     write_json(policy / 'catalog/reviews/PENDING.json', None)
-    return {'version': version, 'reasons': pending['reasons']}
+    return {'version': version, 'reasons': pending['reasons'], 'workflow_completed': True,
+            'full_history_processed': coverage.get('full_history_processed', False), 'coverage': coverage}
 
 
 def finish_round(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str, Any],
@@ -110,6 +131,7 @@ def finish_round(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str, A
     if not read_json(receipt_path):
         write_json(store.root / 'curate' / (canonical_hash(report) + '.json'), report)
         current = store.current()
+        maintenance.validate_review_admission(current, review)
         already_published = (current['evidence_cutoff'].get('sequence') == snapshot.get('sequence') and
             any(change['review_hash'] == canonical_hash(review) for change in current['changes']))
         version = current['version'] if already_published else store.stage(store.build(review))

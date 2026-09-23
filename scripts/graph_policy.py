@@ -43,6 +43,7 @@ from scripts.policy_core import (  # noqa: E402
     research,
     reviews,
     handoffs,
+    catalog_maintenance,
 )
 
 
@@ -736,6 +737,9 @@ def bind_intent_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[
             mids = sorted(set(mids))
             if not mids:
                 mids = ['m-' + canonical_hash({'ticket': ticket_id})[:16]]
+            selection = intent.get('catalog_selection')
+            if selection or any(not catalog.resolve_reference(release, mid) for mid in mids):
+                catalog_maintenance.validate_selection(release, selection, mids)
             planned = {mid for ref in ticket.get('mechanism_ids', [])
                        for mid in (catalog.resolve_reference(release, ref) or [ref])}
             if planned and planned != set(mids):

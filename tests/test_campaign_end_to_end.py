@@ -58,7 +58,15 @@ class EndToEndCampaignTest(unittest.TestCase):
     def decide(self, role: str, context: dict[str, Any]) -> dict[str, Any]:
         if role == "curate":
             nodes = [item["node_id"] for item in context.get("new_observations", [])]
-            return fixtures.curate_report("information-gain acquisition", node_ids=nodes)
+            report = fixtures.curate_report("information-gain acquisition", node_ids=nodes)
+            if (context.get('catalog') or {}).get('version'):
+                report['catalog_review'] = {'reason': 'Synthetic fixture processing coverage.',
+                    'coverage': {'nodes': {nid: {'status': 'inspected_unresolved',
+                        'reason': 'Fixture measurements do not identify component contribution.',
+                        'sources': ['policy/nodes/' + nid + '.json'], 'gaps': [{
+                            'kind': 'new_experiment', 'question': 'What is the isolated fixture contribution?',
+                            'next_action': 'Use a controlled synthetic comparison.'}]} for nid in nodes}}}
+            return report
         if role == "anchor_selector":
             return fixtures.anchor_decision()
         if role == "search_policy":
@@ -125,7 +133,21 @@ class EndToEndCampaignTest(unittest.TestCase):
             graph_policy.bind_idea_command(self.paths, ticket["ticket_id"], proposal)
         if ticket["kind"] in graph_policy.INTENT_ROLE:
             intent_path = self.repo / "intent.json"
-            write_json(intent_path, fixtures.intent(observables=observables, batch_size=batch))
+            intent = fixtures.intent(observables=observables, batch_size=batch)
+            if ticket.get('catalog_version'):
+                from scripts.policy_core import catalog, catalog_maintenance
+                release = catalog.CatalogStore(self.paths.root).load(ticket['catalog_version'])
+                families = sorted(catalog_maintenance.active(release['families']))
+                mechanisms = sorted(catalog_maintenance.active(release['mechanisms']))
+                targets = ticket.get('mechanism_ids', [])
+                known = bool(targets) and all(catalog.resolve_reference(release,m) for m in targets)
+                intent['catalog_selection'] = {'choice': 'reuse' if known else ('new_mechanism' if families else 'new_family'),
+                    'catalog_version':release['version'],'nearest_mechanism_ids':mechanisms[:1],
+                    'nearest_family_ids':families[:1], 'family_ids':families[:1] or ['f-fixture'],
+                    'reason':'Synthetic test identity admission; no scientific equivalence claim.',
+                    'distinction':'Independent fixture intervention with explicit identity.',
+                    'family_reason':'Empty fixture catalog requires an initial grouping.'}
+            write_json(intent_path, intent)
             graph_policy.bind_intent_command(self.paths, ticket["ticket_id"], intent_path)
             ticket = read_json(self.paths.slots / f"slot-{slot}.ticket.json")["ticket"]
 

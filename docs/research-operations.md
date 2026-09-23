@@ -7,9 +7,17 @@ operations write only below `runs/RUN_TAG/policy/catalog/`.
 
 ## Preview, build and publish
 
+New campaigns call the following operation from bootstrap immediately after
+campaign initialization. Retry it directly after an interrupted initial build;
+it reuses any complete staged version and never initializes a second campaign.
+
 ```bash
-python3 -B scripts/research_catalog.py --run-tag SPIRAL2 preview --review catalog_reviews/SPIRAL2.review.json
-python3 -B scripts/research_catalog.py --run-tag SPIRAL2 build --review catalog_reviews/SPIRAL2.review.json
+python3 -B scripts/research_catalog.py --run-tag RUN_TAG initialize
+```
+
+```bash
+python3 -B scripts/research_catalog.py --run-tag SPIRAL2 preview --review runs/SPIRAL2/policy/catalog/semantic-reviews/2026-09-23/review.json
+python3 -B scripts/research_catalog.py --run-tag SPIRAL2 build --review runs/SPIRAL2/policy/catalog/semantic-reviews/2026-09-23/review.json
 python3 -B scripts/research_catalog.py --run-tag SPIRAL2 validate VERSION
 python3 -B scripts/research_catalog.py --run-tag SPIRAL2 publish VERSION
 ```
@@ -85,11 +93,14 @@ response is absent. Give that request to the catalog_review role, write its JSON
 to the named response path, and repeat the command. No experiment slot is held.
 Unanswered requests keep the same identity. Superseded source versions are kept
 in review history and re-requested against the current version. Repeating a
-completed manual review without a catalog change returns already_reviewed.
+completed manual review without a catalog change returns already_reviewed only
+after full processing coverage is recorded. A partial response completes that
+workflow but leaves explicit carryover; another manual review gets a fresh
+request for the remaining work.
 Interrupted publication or round ingestion can be retried. Set
 require_semantic_review=false only if planning should proceed on the last complete
 catalog while an unanswered review remains pending; it never publishes an absent
-response. This task did not issue a live review request or advance SPIRAL2.
+response. Catalog review itself never advances a campaign.
 
 Review saves its publication version before changing CURRENT. If interrupted
 after publication, retrying completes the same review without issuing a new
@@ -127,10 +138,51 @@ again. Keep its journal and `catalog/ingestions/` receipts when moving a run.
 An unclosed round cannot switch catalog versions merely because its evaluators
 finished; Curate and Anchor Selector retain the round's pin.
 
-For contribution criteria, register `mechanism_ids` and `contribution_scope`
-(`component` or `joint`). The joint result cannot complete an individual component
+For contribution criteria, register `mechanism_ids`, `contribution_scope`
+(`component` or `joint`) and nonempty applicability `conditions`. A component
+criterion identifies exactly one mechanism. The joint result cannot complete an individual component
 criterion. Reusing or regrouping the same sources is not new learning progress;
 new receipts or revised scientific observations remain eligible for assessment.
+
+Required prerequisite edges use `relation: requires` and `acceptance` with a
+goal criterion_id and accepted conclusions. A merely answered goal does not
+unlock a route: its current assessment must have the required outcome and still
+match the evidence revision. Use `relation: reference` for nonblocking context.
+
+## Identity admission, processing coverage and Anchor composition
+
+The same catalog stores research questions, active functional families, specific
+mechanisms, variants and evidence. `retirements` preserve replaced identities as
+historical mappings; statistics count active and retired objects separately.
+Merges are explicit sourced judgments, never a similarity-score operation.
+
+New bound identities require `catalog_selection`; new semantic-review identities
+require `identity_decisions`. Both cite the fixed catalog version and nearest
+mechanism/family entries, choose reuse/variant/new_mechanism/new_family, and give
+a substantive reason and distinction. New families also explain why existing
+boundaries cannot contain the proposed classification.
+
+`review_coverage` separates unfinished reading (`unread`, `needs_recheck`) from
+inspected but insufficient evidence (`inspected_unresolved`) and a sourced current
+explanation (`interpreted`). The latter does not mean a mechanism works. Each
+gap specifies missing material, semantic follow-up or a new experiment and the
+next action. `review_sessions` retain requested, processed and unprocessed scope;
+`workflow_completed` and `full_history_processed` have different meanings.
+New results reopen affected mechanism and family syntheses. Old experiment dates
+and original verdicts remain unchanged.
+
+Anchor composition reviews record live/modified/removed components and variant
+IDs, sources and unknowns. `code_hash` is the recorded implementation identity
+(including its lock); `source_sha256` identifies the actual archived source bytes.
+An unknown or changed composition yields an explicit catalog-review task in
+Search Policy. Even a complete composition does not establish contribution:
+the controlled result must match the Parent, combination, profile and conditions.
+
+Search Policy receives compact global family navigation and expands only the
+current goal's relevant mechanisms, contrary findings and gaps. Complete source,
+long reports and all variants stay at explicit indexed paths. Curate handles new
+evidence each round; catalog_review revises classification and synthesis at the
+configured intervals and boundaries; Search Policy maintains goals and routes.
 
 Authoritative prompts are `.claude/agents/*.md`. Run sync_codex_agents.py after
 editing them; it projects the role files and integrity guard, not hooks.json.

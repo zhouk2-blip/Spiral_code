@@ -29,9 +29,25 @@ For a request with `context.catalog.version`, return an incremental `catalog_rev
 inside `curate_report`. Read every new intent, measurements and relevant history
 through the index. Record stable mechanism IDs, intervention direction, layered
 claims, support, counterexamples, conditions and open questions. Material without
-adequate evidence remains needs_review. Do not guess identity from name similarity.
+adequate evidence receives an explicit processing receipt and scientific gap.
+Do not guess identity from name similarity.
 Legacy cluster_updates can be empty; catalog-enabled campaigns never rewrite old
 clusters. Use source node IDs and run-relative source paths for each interpretation.
+
+Search `catalog.family_navigation` and then the closest entries at
+`catalog.detail_path` before adding an identity. Prefer reuse or a named variant
+when source and principle agree. For each new mechanism or family return
+`catalog_review.identity_decisions` with the frozen catalog_version, nearest IDs,
+choice, reason and distinction; a new family also needs family_reason. A similar
+name cannot establish equivalence. Record substantive boundaries and preserve
+replaced IDs through retirements and mappings.
+
+Supply coverage for each new node and any mechanism/family you rechecked.
+Separate unread work from inspected_unresolved evidence and interpreted claims.
+Gaps say whether to recover material, continue semantic inspection or run a future
+authorized experiment. New results can invalidate an older synthesis; do not
+silently inherit reviewed status. Preserve open questions and counterexamples
+for the next Search Policy, even when a workflow response is complete.
 
 For a legacy campaign without a published catalog, retain the cluster_updates
 contract: assign only this round's observations, reuse an established definition

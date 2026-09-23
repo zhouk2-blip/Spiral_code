@@ -193,12 +193,12 @@ class ManagedCampaignTest(unittest.TestCase):
                 ids = [o['node_id'] for o in context['new_observations']
                        if (o.get('research_intent') or {}).get('goal_id') == 'g-main']
                 if ids:
-                    payload['catalog_review'] = {'reason': 'Synthetic intermediate counterexample.',
+                    payload['catalog_review'].update({'reason': 'Synthetic intermediate counterexample.',
                         'interpretations': {nid: {'claims': {'direct_behavior': {
                             'status': 'counterexample', 'prediction': 'The allocation residual increases.',
                             'observed': 'Fixture residual stayed unchanged.', 'baseline_type': 'code_parent',
                             'sources': [f'policy/nodes/{nid}.json'], 'reason': 'Test route revision only.'}}}
-                            for nid in ids}}
+                            for nid in ids}})
             if role == 'search_policy' and context.get('research_state', {}).get('account', {}).get('completed_actions', 0) >= 3:
                 rejected = next(e['node_id'] for e in context['catalog']['evidence']
                     if e['claims']['direct_behavior']['status'] == 'counterexample')

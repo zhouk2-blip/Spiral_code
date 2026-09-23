@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from . import ProtocolError, canonical_hash, finite_float, read_json, utc_now, write_json, validate_payload
+from . import catalog_maintenance as maintenance
 
 LAYERS = ('execution', 'direct_behavior', 'downstream_behavior', 'score', 'contribution')
 STATUSES = {'not_measured', 'undetermined', 'supported', 'counterexample', 'mixed', 'not_applicable'}
@@ -171,7 +172,7 @@ class CatalogStore:
         if not snapshot:
             raise ProtocolError('catalog requires an existing campaign')
         previous = self.current()
-        review = dict(review or {})
+        review = copy.deepcopy(dict(review or {}))
         if review:
             validate_payload('catalog_review', review, label='catalog review')
             if (review.get('base_version') not in (None, (previous or {}).get('version')) and
@@ -239,6 +240,7 @@ class CatalogStore:
             override = review.get('interpretations', {}).get(nid, {})
             old = (previous or {}).get('entries', {}).get(nid, {})
             evidence_revision = canonical_hash({'node': manifest[original], 'replicas': replicas[nid],
+                'code': manifest.get(f'nodes/{nid}/optimize.py'),
                 'parent': manifest.get(f"policy/nodes/{node.get('parent_id')}.json"),
                 'parent_replicas': replicas.get(node.get('parent_id'), {})})
             relevant = lambda paths: {k: v for k, v in paths.items() if
@@ -301,7 +303,8 @@ class CatalogStore:
                     old.get('interpretation_evidence_revision', old.get('evidence_revision', evidence_revision))),
                 'interpretation_stale': stale,
                 'direction': override.get('direction', intent.get('direction', 'root' if not node.get('parent_id') else 'unknown')),
-                'variant': {'code_hash': node.get('code_hash'), 'source': f'nodes/{nid}/optimize.py'},
+                'variant': {'code_hash': node.get('code_hash'), 'source': f'nodes/{nid}/optimize.py',
+                            'source_sha256': manifest.get(f'nodes/{nid}/optimize.py')},
                 'original': {'node': original, 'observation': f'policy/curate/observations/{nid}.json' if obs else None,
                     'cluster_id': obs.get('cluster_id'), 'signature': intent.get('mechanism_signature'),
                     'mechanism_result': obs.get('mechanism_result', node.get('mechanism_result')),
@@ -381,10 +384,26 @@ class CatalogStore:
             'retained_compositions': copy.deepcopy((previous or {}).get('retained_compositions', {}))}
         release['retained_compositions'].update(review.get('retained_compositions', {}))
         release['handoffs'].update(review.get('handoffs', {}))
+        maintenance.enrich(release, previous, review, snapshot)
+        # Link each registered implementation after resolving merges/splits, so
+        # the first build and a retry contain the same canonical variant set.
+        for nid, entry in entries.items():
+            intent = nodes[nid].get('research_intent') or {}
+            for mid in entry['mechanism_ids']:
+                variants = mechanisms[mid].setdefault('variants', [])
+                if not any(variant.get('node_id') == nid for variant in variants):
+                    variants.append({'variant_id': 'var-' + nid[2:] + '-' + mid[2:], 'node_id': nid,
+                        'direction': entry['direction'],
+                        'description': excerpt((intent.get('catalog_selection') or {}).get('variant_description') or
+                                               intent.get('implementation_change') or 'Registered source implementation; semantic details need review.', 700),
+                        'sources': [entry['original']['node']] +
+                                   ([entry['variant']['source']] if entry['variant']['source'] in manifest else []),
+                        'parameters': {'archived_source_available': entry['variant']['source'] in manifest}})
         # Every scientific source, including an audit or log outside the core
         # ledger, is part of the immutable provenance manifest.
         scientific_sources = [source for entry in entries.values() for claim in entry['claims'].values()
                               for source in claim.get('sources', [])]
+        scientific_sources.extend(maintenance.sources(release))
         for handoff in release['handoffs'].values():
             provenance = handoff.get('source') or {}
             scientific_sources.extend(provenance.get('files', []))
@@ -415,6 +434,7 @@ class CatalogStore:
         if release['version'] != 'v-' + canonical_hash({k: v for k, v in release.items() if k != 'version'})[:24]:
             raise ProtocolError('catalog content identity mismatch')
         entries, mechanisms = release['entries'], release['mechanisms']
+        maintenance.validate(release)
         for nid, entry in entries.items():
             if nid != entry['node_id'] or set(entry['mechanism_ids']) - set(mechanisms):
                 raise ProtocolError('unresolvable node mechanism')
@@ -542,6 +562,8 @@ def contribution_status(release: Mapping[str, Any], mechanism_id: str, anchor_id
         if not any(target in mids for mids in target_sets):
             continue
         reasons = []
+        if anchor_stack is None:
+            reasons.append('Anchor composition is unreviewed; inspect retained components first')
         if entry['claims']['execution']['status'] != 'supported':
             reasons.append('execution of the registered intervention is not established')
         if entry['claims']['contribution']['status'] not in {'supported', 'counterexample', 'mixed'}:

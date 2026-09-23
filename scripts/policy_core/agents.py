@@ -393,6 +393,11 @@ def _check_curate(payload: Mapping[str, Any], context: Mapping[str, Any]) -> Non
             "cannot select an Anchor, close a Layer, or modify a score"
         )
     offered = {str(item["node_id"]) for item in (context.get("new_observations") or [])}
+    if offered and (context.get('catalog') or {}).get('version'):
+        review = payload.get('catalog_review') or {}
+        receipts = (review.get('coverage') or {}).get('nodes', {})
+        if offered - set(receipts):
+            raise AgentContractError('catalog-enabled Curate must record processing coverage for every new node')
     known = _known_nodes(context) | offered
     for kind in ('lessons', 'open_questions', 'removable_mechanisms'):
         for item in payload.get(kind, []):

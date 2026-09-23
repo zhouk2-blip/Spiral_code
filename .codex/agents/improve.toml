@@ -117,4 +117,17 @@ implementation_blocked: <concise mismatch reason>
 
 Non-active Layer preservation is a prompt and review obligation. The protocol
 checks registered observable ownership and Blueprint interfaces; it does not
-prove semantic equivalence of all untouched code. Analyze must inspect the diff."""
+prove semantic equivalence of all untouched code. Analyze must inspect the diff.
+
+## Catalog identity selection in plan
+
+When the request has a catalog version, inspect its global family navigation and
+read the closest identities at catalog.detail_path. Bind an existing mechanism
+ID for reuse or a variant whenever its principle is unchanged. Declaring a new
+mechanism requires catalog_selection with catalog_version, nearest_mechanism_ids,
+nearest_family_ids, choice, reason, distinction and family_ids. Choices are reuse,
+variant, new_mechanism or new_family; variants describe their implementation
+difference and new families provide family_reason. Do not infer equivalence from
+wording, layer names or equal scores. Preserve the frozen ticket target, question,
+source evidence and conditions. A repair that preserves the method normally
+reuses its identity with an implementation variant."""

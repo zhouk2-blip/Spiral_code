@@ -20,6 +20,11 @@ still has one code Parent; a research explanation may cite many sources.
 - A Family groups mechanisms by a question or principle. Classification can
   change; historical cluster references resolve through versioned many-to-many
   mappings. An unreviewed node remains searchable without a guessed identity.
+  Research questions form the navigation above families. Active identities and
+  retired objects have separate counts; merging an object preserves its aliases,
+  source decisions and earlier versions. A code comparison can justify a shared
+  principle with distinct implementation variants without asserting equivalent
+  experimental outcomes.
 - An Evidence Interpretation separates execution, direct behavior, downstream
   behavior, score and contribution. Each claim records prediction, observation,
   baseline, provenance and uncertainty. Missing measurement, undecidable
@@ -51,6 +56,22 @@ composition, evaluation profile and paired seeds. A removal can support positive
 negligible or negative contribution. Incomplete panels remain unresolved.
 Changing a Parent ID alone is not evidence of a changed condition, and matching
 names alone is not evidence of the same composition.
+
+Processing coverage is independent of scientific support. `unread` and
+`needs_recheck` are unfinished maintenance; `inspected_unresolved` records what
+was read and which evidence or experiment is missing; `interpreted` means a
+sourced explanation exists, including negative or mixed conclusions. A completed
+review workflow can leave historical coverage unfinished. New node evidence
+reopens affected mechanism and family summaries. Unknown Anchor composition is
+an explicit composition review task, never an empty contribution checklist.
+
+New identities enter through an explicit search decision against the frozen
+catalog: reuse, variant, new mechanism within a family, or new family with a
+boundary justification. Semantic similarity is a retrieval cue only. A required
+prerequisite specifies acceptable outcomes of a registered criterion; an answered
+counterexample cannot satisfy a route that needs positive activation. Reference
+edges do not block admission. Revised evidence invalidates a previously accepted
+prerequisite until its outcome is assessed again.
 
 Round closure has a durable transaction before committing the final campaign
 state. A retry finishes reporting, research accounting and catalog ingestion

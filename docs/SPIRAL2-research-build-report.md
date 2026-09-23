@@ -1,5 +1,8 @@
 # SPIRAL2 research evidence and continuous research acceptance report
 
+Historical snapshot. See the [2026-09-23 full semantic maintenance report](SPIRAL2-catalog-review-2026-09-23.md)
+for the current catalog version, complete processing coverage and remaining scientific questions.
+
 Research-maintenance snapshot: 2026-09-22. The implementation was initially
 prepared against `0d091a16070d19c45d5b7e1a22d3077df046531e` and subsequently
 published on `agent/root`. GitHub archive publishing is documented separately in

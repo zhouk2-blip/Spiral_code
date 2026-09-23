@@ -81,6 +81,7 @@ PY
 
 # 4. Validate and freeze the settings; this creates the slots and the snapshot.
 .evaluator-venv/bin/python scripts/graph_policy.py init --run-tag "$run_tag" --settings "$settings"
+.evaluator-venv/bin/python scripts/research_catalog.py --run-tag "$run_tag" initialize
 
 if [ "$smoke" = on ]; then
   echo "bootstrap: run 'scripts/slot_run.sh <slot> $run_tag <seed> --smoke' on the first node"

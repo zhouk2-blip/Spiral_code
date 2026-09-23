@@ -12,6 +12,9 @@ analysis and logs. The [experiments index](https://github.com/zhouk2-blip/SPIRAL
 links every run, Algorithm Node and ticket branch.
 For incremental publishing, restoration and recovery, see
 [experiment publication](docs/experiment-publication.md).
+For catalog maintenance and persistent research, see
+[research operations](docs/research-operations.md) and the
+[SPIRAL2 semantic review](docs/SPIRAL2-catalog-review-2026-09-23.md).
 
 The benchmark is five independent GuacaMol and PMO objectives. Each task allows
 exactly 300 unique oracle calls, ten of which are fixed initial molecules. The

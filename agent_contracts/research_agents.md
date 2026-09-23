@@ -434,8 +434,9 @@ known_interactions, predicted_behavior and validation; code inheritance remains
 single-Parent. Success of sources or subgoals never closes a parent goal.
 
 Scientific criteria register `evidence_layer`; completion must use that layer and
-contribution criteria also register `mechanism_ids` and `contribution_scope`
-(component or joint). Joint results answer the specified combination question;
+contribution criteria also require `mechanism_ids`, `contribution_scope`
+(component or joint) and nonempty `conditions`. A component criterion names one
+identity. Joint results answer the specified combination question;
 component attribution requires its own evidence. Completion must cite
 a current interpretation, not a superseded interpretation of changed sources.
 Goal revisions preserve prior criteria and reopen the goal. Completion explicitly
@@ -443,6 +444,12 @@ assesses every current criterion with direct source evidence; a scientific answe
 names the evidence layer. Performance requires complete paired measured results
 against the registered Parent and threshold. A counterexample is not a performance
 achievement. Goal and approach changes never reset the lineage's investment.
+
+Dependencies distinguish `relation: requires` from `reference`. A required edge
+names a goal criterion and accepted conclusions in `acceptance`; task admission
+checks the current assessed outcome and its evidence revision. Merely answering
+the prerequisite does not establish the outcome needed by the route. Reference
+edges are informational and do not impose prerequisite gates.
 
 Configuration supplies action/oracle limits and progress review conditions. At a
 review point, return a reasoned decision to continue, validate, take an alternative,
@@ -466,6 +473,38 @@ never resets experiment age. No experiment slot is reserved while waiting.
 Knowledge review revises classification and synthesis; goal review chooses the
 next research action. Neither fabricates results, edits the experiment ledger,
 changes an Anchor, consumes oracle budget or advances a campaign stage.
+
+## Catalog identity and coverage maintenance
+
+Bootstrap initializes a resumable source catalog. Each catalog-enabled round
+ingests Curate evidence; configurable periodic and stage-boundary reviews refine
+it. `catalog.family_navigation` provides research question, principle, boundary
+and specific mechanism IDs; `detail_path` resolves variants and source material.
+
+New identity admission requires `catalog_selection` in a new bound intent and
+`identity_decisions` in a semantic review. Search nearest existing mechanism and
+family IDs against the fixed version, then choose reuse, variant, new_mechanism
+or new_family, with a reason and substantive distinction. Variants describe their
+implementation difference; new families explain why old boundaries cannot contain
+them. Names, layers and text similarity do not establish equivalence. Numerical
+recovery that preserves a method is usually a variant.
+
+Retirements replace identities without deleting objects, aliases or old versions.
+Active counts exclude retired objects. Each retained classification explains its
+nearest substantive distinction. Reclassification does not reset experiment age.
+
+Coverage distinguishes unread, needs_recheck, inspected_unresolved and interpreted.
+Receipts give sources, actual work and typed gaps (missing_material, new_experiment
+or semantic_followup) with next actions. Requested, processed and unprocessed
+scope persists. Workflow completion and full-history coverage are separate.
+New evidence reopens affected mechanism/family syntheses. Previously reviewed
+labels do not exempt a classification from a comprehensive review.
+
+`composition_reviews` describe each Anchor's source hash, mechanism and variant
+IDs, retained/modified/removed/uncertain states, sources and unknowns. Only a
+complete source-supported composition establishes retained_compositions. Unknown
+composition creates a catalog-review task, not a clean contribution report.
+Scientific contribution still requires an applicable controlled result.
 
 ## Ticket handoff identity
 

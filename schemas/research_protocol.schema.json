@@ -535,6 +535,9 @@
         "rationale": {
           "type": "string",
           "minLength": 1
+        },
+        "catalog_selection": {
+          "$ref": "#/$defs/catalog_selection"
         }
       }
     },
@@ -3181,7 +3184,33 @@
                   "contribution"
                 ]
               }
-            }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "evidence_layer": {
+                      "const": "contribution"
+                    }
+                  },
+                  "required": [
+                    "evidence_layer"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "mechanism_ids",
+                    "contribution_scope",
+                    "conditions"
+                  ],
+                  "properties": {
+                    "conditions": {
+                      "minItems": 1
+                    }
+                  }
+                }
+              }
+            ]
           }
         },
         "obstacles": {
@@ -3213,6 +3242,38 @@
               "decision_effect": {
                 "type": "string",
                 "minLength": 1
+              },
+              "relation": {
+                "enum": [
+                  "requires",
+                  "reference"
+                ]
+              },
+              "acceptance": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "criterion_id",
+                  "conclusions"
+                ],
+                "properties": {
+                  "criterion_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "conclusions": {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": {
+                      "enum": [
+                        "supported",
+                        "counterexample",
+                        "bounded_answer"
+                      ]
+                    }
+                  }
+                }
               }
             }
           }
@@ -3294,6 +3355,38 @@
               "decision_effect": {
                 "type": "string",
                 "minLength": 1
+              },
+              "relation": {
+                "enum": [
+                  "requires",
+                  "reference"
+                ]
+              },
+              "acceptance": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "criterion_id",
+                  "conclusions"
+                ],
+                "properties": {
+                  "criterion_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "conclusions": {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": {
+                      "enum": [
+                        "supported",
+                        "counterexample",
+                        "bounded_answer"
+                      ]
+                    }
+                  }
+                }
               }
             }
           }
@@ -3613,6 +3706,252 @@
             "type": "string",
             "pattern": "[0-9a-f]{64}"
           }
+        },
+        "research_questions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "question",
+              "reason"
+            ],
+            "properties": {
+              "question": {
+                "type": "string",
+                "minLength": 1
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "uniqueItems": true
+              }
+            }
+          }
+        },
+        "identity_decisions": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/catalog_selection"
+          }
+        },
+        "retirements": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mechanisms": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "uniqueItems": true
+              }
+            },
+            "families": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "uniqueItems": true
+              }
+            }
+          }
+        },
+        "coverage": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "families": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/catalog_processing_record"
+              }
+            },
+            "mechanisms": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/catalog_processing_record"
+              }
+            },
+            "nodes": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/catalog_processing_record"
+              }
+            },
+            "compositions": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/catalog_processing_record"
+              }
+            }
+          }
+        },
+        "coverage_scope": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "families": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "uniqueItems": true
+            },
+            "mechanisms": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "uniqueItems": true
+            },
+            "nodes": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "uniqueItems": true
+            },
+            "compositions": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        "composition_reviews": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "code_hash",
+              "reason",
+              "sources",
+              "components",
+              "unknowns"
+            ],
+            "properties": {
+              "status": {
+                "enum": [
+                  "complete",
+                  "partial",
+                  "unknown"
+                ]
+              },
+              "code_hash": {
+                "type": "string",
+                "minLength": 1
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "uniqueItems": true
+              },
+              "unknowns": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "uniqueItems": true
+              },
+              "components": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "mechanism_id",
+                    "state",
+                    "variant_id",
+                    "sources",
+                    "reason"
+                  ],
+                  "properties": {
+                    "mechanism_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "state": {
+                      "enum": [
+                        "retained",
+                        "modified",
+                        "removed",
+                        "uncertain"
+                      ]
+                    },
+                    "variant_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "uniqueItems": true
+                    },
+                    "reason": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "contribution_evidence": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "uniqueItems": true
+                    },
+                    "needs_experiment": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "uniqueItems": true
+                    }
+                  }
+                }
+              },
+              "source_sha256": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "SHA256 of the actual archived optimize.py, separate from the recorded implementation code_hash."
+              }
+            }
+          }
         }
       }
     },
@@ -3904,8 +4243,89 @@
               "description": {
                 "type": "string",
                 "minLength": 1
+              },
+              "variant_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "direction": {
+                "enum": [
+                  "add",
+                  "modify",
+                  "remove",
+                  "validate",
+                  "combination",
+                  "root",
+                  "unknown"
+                ]
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "uniqueItems": true
+              },
+              "parameters": {
+                "type": "object"
               }
             }
+          }
+        },
+        "lifecycle": {
+          "enum": [
+            "active",
+            "retired"
+          ]
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "boundary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "nearest_distinctions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "question_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "object": {
+          "type": "string",
+          "minLength": 1
+        },
+        "intervention": {
+          "type": "string",
+          "minLength": 1
+        },
+        "constraints": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "candidate_relations": {
+          "type": "array",
+          "items": {
+            "type": "object"
           }
         }
       }
@@ -3948,6 +4368,55 @@
         "reason": {
           "type": "string",
           "minLength": 1
+        },
+        "lifecycle": {
+          "enum": [
+            "active",
+            "retired"
+          ]
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "boundary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "nearest_distinctions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "question_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "source_nodes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
         }
       }
     },
@@ -3996,6 +4465,149 @@
         "observed_at": {
           "type": "string",
           "minLength": 1
+        }
+      }
+    },
+    "catalog_selection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "choice",
+        "catalog_version",
+        "nearest_mechanism_ids",
+        "nearest_family_ids",
+        "reason",
+        "distinction"
+      ],
+      "properties": {
+        "choice": {
+          "enum": [
+            "reuse",
+            "variant",
+            "new_mechanism",
+            "new_family"
+          ]
+        },
+        "catalog_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "nearest_mechanism_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "nearest_family_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "family_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "distinction": {
+          "type": "string",
+          "minLength": 1
+        },
+        "variant_description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "family_reason": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "catalog_processing_record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "reason",
+        "sources",
+        "gaps"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "unread",
+            "needs_recheck",
+            "inspected_unresolved",
+            "interpreted"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "gaps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "question",
+              "next_action"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "missing_material",
+                  "new_experiment",
+                  "semantic_followup"
+                ]
+              },
+              "question": {
+                "type": "string",
+                "minLength": 1
+              },
+              "next_action": {
+                "type": "string",
+                "minLength": 1
+              },
+              "mechanism_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "uniqueItems": true
+              },
+              "node_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "uniqueItems": true
+              }
+            }
+          }
         }
       }
     }

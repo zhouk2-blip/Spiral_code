@@ -11,20 +11,25 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from . import ProtocolError, canonical_hash, finite_float, read_json, utc_now, write_json
-from .catalog import DEFAULTS
+from .catalog import DEFAULTS, CatalogStore, resolve_reference
 
 
 def evidence_revision(entry: Mapping[str, Any]) -> str:
     """Scientific content, independent of catalog names and publication time."""
+    contribution = entry.get('contribution')
+    if contribution:
+        contribution = {k: v for k, v in contribution.items()
+                        if k not in {'resolved_target_mechanism_ids', 'target_identity_unresolved'}}
     return canonical_hash({
         'receipts': entry.get('evidence_revision', entry.get('source_hash')),
         'claims': entry.get('claims'), 'score': entry.get('score'),
-        'contribution': entry.get('contribution'), 'conditions': entry.get('conditions'),
+        'contribution': contribution, 'conditions': entry.get('conditions'),
     })
 
 
 class ResearchStore:
     def __init__(self, policy: Path, lineage_id: str, config: Mapping[str, Any] | None = None):
+        self.policy = Path(policy)
         self.root = Path(policy) / 'research' / lineage_id
         self.lineage_id = lineage_id
         self.config = {**DEFAULTS, **dict(config or {})}
@@ -88,6 +93,13 @@ class ResearchStore:
             if any(c['kind'] == 'evidence' and c.get('evidence_layer') not in
                    {'execution', 'direct_behavior', 'downstream_behavior', 'score', 'contribution'} for c in g['criteria']):
                 raise ProtocolError('register the evidence layer each scientific criterion must answer')
+            for criterion in g['criteria']:
+                if criterion.get('evidence_layer') == 'contribution':
+                    if (not criterion.get('mechanism_ids') or criterion.get('contribution_scope') not in {'component','joint'}
+                            or not criterion.get('conditions')):
+                        raise ProtocolError('contribution criterion requires explicit mechanisms, component/joint scope and conditions')
+                    if criterion['contribution_scope'] == 'component' and len(criterion['mechanism_ids']) != 1:
+                        raise ProtocolError('an individual component criterion must target one mechanism')
             old = goals.get(gid)
             if gid in routes:
                 raise ProtocolError('goal and approach IDs must be distinct')
@@ -140,13 +152,15 @@ class ResearchStore:
                 expected = 'answered' if obj['kind'] == 'question' else 'achieved'
                 if status != expected:
                     raise ProtocolError('answering a question is distinct from performance achievement')
-                self._completion(obj, transition, evidence)
+                self._completion(obj, transition, evidence, catalog_version)
             elif ident in routes and status in {'answered', 'achieved'}:
                 raise ProtocolError('end an approach with a reason; assess the goal separately')
             obj['status'] = status
             obj['status_reason'] = transition['reason']
             if transition.get('assessment'):
                 obj['assessment'] = copy.deepcopy(transition['assessment'])
+                obj['assessment_sources'] = {nid: evidence_revision(evidence[nid])
+                    for row in transition['assessment'].get('criteria', []) for nid in row.get('source_nodes', [])}
         # A progress claim must cite a new source revision and an explicit outcome.
         seen = {p['evidence_key'] for p in state['progress']}
         seen_tokens = {token for p in state['progress'] for token in p.get('evidence_tokens', [])}
@@ -185,7 +199,9 @@ class ResearchStore:
             state['account']['last_review_action'] = state['account']['completed_actions']
             state['blocker'] = review['reason'] if review['decision'] == 'blocked' else None
         state['evidence_index'] = {nid: {'source_hash': e.get('source_hash'), 'research_revision': evidence_revision(e),
-            'parent_id': e.get('parent_id'), 'mechanism_ids': e.get('mechanism_ids', [])} for nid, e in evidence.items()}
+            'parent_id': e.get('parent_id'), 'mechanism_ids': e.get('mechanism_ids', []),
+            'contribution_identity_ambiguous': (e.get('contribution') or {}).get('target_identity_unresolved', False)}
+            for nid, e in evidence.items()}
         state['catalog_version'] = catalog_version
         state['history'].append({'event': 'policy_update', 'change_id': change_id,
                                  'catalog_version': catalog_version, 'changes': copy.deepcopy(changes), 'at': utc_now()})
@@ -204,11 +220,18 @@ class ResearchStore:
                 target = edge.get('id')
                 if target not in objects or not edge.get('obstacle') or not edge.get('decision_effect'):
                     raise ProtocolError('dependency must name the obstacle and how its result changes the next decision')
+                if edge.get('relation','requires') == 'reference':
+                    continue
+                acceptance = edge.get('acceptance') or {}
+                if target not in goals or not acceptance.get('criterion_id') or not acceptance.get('conclusions'):
+                    raise ProtocolError('required prerequisite must name a goal criterion and acceptable evidence outcomes')
+                if acceptance['criterion_id'] not in {c['criterion_id'] for c in goals[target]['criteria']}:
+                    raise ProtocolError('required prerequisite names an unknown criterion')
                 walk(target, ancestors + [ident])
         for ident in objects:
             walk(ident, [])
 
-    def _completion(self, goal, transition, evidence):
+    def _completion(self, goal, transition, evidence, catalog_version=None):
         assessment = transition.get('assessment', {})
         if assessment.get('criteria_revision') != goal['revision']:
             raise ProtocolError('completion must assess the current criteria revision')
@@ -243,9 +266,20 @@ class ResearchStore:
                     raise ProtocolError('the cited evidence does not support the claimed scientific answer')
                 if layer == 'contribution':
                     targets = set(criterion.get('mechanism_ids', []))
+                    catalog_path = self.policy / 'catalog/versions' / str(catalog_version) / 'catalog.json'
+                    if catalog_path.is_file():
+                        release = CatalogStore(self.policy).load(catalog_version)
+                        resolved = [resolve_reference(release, ref) for ref in targets]
+                        if any(len(group) != 1 for group in resolved):
+                            raise ProtocolError('registered contribution identity is missing or split; revise its scope explicitly')
+                        targets = {mid for group in resolved for mid in group}
+                    if not targets or criterion.get('contribution_scope') not in {'component','joint'} or not criterion.get('conditions'):
+                        raise ProtocolError('contribution criterion requires explicit mechanisms, scope and conditions')
                     for nid in refs:
                         contribution = evidence[nid].get('contribution') or {}
-                        measured_targets = set(contribution.get('target_mechanism_ids', []))
+                        if contribution.get('target_identity_unresolved'):
+                            raise ProtocolError('split contribution identity requires semantic review before completion')
+                        measured_targets = set(contribution.get('resolved_target_mechanism_ids', contribution.get('target_mechanism_ids', [])))
                         joint = contribution.get('conclusion') == 'interaction' or len(measured_targets) > 1
                         if joint and (criterion.get('contribution_scope') != 'joint' or targets != measured_targets):
                             raise ProtocolError('joint contribution cannot answer a component criterion')
@@ -292,6 +326,8 @@ class ResearchStore:
                 raise ProtocolError('ticket must identify a persistent goal and its approach')
             if goal['status'] != 'open' or approach['status'] != 'active':
                 raise ProtocolError('ticket targets an inactive goal or approach')
+            self._admissible_dependencies(state, goal)
+            self._admissible_dependencies(state, approach)
             for key in ('question', 'catalog_version', 'rationale', 'source_node_ids', 'conditions', 'mechanism_ids'):
                 if not ticket.get(key):
                     raise ProtocolError(f'research ticket requires {key}')
@@ -320,6 +356,31 @@ class ResearchStore:
         if persist:
             self.save(state)
         return state
+
+    def _admissible_dependencies(self, state, obj, seen=()):
+        """An answered prerequisite may have the wrong answer for this route."""
+        for edge in obj.get('depends_on', []):
+            if edge.get('relation', 'requires') == 'reference':
+                continue
+            target = state['goals'].get(edge['id'])
+            if not target or target['goal_id'] in seen:
+                raise ProtocolError('invalid required prerequisite')
+            assessment = target.get('assessment', {})
+            acceptance = edge.get('acceptance') or {}
+            row = next((r for r in assessment.get('criteria', [])
+                        if r['criterion_id'] == acceptance.get('criterion_id')), {})
+            if (target['status'] not in {'answered','achieved'} or
+                    assessment.get('criteria_revision') != target['revision'] or
+                    row.get('conclusion') not in acceptance.get('conclusions', [])):
+                raise ProtocolError('required prerequisite outcome is not satisfied for this approach')
+            if not row.get('source_nodes') or any(
+                    target.get('assessment_sources', {}).get(nid) != state.get('evidence_index', {}).get(nid, {}).get('research_revision')
+                    for nid in row['source_nodes']):
+                raise ProtocolError('required prerequisite evidence changed or lacks a verified assessment')
+            if row.get('evidence_layer') == 'contribution' and any(
+                    state['evidence_index'][nid].get('contribution_identity_ambiguous') for nid in row['source_nodes']):
+                raise ProtocolError('required prerequisite contribution identity needs review after a split')
+            self._admissible_dependencies(state, target, (*seen,target['goal_id']))
 
     def absorb(self, tickets: Mapping[str, Any], nodes: Mapping[str, Any],
                replicas: Mapping[str, Any] | None = None) -> dict[str, Any]:

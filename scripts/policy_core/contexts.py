@@ -6,8 +6,9 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from . import read_json
-from .catalog import CatalogStore, contribution_status, excerpt, settings
+from .catalog import CatalogStore, contribution_status, excerpt, settings, resolve_reference
 from .research import ResearchStore
+from . import catalog_maintenance as maintenance
 
 
 def node_summary(node: Mapping[str, Any], limit: int = 500) -> dict[str, Any]:
@@ -45,6 +46,18 @@ def cluster_summary(cluster):
             'detail_note': 'Legacy grouping; read indexed cluster for all original conditions and counts.'}
 
 
+def mechanism_summary(mechanism):
+    summary = {k: excerpt(mechanism.get(k), 450) for k in
+               ('mechanism_id', 'name', 'principle', 'family_ids', 'boundary', 'lifecycle')}
+    summary['conditions'] = excerpt(mechanism.get('conditions', [])[:5], 300)
+    summary['source_nodes'] = mechanism.get('source_nodes', [])
+    summary['variants'] = [excerpt({k: v[k] for k in ('variant_id','node_id','direction','description') if k in v}, 260)
+                           for v in mechanism.get('variants', [])[:5]]
+    summary['variant_count'] = len(mechanism.get('variants', []))
+    summary['detail_note'] = 'Read this identity at catalog.detail_path for all variants, constraints, sources and historical aliases.'
+    return summary
+
+
 def pending_intents(snapshot: Mapping[str, Any], ticket: Mapping[str, Any]) -> list[dict[str, Any]]:
     return [{k: t.get(k) for k in ('ticket_id', 'parent_node_id', 'goal_id', 'approach_id',
                                     'mechanism_ids', 'question', 'status', 'catalog_version')} |
@@ -80,6 +93,18 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
     parent = ticket.get('parent_node_id') or ticket.get('node_id') or raw.get('current_anchor')
     explicit = list(ticket.get('source_node_ids', [])) + list((ticket.get('research_intent') or {}).get('used_evidence_node_ids', []))
     selected = list(dict.fromkeys([parent] + explicit))
+    goal_mechanisms = set()
+    direction = snapshot.get('research_direction') or {}
+    if role == 'search_policy' and direction.get('selected_lineage'):
+        persistent = ResearchStore(policy, direction['selected_lineage'], config).load()
+        open_goals = {gid: g for gid,g in persistent['goals'].items() if g['status'] in {'open','blocked'}}
+        goal_sources = [nid for g in open_goals.values() for nid in g.get('sources', [])]
+        for route in persistent['approaches'].values():
+            if route['goal_id'] in open_goals and route['status'] in {'active','blocked'}:
+                goal_sources.extend(route.get('counterexample_node_ids', []))
+                goal_sources.extend(route.get('sources', []))
+        selected += list(dict.fromkeys(goal_sources))[:config['context_related_nodes']]
+        goal_mechanisms.update(mid for g in open_goals.values() for c in g['criteria'] for mid in c.get('mechanism_ids', []))
     if role == 'anchor_selector':
         selected += list(raw.get('eligible_shortlist', {}).get('candidates', []))
     if role == 'idea':
@@ -88,7 +113,7 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
     if role == 'draft':
         selected += [n['node_id'] for n in sorted(nodes.values(), key=lambda n: n.get('created_at', ''), reverse=True)
                      if n.get('lineage_id') == lineage_id][:config['context_related_nodes']]
-    mechanisms = set(ticket.get('mechanism_ids', []))
+    mechanisms = set(ticket.get('mechanism_ids', [])) | goal_mechanisms
     direct_ids = list(selected) + [o['node_id'] for o in raw.get('new_observations', [])]
     if release:
         for nid in direct_ids:
@@ -96,11 +121,14 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
     if release and parent in release['entries']:
         mechanisms.update(release['retained_compositions'].get(parent, []))
         mechanisms.update(release['entries'][parent]['mechanism_ids'])
+    if release:
+        mechanisms = {mid for reference in mechanisms for mid in resolve_reference(release, reference)}
     related = []
     if release:
         related = [e for e in release['entries'].values()
                    if mechanisms.intersection(e['mechanism_ids']) or
-                   mechanisms.intersection(e['contribution'].get('target_mechanism_ids', []))]
+                   mechanisms.intersection(e['contribution'].get('resolved_target_mechanism_ids',
+                                                               e['contribution'].get('target_mechanism_ids', [])))]
         related.sort(key=lambda e: (not any(c['status'] in {'counterexample', 'mixed'} for c in e['claims'].values()),
                                     -(e.get('original_round') or 0), e['node_id']))
         selected += [e['node_id'] for e in related[:config['context_related_nodes']]]
@@ -140,11 +168,29 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
         'composition_status': 'reviewed' if parent in (release or {}).get('retained_compositions', {}) else 'needs_review',
         'composition_note': 'An unknown composition is an evidence gap; an empty gap list does not establish all contributions.'}
     if release:
-        context['catalog']['mechanisms'] = [excerpt(release['mechanisms'][mid], 600) for mid in sorted(mechanisms) if mid in release['mechanisms']]
+        active_families = maintenance.active(release['families'])
+        active_mechanisms = maintenance.active(release['mechanisms'])
+        context['catalog']['family_navigation'] = [{
+            'family_id': fid, 'name': excerpt(family['name'], 120),
+            'question_ids': family.get('question_ids', []),
+            'principle': excerpt(family.get('principle'), 240),
+            'boundary': excerpt(family.get('boundary', 'Legacy boundary awaiting explicit review.'), 240),
+            'mechanism_ids': sorted(mid for mid, mechanism in active_mechanisms.items() if fid in mechanism.get('family_ids', []))}
+            for fid, family in sorted(active_families.items())]
+        context['catalog']['research_questions'] = {qid: excerpt(row.get('question'), 240)
+            for qid, row in release.get('research_questions', {}).items()}
+        context['catalog']['coverage'] = release.get('coverage_summary', {})
+        context['catalog']['detail_path'] = str(store.root / 'versions' / release['version'] / 'catalog.json')
+        context['catalog']['mechanisms'] = [mechanism_summary(active_mechanisms[mid]) for mid in sorted(mechanisms) if mid in active_mechanisms]
         context['catalog']['evidence'] = [excerpt({k: e[k] for k in ('node_id', 'parent_id', 'mechanism_ids',
             'direction', 'score', 'claims', 'conditions', 'gaps', 'original_round', 'interpretation_status', 'interpretation_stale') if k in e}, 500) for e in related[:config['context_related_nodes']]]
         context['catalog']['contribution_gaps'] = [contribution_status(release, mid, parent)
             for mid in release['retained_compositions'].get(parent, [])] if parent else []
+        if parent and parent not in release.get('retained_compositions', {}):
+            context['catalog']['contribution_gaps'].insert(0, {'kind': 'composition_review',
+                'anchor_id': parent, 'needs_evidence': True, 'owner': 'catalog_review',
+                'reason': 'Inspect retained, modified and removed components before evaluating attribution coverage.',
+                'source': str(policy.parent / 'nodes' / parent / 'optimize.py')})
     handoffs = (release or {}).get('handoffs', {})
     ordered_handoffs = sorted(handoffs.items(), key=lambda pair: (
         not bool(set(pair[1].get('source_node_ids', [])) & set(selected)),
@@ -185,6 +231,7 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
         context['classification_index'] = {
             'families': {k: excerpt(v, 300) for k, v in release['families'].items()},
             'mechanisms': {k: {f: excerpt(v.get(f), 240) for f in ('name', 'family_ids', 'source_nodes', 'status')}
+                           | {'lifecycle':v.get('lifecycle','active'), 'replaced_by':v.get('replaced_by',[])}
                            for k, v in release['mechanisms'].items()},
             'statistics': release['statistics']}
     direction = snapshot.get('research_direction') or {}

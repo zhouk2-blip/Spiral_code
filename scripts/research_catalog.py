@@ -12,7 +12,7 @@ REPO = Path(__file__).resolve().parent.parent
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 from scripts.policy_core import ProtocolError, read_json, write_json
-from scripts.policy_core import agents, catalog, contexts, evidence, reviews, campaign, research
+from scripts.policy_core import agents, catalog, contexts, evidence, reviews, campaign, research, catalog_maintenance
 
 
 def preview_request(policy: Path, request: dict, view: dict, snapshot: dict) -> dict:
@@ -80,6 +80,7 @@ def main(argv=None):
     p = sub.add_parser('publish'); p.add_argument('version')
     p = sub.add_parser('rollback'); p.add_argument('version')
     sub.add_parser('review')
+    sub.add_parser('initialize')
     p = sub.add_parser('resolve'); p.add_argument('reference'); p.add_argument('--version')
     p = sub.add_parser('context-preview')
     target = p.add_mutually_exclusive_group(required=True)
@@ -96,10 +97,15 @@ def main(argv=None):
 
 
 def execute(args, policy, store):
-    if args.command in {'preview', 'build'}:
-        release = store.build(read_json(args.review) if args.review else None)
+    if args.command == 'initialize':
+        result = reviews.initialize(policy)
+    elif args.command in {'preview', 'build'}:
+        response = read_json(args.review) if args.review else None
+        if response and store.current():
+            catalog_maintenance.validate_review_admission(store.current(), response)
+        release = store.build(response)
         result = {'version': release['version'], 'statistics': release['statistics'],
-                  'cutoff': release['evidence_cutoff'], 'raw_ledger_writes': 0}
+                  'cutoff': release['evidence_cutoff'], 'coverage':release.get('coverage_summary'), 'raw_ledger_writes': 0}
         if args.command == 'build':
             store.stage(release)
             write_json(store.root / 'build_reports' / (release['version'] + '.json'), result)

@@ -11,7 +11,8 @@ def goal(gid='g-main', kind='question'):
     return {'goal_id': gid, 'kind': kind, 'question': 'Does uncertainty help this Parent?',
             'global_relation': 'Explains allocation of the selected lineage budget.',
             'sources': ['n-aaaaaaaaaaaa'], 'criteria': [{'criterion_id': 'c-answer',
-                'kind': 'evidence', 'evidence_layer': 'contribution', 'description': 'A matched removal answers the contribution question.'}],
+                'kind': 'evidence', 'evidence_layer': 'contribution', 'description': 'A matched removal answers the contribution question.',
+                'mechanism_ids': ['m-one'], 'contribution_scope': 'component', 'conditions': ['matched Parent']}],
             'scope': 'current composition', 'understanding': 'Contribution not yet established.', 'obstacles': ['contribution unknown'],
             'depends_on': []}
 
@@ -65,19 +66,22 @@ class ResearchProcessTest(unittest.TestCase):
         pre = goal('g-measure'); pre['question'] = 'Is the residual measurable?'
         pre['criteria'][0]['evidence_layer'] = 'direct_behavior'
         main = goal(); main['depends_on'] = [{'id': 'g-measure', 'obstacle': 'Missing residual baseline.',
-            'decision_effect': 'A valid measurement allows the original removal experiment.'}]
+            'decision_effect': 'A resolved counterexample permits the alternative combined control.',
+            'relation': 'requires', 'acceptance': {'criterion_id': 'c-answer', 'conclusions': ['counterexample']}}]
         self.evidence['n-bbbbbbbbbbbb'] = {**self.evidence['n-aaaaaaaaaaaa'], 'source_hash': 'b'}
         self.store.update({'goals': [pre, main], 'approaches': [approach('a-measure', 'g-measure')]}, self.evidence, 'v-test')
         combo = {'source_node_ids': list(self.evidence), 'compatibility': 'Same frozen generator interface.',
             'known_interactions': 'Calibration may modify uncertainty ranking; untested.',
             'predicted_behavior': 'Calibrated allocation with unchanged generation.',
             'validation': 'Evaluate one new node against its single code Parent; joint attribution only.'}
-        self.store.admit([self.ticket(combination=combo)], oracle_per_ticket=300)
+        with self.assertRaisesRegex(ProtocolError, 'prerequisite outcome'):
+            self.store.admit([self.ticket(combination=combo)], oracle_per_ticket=300)
         assessment = {'criteria_revision': 1, 'criteria': [{'criterion_id': 'c-answer',
             'source_nodes': ['n-aaaaaaaaaaaa'], 'reason': 'Registered direct prediction has a counterexample.',
             'evidence_layer': 'direct_behavior', 'conclusion': 'counterexample'}]}
         self.store.update({'transitions': [{'id': 'g-measure', 'status': 'answered',
             'reason': 'Question answered within this composition.', 'assessment': assessment}]}, self.evidence, 'v-test')
+        self.store.admit([self.ticket(combination=combo)], oracle_per_ticket=300)
         state = self.store.load()
         self.assertEqual(state['goals']['g-measure']['status'], 'answered')
         self.assertEqual(state['goals']['g-main']['status'], 'open')
@@ -85,7 +89,8 @@ class ResearchProcessTest(unittest.TestCase):
 
     def test_cycles_irrelevant_prerequisites_and_unsourced_completion_rejected(self):
         self.start()
-        g = goal(); g['depends_on'] = [{'id': 'g-main', 'obstacle': 'cycle', 'decision_effect': 'none'}]
+        g = goal(); g['depends_on'] = [{'id': 'g-main', 'obstacle': 'cycle', 'decision_effect': 'none',
+            'acceptance': {'criterion_id':'c-answer','conclusions':['supported']}}]
         with self.assertRaisesRegex(ProtocolError, 'cycle'):
             self.store.update({'goals': [g]}, self.evidence, 'v-test')
         g['depends_on'] = [{'id': 'a-one'}]
@@ -168,7 +173,7 @@ class ResearchProcessTest(unittest.TestCase):
             'conclusion': 'interaction', 'target_mechanism_ids': ['m-one', 'm-two']}
         with self.assertRaisesRegex(ProtocolError, 'joint|component'):
             self.store.update({'transitions': [{'id': 'g-main', 'status': 'answered', 'reason': 'The combination worked.',
-                'assessment': {'criteria_revision': 2, 'criteria': [{'criterion_id': 'c-answer',
+                'assessment': {'criteria_revision': 1, 'criteria': [{'criterion_id': 'c-answer',
                     'source_nodes': ['n-aaaaaaaaaaaa'], 'reason': 'Joint evidence only.',
                     'evidence_layer': 'contribution', 'conclusion': 'supported'}]}}]}, self.evidence, 'v-test')
 

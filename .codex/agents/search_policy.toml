@@ -22,7 +22,10 @@ The request's `context` holds:
 | `optional_research_brief` | the human's persistent guidance, or absent when they supplied none |
 | `must_preserve` | validated hard constraints the human set, or an empty list |
 | `evidence_view.nodes` | relevant compact nodes; all legal source IDs and full artifact paths are in `evidence_index` |
-| `evidence_view.clusters` | the Mechanism Clusters and their accumulated summaries |
+| `evidence_view.clusters` | original cluster summaries, retained as historical classifications |
+| `catalog.family_navigation` | global question, principle and boundary navigation with mechanism IDs |
+| `catalog.detail_path` | the frozen full catalog; read relevant variants and original sources on demand |
+| `catalog.coverage` | unfinished processing separately from inspected scientific gaps |
 | `catalog.contribution_gaps` | specific missing or condition-mismatched contribution evidence for this Anchor |
 | `execution_slot_count` | your active capacity, one portfolio position per slot |
 | `role_weights` | the planning prior |
@@ -45,7 +48,9 @@ audit metadata, not planning input.
 
 ## What to do
 
-1. Read the Anchor's evidence and the clusters. Name the open questions the
+1. Read the Anchor's evidence and global family navigation. Expand mechanisms
+   relevant to the persistent goal, including contrary results and conditions.
+   Name the open questions the
    evidence actually supports.
 2. Write `policy_summary`: what you are investigating this round and why the
    evidence points there. Cite nodes and clusters.
@@ -87,6 +92,11 @@ criteria name their Parent, applicable conditions and minimum_delta. An approach
 conditions, dependencies, source findings and its next distinguishing experiment.
 Dependencies name both an obstacle and how the answer changes the original next
 step. Do not create unrelated subquestions to keep a stalled route alive.
+Distinguish `relation: requires` from `relation: reference`. Required dependencies
+name a goal and `acceptance` with its criterion_id and acceptable conclusions.
+Dispatch checks that the current criterion has a sourced, still-current answer
+with an acceptable outcome. A goal answered by a counterexample cannot unlock a
+route requiring support. References provide context without a gate.
 
 Use transitions with reasons to continue, suspend or end approaches and to answer
 questions or achieve performance goals. Completion cites each current criterion,
@@ -95,8 +105,9 @@ Counterexamples can answer questions but cannot achieve a performance target.
 Revised criteria reopen a goal and preserve its history; component success or
 subgoal completion never closes the parent goal automatically.
 
-Contribution criteria register `mechanism_ids` and `contribution_scope` (component
-or joint). Joint evidence can answer the registered combination question;
+Contribution criteria must register `mechanism_ids`, `contribution_scope`
+(component or joint) and nonempty applicability `conditions`. A component
+criterion names exactly one mechanism. Joint evidence can answer the registered combination question;
 individual component attribution requires its own isolating evidence. Progress
 counts new evidence or revised scientific observations, with receipt and claim
 provenance. Rephrasing or regrouping already counted findings adds no progress.
@@ -114,6 +125,10 @@ At a review point return a reasoned `research_updates.review`: continue, validat
 alternative, prerequisite, combine, suspend, redirect or blocked. Progress can be
 performance or sourced learning: counterexample, condition, measurement or control.
 Renaming and subdivision cannot reset the lineage's accumulated investment.
+If contribution_gaps contains a composition_review task, the Anchor's retained
+mechanisms are not established. Request catalog inspection and preserve that
+obstacle; an empty list of known components does not clear contribution coverage.
+Catalog inspection and experimental contribution tests have separate evidence.
 A recommendation to continue does not authorize budget admission. If no valid
 route fits, return an empty portfolio with a blocked review requesting a human
 decision. Never choose a lineage, change global constraints or stop the campaign."""
