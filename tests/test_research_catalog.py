@@ -96,6 +96,31 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(compared['profile_mismatched_seeds'], [1])
         self.assertFalse(compared['paired_complete'])
 
+    def test_scientific_sources_accept_search_replica_records(self):
+        review = self.reviewed()
+        sources = [f'policy/replicas/n-bbbbbbbbbbbb/seed-{seed}.json'
+                   for seed in self.snapshot['settings']['search_seeds']]
+        review['interpretations']['n-bbbbbbbbbbbb']['claims']['execution']['sources'] = sources
+        release = self.store.build(review)
+        for source in sources:
+            self.assertIn(source, release['source_manifest'])
+
+    def test_scientific_sources_keep_search_directories_and_exclude_other_seeds(self):
+        for source, seed, accepted in (
+            ('nodes/n-bbbbbbbbbbbb/seed-0/summary.json', 0, True),
+            ('nodes/n-bbbbbbbbbbbb/seed-99/summary.json', 99, False),
+            ('policy/replicas/n-bbbbbbbbbbbb/seed-99.json', 99, False),
+        ):
+            with self.subTest(source=source):
+                review = self.reviewed()
+                write_json(self.root.parent / source, {'seed': seed})
+                review['interpretations']['n-bbbbbbbbbbbb']['claims']['execution']['sources'] = [source]
+                if accepted:
+                    self.assertIn(source, self.store.build(review)['source_manifest'])
+                else:
+                    with self.assertRaisesRegex(ProtocolError, 'confirmation evidence is excluded'):
+                        self.store.build(review)
+
     def test_unexecuted_and_joint_interventions_do_not_establish_component_contribution(self):
         release = self.store.build(self.reviewed())
         entry = release['entries']['n-bbbbbbbbbbbb']

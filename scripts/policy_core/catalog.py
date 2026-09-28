@@ -409,12 +409,15 @@ class CatalogStore:
             scientific_sources.extend(provenance.get('files', []))
             if provenance.get('path'):
                 scientific_sources.append(provenance['path'])
+        # Search evidence uses both archived seed directories and replica JSON
+        # filenames. Both forms must still name a seed in the frozen panel.
+        search_source_parts = {f'seed-{seed}{suffix}' for seed in search for suffix in ('', '.json')}
         for source in scientific_sources:
             relative = source.split('#', 1)[0]
             path = (self.policy.parent / relative).resolve()
             if not path.is_relative_to(self.policy.parent) or not path.is_file():
                 raise ProtocolError(f'missing or external catalog source {source}')
-            if any(part.startswith('seed-') and part not in {f'seed-{s}' for s in search} for part in path.parts):
+            if any(part.startswith('seed-') and part not in search_source_parts for part in path.parts):
                 raise ProtocolError('confirmation evidence is excluded from the research catalog')
             if relative not in manifest:
                 manifest[relative] = sha256(path)
