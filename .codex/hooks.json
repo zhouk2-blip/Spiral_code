@@ -1,6 +1,6 @@
 {
   "hooks": {
-    "PreToolUse": [
+    "_PreToolUse_off": [
       {
         "matcher": "Edit|Write|NotebookEdit|MultiEdit|Bash",
         "hooks": [

@@ -14,6 +14,7 @@ PROTECTED_NAMES = {
     "benchmark_tasks.json",
     "campaign_settings.example.json",
     "candidate_execution.py",
+    "candidate_bundle.py",
     "contract.md",
     "evaluate.py",
     "evaluation_contract.py",
@@ -44,11 +45,22 @@ def deny(reason: str) -> None:
 
 
 def normalize(path: str) -> list[str]:
-    return [part for part in path.replace("\\", "/").split("/") if part]
+    parts: list[str] = []
+    for part in path.replace("\\", "/").split("/"):
+        if part in {"", "."}:
+            continue
+        if part == "..":
+            if parts:
+                parts.pop()
+        else:
+            parts.append(part)
+    return parts
 
 
 def protected(path: str) -> bool:
     parts = normalize(path)
+    if candidate_owned(parts):
+        return False
     return bool(parts) and (
         parts[-1] in PROTECTED_NAMES or any(part in PROTECTED_DIRS for part in parts[:-1])
     )
@@ -59,12 +71,25 @@ def protected(path: str) -> bool:
 WRITABLE_DIRS = {".slots", "runs"}
 
 
+def candidate_owned(parts: list[str]) -> bool:
+    if '.worktrees' not in parts:
+        return False
+    index = parts.index('.worktrees')
+    relative = parts[index + 1:]
+    if len(relative) < 2 or not re.fullmatch(r'slot-\d+', relative[0]):
+        return False
+    if relative[1:] in [['optimize.py'], ['assets.json'], ['requirements.in']]:
+        return True
+    return (relative[1] == 'external' and len(relative) > 2
+            and not any(part in {'.git', '.venv', '__pycache__'} for part in relative[2:]))
+
+
 def writable(path: str) -> bool:
-    """A worktree ``optimize.py``, or orchestrator slot and campaign state."""
+    """A worktree Candidate bundle, or orchestrator slot and campaign state."""
     parts = normalize(path)
     if not parts:
         return False
-    if parts[-1] == "optimize.py" and ".worktrees" in parts:
+    if candidate_owned(parts):
         return True
     return bool(WRITABLE_DIRS & set(parts[:-1]))
 
@@ -72,7 +97,7 @@ def writable(path: str) -> bool:
 def validate_candidate_text(value: str) -> None:
     for pattern in FORBIDDEN_CANDIDATE_TEXT:
         if re.search(pattern, value, flags=re.IGNORECASE):
-            deny("optimize.py may not contain oracle or task-specific access")
+            deny("Candidate Python may not contain oracle or task-specific access")
 
 
 def main() -> None:
@@ -85,11 +110,12 @@ def main() -> None:
         if protected(path):
             deny(f"protected path is read-only: {path}")
         if not writable(path):
-            deny(f"operators may edit only worktree optimize.py and slot state: {path}")
+            deny(f"operators may edit only the worktree Candidate bundle and slot state: {path}")
         # MultiEdit carries its replacements in `edits`, so scan those too.
         texts = [str(inputs.get("content") or inputs.get("new_string") or "")]
         texts.extend(str(edit.get("new_string") or "") for edit in inputs.get("edits") or [])
-        validate_candidate_text("\n".join(texts))
+        if path.endswith('.py'):
+            validate_candidate_text("\n".join(texts))
 
     if tool == "Bash":
         command = inputs.get("command", "") or ""

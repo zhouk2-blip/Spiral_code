@@ -104,6 +104,13 @@ class PublicationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unsafe'):
             restore_experiments.safe_path(output, '../escape')
 
+    def test_raw_artifact_still_obeys_publication_file_limit(self):
+        original = self.repo / 'result.json'
+        original.write_text(json.dumps({'measurements': list(range(128))}))
+        with patch.object(publication, 'MAX_FILE_BYTES', original.stat().st_size):
+            with self.assertRaisesRegex(ProtocolError, 'explicit storage support'):
+                publication.copy_artifact(original, self.repo / 'encoded', 'result.json', part_bytes=64)
+
     def test_incremental_build_push_retry_and_final_source_documentation(self):
         parent, _ = self.archive('def select(xs):\n    return xs[0]\ndef main(xs):\n    return select(xs)\n')
         child, original = self.archive('"""Old generic description."""\ndef select(xs):\n    return max(xs)\ndef main(xs):\n    return select(xs)\n', parent)

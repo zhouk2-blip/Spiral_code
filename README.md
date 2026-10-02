@@ -39,6 +39,8 @@ B. Development
 C. Research in Depth
    no Blueprint; the agent regenerates its search policy every round
    portfolio width follows the assigned GPUs
+   reconsider earlier good Children; rotate after more than 12 direct Children
+   optional two-Anchor exploration, resolved within two rounds
    a human stops the stage and nominates one Algorithm Node
                   |
    hidden confirmation on three withheld seeds, then the campaign locks
@@ -165,6 +167,20 @@ implementation receipts (`--keep-logs` retains the bounded log tails). The `site
 directory is git-ignored; publish it from a separate repository, or serve it
 locally with `python3 -m http.server --directory site`.
 
+```bash
+# Export, commit and push to the Pages repository (cloned into site/ on first use).
+bash scripts/publish_site.sh                 # takes the same options as export_site.sh
+bash scripts/publish_site.sh --dry-run       # export and show the change, no commit
+
+# Publish every day at 03:00 as a Slurm scrontab job (login-node crontab is disabled).
+scrontab scripts/publish_site.scrontab       # log: .scratch/publish_site.log
+```
+
+An export that only restamps `generated_at` is discarded, so the schedule commits
+only when the record moved; a commit whose push failed is pushed on the next run.
+`SPIRAL_SITE_DIR`, `SPIRAL_SITE_REMOTE`, `SPIRAL_SITE_BRANCH` and `SPIRAL_SITE_TITLE`
+override the checkout, the repository, the branch and the masthead title.
+
 ## Local development
 
 ```bash
@@ -201,3 +217,13 @@ shortlist, why the selector chose or rejected each candidate, which Curate
 findings shaped the plan, which ablation ran, whether complexity rose or fell,
 how a Round Injection was used, how slots were allocated, which oracle batch and
 timeout profile applied, and what budget remains.
+
+## External research and Candidate bundles
+
+Research in Depth may evolve or replace the selected lineage's method from
+observed bottlenecks. Improve plans record applicable external literature before
+binding. Each node owns an inheritable Candidate package with `external/` code,
+registered offline model assets and its own resolved dependencies. Base versions
+initialize roots; Children may replace or remove dependencies. See
+[Candidate bundles](docs/candidate-bundles.md) and the
+[2026-10-02 change record](docs/2026-10-02-research-freedom-and-candidate-bundles.md).

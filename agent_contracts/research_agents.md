@@ -28,6 +28,9 @@ These bind every role.
    A registered Research in Depth combination may use multiple source findings
    with one code Parent. It tests the joint intervention, not separate causal
    contributions of every component.
+   Research in Depth also permits a declared whole-method replacement, including
+   its necessary coordinated changes. The code Parent and lifetime investment
+   stay fixed; the initial lineage method does not restrict scientific direction.
 4. **A Round Injection is advisory for one round.** Record `used`,
    `partially_used`, or `not_used` with a reason. It never reserves a ticket and
    never replaces an Anchor.
@@ -58,7 +61,7 @@ will make once the root succeeds. It is a direction, not a promise of score.
 **Receives** the bound method proposal, the frozen stage profile, and the
 benchmark contract.
 
-**Returns** a `research_intent` in `plan` mode; writes `optimize.py` in `apply`
+**Returns** a `research_intent` in `plan` mode; writes the worktree Candidate bundle in `apply`
 mode and returns one line, `implemented_intent: <mechanism>`.
 
 The intent's `mechanism` describes what the root does that the paradigm
@@ -70,10 +73,10 @@ implementation commits to that the published method leaves open.
 `oracle_suggestion_batch_size` must equal the value in the supplied stage
 profile.
 
-**May not** run a formal evaluation, choose seeds, or edit anything but
-`optimize.py` in its worktree.
+**May not** run a formal evaluation, choose seeds, or edit infrastructure outside
+the Candidate bundle in its worktree.
 
-## `improve` — one coherent mechanism on top of a Parent
+## `improve` — one coherent intervention on top of a Parent
 
 **Receives** the Parent implementation and its available evidence — completed-seed
 mean, deviation, per-task means, activation evidence, Curate observations and
@@ -81,9 +84,25 @@ clusters — plus the active Layer and its Blueprint in Development. Research in
 Blueprint and usually no Research Brief; there the direction comes from the
 global objective and the lineage's accumulated evidence.
 
-**Returns** a `research_intent` in `plan` mode; edits `optimize.py` in `apply`
+**Returns** a `research_intent` in `plan` mode; edits the worktree Candidate bundle in `apply`
 mode and returns one line, `implemented_intent: <mechanism>` or
 `implementation_blocked: <reason>`.
+
+Before choosing a substantive improvement, inspect primary papers, official
+model releases and implementations addressing the observed bottleneck. In
+Research in Depth an improve ticket requires `literature_review`: `status`
+(`searched` or `reused`), actual `queries`, `sources` (title, HTTPS URL, finding,
+applicability), `source_node_ids`, and `conclusion`. A search returning no useful
+sources records its queries and reasons; it never invents a citation. A reused
+review cites recorded node reviews and explains why their conditions still fit.
+Source discovery is available throughout construction. If its result changes the
+bound intervention, return to planning and bind the revised intent before evaluation.
+
+An optional `method_change` names `scope`, `previous_method`, `proposed_method`
+and an evidence-based `rationale`. `scope: method_replacement` is available only
+in Research in Depth and cites its actual code Parent. Coordinated architecture,
+representation and optimization changes needed for the replacement form one joint
+intervention. Keep benchmark inputs, resources, protocol and lifetime budget fixed.
 
 The intent is a **causal claim**, not a score target:
 
@@ -129,7 +148,7 @@ remove, validate and combination. Signatures remain legacy aliases, not identity
 and the Candidate stderr.
 
 **Returns** a `research_intent` whose `mechanism` is the minimal repair, then
-edits `optimize.py`.
+edits the Candidate bundle.
 
 Repair the recorded failure only. Preserve the method identity. A repair is not
 a research Child and must not smuggle in a mechanism change.
@@ -376,10 +395,30 @@ the human supplied none. It receives no Blueprint in Research in Depth, and neve
 the Selection Rationale.
 
 **Returns** `anchor_decision`: `action` (`select_anchor`, `keep_anchor`,
-`abstain`), `selected_anchor`, `rationale`, `retained_confirmed_mechanisms`,
+`abstain`, or the Research-in-Depth-only `start_anchor_trial` and
+`continue_anchor_trial`), `selected_anchor`, `rationale`, `retained_confirmed_mechanisms`,
 `clean_attribution`, `next_scope_compatibility`, `remaining_headroom`,
 `curate_findings_used`, `complexity_risk`, `enabled_next_questions`,
 `rejected_candidates`, `uncertainty`, `injection_disposition`.
+
+In Research in Depth, the shortlist includes earlier qualifying direct Children
+of the active Anchor. Read `eligible_shortlist.depth_selection` for the cumulative
+Child count and trial state. More than 12 unique direct Children requires moving
+to a qualified Child when one is available; otherwise `rotation_blocker` records
+the missing safe comparable alternative. Early promotion remains permitted when
+measured score and sourced headroom support it.
+
+`start_anchor_trial` adds exactly two `trial_candidates`. Each supplies `node_id`,
+`score_reason`, `potential_reason`, `next_experiment` and nonempty
+`evidence_node_ids`; `selected_anchor` names one of them. Both must be offered,
+score-comparable candidates. The two roots share the existing slot and lineage
+budgets. Search Policy receives them in `anchor_exploration`, must admit actual
+work on each branch, and reads branch-specific `contribution_gaps_by_anchor`.
+At the first subsequent close, `continue_anchor_trial` with
+`selected_anchor=null` keeps both eligible roots for one more round, or
+`select_anchor` resolves early. At the second close, selection must resolve to
+one offered root or Child. An active trial cannot restart; fallback also resolves
+it to one Anchor. Counted rounds and branch decisions persist in Anchor history.
 
 The shortlist is statistically comparable and presented in **identity order, not
 score order**. Every candidate on it is already task-safe and sufficiently

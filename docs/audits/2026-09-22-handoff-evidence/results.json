@@ -1,0 +1,172 @@
+{
+  "R01_bound_intent_refresh": {
+    "explicit_rebrief_repairs_it": true,
+    "old_brief_has_bound_intent": false,
+    "old_brief_unchanged": true,
+    "reservation_has_intent": true,
+    "status": "verified"
+  },
+  "R02_postrun_output_locations": {
+    "analyze_development_blueprint_present": false,
+    "analyze_evidence_keys": [
+      "blueprint_history",
+      "blueprints",
+      "by_lineage",
+      "clusters",
+      "nodes",
+      "observations",
+      "scope"
+    ],
+    "analyze_reads_response_molecular": true,
+    "analyze_reads_staging_molecular": false,
+    "assemble_reads_analyze_response": false,
+    "molecular_disagreement": {
+      "recorded": "STAGING REPORT",
+      "shown_to_analyze": "RESPONSE REPORT"
+    },
+    "record_rejection": "ticket r0001-00-draft-L01 succeeded but has no analysis; run the analyze subagent and write its report to the node's analysis.json before recording",
+    "status": "verified"
+  },
+  "R03_record_wrong_ticket_and_intent": {
+    "command_ticket": "r0001-01-draft-L02",
+    "completed_ticket_lineage": "L02",
+    "result_lineage": "L01",
+    "result_ticket": "r0001-00-draft-L01",
+    "status": "verified",
+    "wrong_intent_accepted": true
+  },
+  "R04_slot_reuse_and_foreign_run": {
+    "foreign_run_brief_accepted": true,
+    "foreign_ticket_exists_in_target_snapshot": false,
+    "late_binding_overwrites_reused_slot": true,
+    "slot_reservation_disagrees_with_snapshot": true,
+    "stale_brief_after_next": true,
+    "status": "verified"
+  },
+  "R05_replication_material_and_shell_publication": {
+    "attempt_result_exists": true,
+    "digest_seeds": [
+      "1",
+      "2"
+    ],
+    "focus_seeds": [
+      "seed-0"
+    ],
+    "new_staging_deleted": true,
+    "old_publication_defect_fixed": true,
+    "published_seed1_exists": true,
+    "recorded_seeds": [
+      0,
+      1,
+      2
+    ],
+    "status": "verified",
+    "ticket_completed_seeds": [
+      1,
+      2
+    ],
+    "ticket_seeds": [
+      1,
+      2
+    ],
+    "ticket_status": "completed"
+  },
+  "R06_failed_seed_without_summary": {
+    "assemble_error": "slot 0 produced no evaluator summary",
+    "parsed_status": "retryable",
+    "partial_molecules_exist": true,
+    "status": "verified",
+    "ticket_still_running": "running"
+  },
+  "R07_optional_schema_field": {
+    "consumer_error": "KeyError('curate_findings_used')",
+    "schema_accepts": true,
+    "status": "verified"
+  },
+  "R08_stage_role_mapping_and_curate_handoff": {
+    "current_curate_reaches_selector": false,
+    "development_analyze_has_context_blueprint": false,
+    "development_analyze_has_focus_layer": true,
+    "handoff_published_after_selector": true,
+    "status": "verified"
+  },
+  "R09_deep_baseline_context": {
+    "baseline_comparison_is_explicit": true,
+    "baseline_inherits_intent": true,
+    "deep_has_no_blueprint_or_layer": true,
+    "deep_has_research_state": true,
+    "human_selection_rationale_absent": true,
+    "status": "verified",
+    "task_research": {
+      "approach_id": "a-one",
+      "catalog_version": "v-c9acd722ad507d6934829051",
+      "combination": null,
+      "conditions": [
+        "fixed profile"
+      ],
+      "goal_id": "g-main",
+      "mechanism_ids": [
+        "m-fixture-0"
+      ],
+      "question": "Which allocation behavior limits this Parent?",
+      "rationale": "probe whether calibrated variance limits the acquisition stage here",
+      "source_node_ids": [
+        "n-a988277d3faf"
+      ]
+    }
+  },
+  "R10_empty_digest_citations": {
+    "empty_digest_accepts_uncited_molecules": true,
+    "status": "verified"
+  },
+  "R11_idea_to_draft_long_method": {
+    "bound_proposal_length": 1616,
+    "brief_proposal_length": 824,
+    "known_nodes": [],
+    "proposal_input_path_in_brief": false,
+    "snapshot_path_in_brief": false,
+    "status": "verified",
+    "tail_requirement_missing": true
+  },
+  "R12_recovery_debug_context": {
+    "blueprint_is_null": true,
+    "failed_summary_can_record": true,
+    "full_parent_intent_present": true,
+    "parent_logs_reachable": true,
+    "recovery_parent": "n-5363851cb5e8",
+    "status": "verified"
+  },
+  "R13_blueprint_slot_cleanup": {
+    "bound_blueprint_completed": true,
+    "next_setup_error": "slot_setup: occupied slot 0",
+    "next_setup_exit": 1,
+    "status": "verified",
+    "worktree_left": true
+  },
+  "R14_published_replica_paths": {
+    "correct_published_log_exists": true,
+    "persisted_path": "/tmp/spiral-handoff-probes-iiwlcs_l/published-paths/.worktrees/slot-0/runs/staging/seed-0",
+    "persisted_path_exists": false,
+    "status": "verified"
+  },
+  "R15_backfill_full_trajectory_citation": {
+    "backfill_context_has_trusted_paths": false,
+    "backfill_rejection": "molecular assessment quotes molecules ['CCCCCCCCCCCCCCCCCCCC'] that appear in no trajectory it was shown; cite only the digest or indexed search trajectories",
+    "cited_molecule_exists_in_supplied_trajectory": true,
+    "live_validator_with_trusted_paths_accepts": true,
+    "status": "verified"
+  },
+  "R16_finalize_resume_after_worktree_cleanup": {
+    "already_recorded": true,
+    "cleanup_completed": true,
+    "old_resume_defect_fixed": true,
+    "status": "verified"
+  },
+  "R17_new_attempt_seed_selection": {
+    "accepted_attempt_path_in_parent_listing": false,
+    "accepted_attempt_summary_status": "ok",
+    "offered_parent_summary_status": "retryable",
+    "recorded_replica_status": "ok",
+    "status": "verified"
+  }
+}

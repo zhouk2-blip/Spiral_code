@@ -28,10 +28,12 @@ for key in ("suggestion_batch_size", "task_timeout_seconds", "prepare_timeout_se
             "gpu_count"):
     print(p[key])
 print(payload["ticket"]["ticket_id"])
+print(p["stage"])
 ' "$ticket_file")
 batch="${profile[0]}"; task_timeout="${profile[1]}"; prepare_timeout="${profile[2]}"
 node_timeout="${profile[3]}"; cpu_cores="${profile[4]}"; memory_mb="${profile[5]}"
 budget="${profile[6]}"; gpu_count="${profile[7]}"; ticket_id="${profile[8]}"
+stage="${profile[9]}"
 
 staging="$candidate_staging/seed-$seed"
 [ "$mode" = --smoke ] && staging="$candidate_staging/smoke"
@@ -54,6 +56,9 @@ if [ -s "$node_wheelhouse/manifest.json" ]; then
 fi
 python3 scripts/wheelhouse.py verify-lock "$candidate_staging/requirements.lock" \
   "${wheelhouse_args[@]}" >/dev/null
+if [ "$mode" != --smoke ]; then
+  "$evaluator_py" scripts/candidate_snapshot.py "$WT" "$stage" "$repo/.candidate-assets"
+fi
 
 session_root="${TMPDIR:-/tmp}/haco-$run_tag-slot-$N-seed-$seed"
 mkdir -p "$session_root"
@@ -67,6 +72,7 @@ command=(
   --output-dir "$staging"
   --artifact-cache "$repo/.candidate-cache"
   --requirements-lock "$candidate_staging/requirements.lock"
+  --asset-cache "$repo/.candidate-assets"
   "${package_manifest_args[@]}"
   --device cuda
   --seed "$seed"
@@ -75,6 +81,9 @@ command=(
   --task-timeout-seconds "$task_timeout"
   --prepare-timeout-seconds "$prepare_timeout"
 )
+if [ "$stage" = research_in_depth ] || [ "$stage" = confirmation ]; then
+  command+=(--allow-external-models)
+fi
 
 if [ "$mode" = --smoke ]; then
   # The first normal smoke evaluation validates the real CUDA and

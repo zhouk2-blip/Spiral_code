@@ -19,6 +19,7 @@ from urllib.parse import quote
 from . import ProtocolError, read_json, write_json
 from . import publication
 from .evidence import compute_code_hash
+import candidate_bundle
 
 
 def _git(repo, *args, data=None, check=True):
@@ -102,8 +103,13 @@ def inventory(repo, archive_inventory):
                 obj = _git(repo, 'show', sha + ':optimize.py', check=False)
                 source_check = 'historical Git object unavailable; archive/result/ledger hash verified'
                 if obj.returncode == 0:
-                    if compute_code_hash(obj.stdout, (node / 'requirements.lock').read_bytes()) != result['code_hash']:
+                    if compute_code_hash(obj.stdout, (node / 'requirements.lock').read_bytes(),
+                                         candidate_bundle.extension_identity(node / 'optimize.py')) != result['code_hash']:
                         raise ProtocolError('historical Git source disagrees with evaluated archive hash')
+                    for item in candidate_bundle.manifest(node / 'optimize.py')['files']:
+                        historical = _git(repo, 'show', sha + ':' + item['path'], check=False)
+                        if historical.returncode or hashlib.sha256(historical.stdout).hexdigest() != item['sha256']:
+                            raise ProtocolError('historical Git bundle disagrees with archive: ' + item['path'])
                     source_check = 'historical Git source and evaluated archive hash verified'
                 source_provenance[nid] = {'source_ref': ref, 'source_sha': sha,
                     'source_sha256': publication.digest(node / 'optimize.py'),

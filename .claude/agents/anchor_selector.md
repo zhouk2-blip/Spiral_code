@@ -21,7 +21,7 @@ The request's `context` holds:
 | --- | --- |
 | `stage` | which stage this decision closes |
 | `current_anchor` | the Anchor this wave started from |
-| `eligible_shortlist` | at most five candidates in identity order, the mean leader, the equivalence margin, whether the current Anchor is still selectable, and why each excluded node was excluded |
+| `eligible_shortlist` | candidates in identity order, the mean leader, equivalence margin, current Anchor selectability and exclusions; Development offers at most five, Research in Depth offers the cumulative comparable pool |
 | `node_dossiers` | one compact record per candidate, with full records available via `evidence_index`: aggregate score, per-task evidence, activation evidence, retained mechanisms, source complexity |
 | `global_objective` | what the campaign is for and how a node is ranked |
 | `active_layer` | the active Layer and its research questions in Development, null in Research in Depth |
@@ -53,7 +53,36 @@ leader. The list is deliberately presented in identity order.
   `enabled_next_questions`.
 
 Return one `anchor_decision` JSON object with `action` set to `select_anchor`,
-`keep_anchor`, or `abstain`.
+`keep_anchor`, or `abstain`. Research in Depth also permits `start_anchor_trial`
+and `continue_anchor_trial`, as specified below.
+
+## Research in Depth rotation and trials
+
+Read `eligible_shortlist.depth_selection` at every round close. It counts unique
+direct Algorithm Children across this Anchor's history, including failed
+Children; replicas and baselines do not count. Earlier qualifying Children remain
+available even when this round's Children are worse.
+
+Select a high-scoring Child early when the supplied source, findings and next
+experiment support more productive exploration. At more than 12 Children,
+`must_rotate=true` removes the old Anchor from selection. Choose a qualifying
+Child. If `rotation_blocker` is set, explain the absence of a safe comparable
+alternative and the remaining work.
+
+When two qualifying candidates offer distinct useful next experiments, return
+`start_anchor_trial`. Set `selected_anchor` to one of them and add exactly two
+`trial_candidates`, each with `node_id`, `score_reason`, `potential_reason`,
+`next_experiment`, and nonempty `evidence_node_ids`. Use actual supplied evidence
+for potential; it is a reason for the next test, not a predicted score. Both
+nodes must be on the shortlist and at least two slots must be available.
+
+An active trial explores the same two roots for at most two subsequent rounds.
+At the first trial close, either `select_anchor` to resolve early to one offered
+root or Child, or `continue_anchor_trial` with `selected_anchor=null` if both
+roots remain eligible. When `trial_must_resolve=true`, use `select_anchor` to
+choose one offered root or Child. The trial cannot restart during an active
+trial. Abstention or invalid output resolves to one candidate by the normal
+fallback. Record evidence from both branches when deciding which to keep.
 
 ## Rules
 

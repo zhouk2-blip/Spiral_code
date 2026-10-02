@@ -194,7 +194,8 @@ class CatalogStore:
         for nid in nodes:
             p = self.policy.parent / 'nodes' / nid / 'optimize.py'
             if p.exists():
-                source_paths.append(p)
+                import candidate_bundle
+                source_paths.extend(candidate_bundle.candidate_files(p))
             lock = self.policy.parent / 'nodes' / nid / 'requirements.lock'
             if lock.is_file():
                 source_paths.append(lock)
@@ -239,12 +240,22 @@ class CatalogStore:
             original = f'policy/nodes/{nid}.json'
             override = review.get('interpretations', {}).get(nid, {})
             old = (previous or {}).get('entries', {}).get(nid, {})
-            evidence_revision = canonical_hash({'node': manifest[original], 'replicas': replicas[nid],
+            revision_inputs = {'node': manifest[original], 'replicas': replicas[nid],
                 'code': manifest.get(f'nodes/{nid}/optimize.py'),
                 'parent': manifest.get(f"policy/nodes/{node.get('parent_id')}.json"),
-                'parent_replicas': replicas.get(node.get('parent_id'), {})})
+                'parent_replicas': replicas.get(node.get('parent_id'), {})}
+            bundle_sources = {path: digest for path, digest in manifest.items()
+                              if path.startswith(f'nodes/{nid}/') and path != f'nodes/{nid}/optimize.py'}
+            parent_bundle = {path: digest for path, digest in manifest.items()
+                             if path.startswith(f"nodes/{node.get('parent_id')}/")
+                             and path != f"nodes/{node.get('parent_id')}/optimize.py"}
+            if bundle_sources or parent_bundle:
+                revision_inputs['candidate_bundle'] = bundle_sources
+                revision_inputs['parent_bundle'] = parent_bundle
+            evidence_revision = canonical_hash(revision_inputs)
             relevant = lambda paths: {k: v for k, v in paths.items() if
                 k in {original, f"policy/nodes/{node.get('parent_id')}.json"} or
+                k.startswith(f'nodes/{nid}/') or k.startswith(f"nodes/{node.get('parent_id')}/") or
                 k.startswith(f'policy/replicas/{nid}/') or k.startswith(f"policy/replicas/{node.get('parent_id')}/")}
             changed = bool(old and (old.get('evidence_revision') != evidence_revision if old.get('evidence_revision') else
                                    relevant((previous or {}).get('source_manifest', {})) != relevant(manifest)))
@@ -304,7 +315,8 @@ class CatalogStore:
                 'interpretation_stale': stale,
                 'direction': override.get('direction', intent.get('direction', 'root' if not node.get('parent_id') else 'unknown')),
                 'variant': {'code_hash': node.get('code_hash'), 'source': f'nodes/{nid}/optimize.py',
-                            'source_sha256': manifest.get(f'nodes/{nid}/optimize.py')},
+                            'source_sha256': manifest.get(f'nodes/{nid}/optimize.py'),
+                            'candidate_directory': f'nodes/{nid}', 'bundle_sources': bundle_sources},
                 'original': {'node': original, 'observation': f'policy/curate/observations/{nid}.json' if obs else None,
                     'cluster_id': obs.get('cluster_id'), 'signature': intent.get('mechanism_signature'),
                     'mechanism_result': obs.get('mechanism_result', node.get('mechanism_result')),

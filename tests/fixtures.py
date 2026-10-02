@@ -91,6 +91,11 @@ def intent(
         "applicability_conditions": ["only when the surrogate exposes calibrated variance"],
         "used_evidence_node_ids": [],
         "mechanism_signature": mechanism.split()[0] + "-acquisition",
+        "literature_review": {
+            "status": "searched", "queries": ["synthetic fixture acquisition bottleneck"],
+            "sources": [], "source_node_ids": [],
+            "conclusion": "Synthetic fixture records an empty literature result; tests do not claim external scientific evidence.",
+        },
     }
     payload.update(overrides)
     return payload

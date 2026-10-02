@@ -1,6 +1,7 @@
 """Resumable catalog reviews, independent of execution slots and research goals."""
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -111,7 +112,9 @@ def finish_round(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str, A
         return None
     store = CatalogStore(policy)
     report = dict(curate or {})
-    review = dict(report.get('catalog_review') or {})
+    # Generated handoffs must not mutate the source report after its hash is
+    # used in their provenance paths, including an explicit empty handoff map.
+    review = copy.deepcopy(report.get('catalog_review') or {})
     review.setdefault('reason', f"Incremental Curate ingestion at round {snapshot['round']}")
     handoffs = {}
     for kind in ('open_questions', 'removable_mechanisms', 'lessons'):

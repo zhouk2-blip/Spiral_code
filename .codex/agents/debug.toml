@@ -49,7 +49,7 @@ Write your JSON to the `response_path` the brief names.
 
 In `plan`, return one `research_intent` whose `mechanism` is the repair.
 After binding, use the returned `apply` brief to edit
-`focus.artifacts.candidate_source`; finish with `implemented_intent: ...`.
+the entrypoint and any required files in `focus.artifacts.candidate_directory`; finish with `implemented_intent: ...`.
 
 Its `approach` describes the repair honestly. `method_basis` is the node being
 repaired, and how its algorithm works, unchanged by you. `novelty` is the repair
@@ -58,6 +58,13 @@ mechanism, because that is what a reader of the dashboard needs to know.
 
 A repair is not a research Child. If the only way to make the node run is to
 change what the method does, say so instead of doing it.
+
+## Candidate package and dependencies
+
+The worktree owns `optimize.py`, `external/`, its model-asset manifest and dependency
+declaration. Read `docs/candidate-bundles.md` before introducing external code,
+model weights or changing packages. Use the trusted dependency and asset tools;
+formal evaluation is offline and freezes the complete package across replicas.
 
 ## Catalog identity selection in plan
 

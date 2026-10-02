@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from scripts.policy_core import agents, read_json, write_json
+from scripts.policy_core import agents, canonical_hash, read_json, write_json
 from scripts.policy_core import contexts, reviews
 from tests import test_research_catalog as fixtures
 from tests import fixtures as agent_fixtures
@@ -74,6 +74,30 @@ class ReviewContextTest(unittest.TestCase):
         self.assertEqual(list((self.root / 'catalog/reviews/requests').glob('*.json')), [request])
         self.assertIsNone(read_json(self.root / 'catalog/reviews/PENDING.json'))
         self.assertIsNone(reviews.request_review(self.root, self.snapshot, self.view))
+
+    def test_incremental_ingestion_preserves_explicit_handoffs_and_curate_source(self):
+        inherited = {'kind': 'open_questions', 'content': 'Earlier question',
+                     'status': 'open', 'source_node_ids': ['n-bbbbbbbbbbbb'],
+                     'source': {'path': 'policy/nodes/n-bbbbbbbbbbbb.json'}}
+        for handoffs in ({}, {'h-existing': inherited}):
+            with self.subTest(handoffs=handoffs):
+                report = {'catalog_review': {'reason': 'Incremental review.', 'handoffs': handoffs},
+                          'open_questions': [{'statement': 'Does correlation help?',
+                                              'source_node_ids': ['n-bbbbbbbbbbbb']}]}
+                original = copy.deepcopy(report)
+                source = 'policy/catalog/curate/' + canonical_hash(original) + '.json'
+                reviews.finish_round(self.root, self.snapshot, self.view, report)
+                self.assertEqual(report, original)
+                self.assertEqual(read_json(self.root.parent / source), original)
+                current = self.store.current()
+                self.assertIn(source, current['source_manifest'])
+                for key, value in handoffs.items():
+                    self.assertEqual(current['handoffs'][key], value)
+                generated = [item for item in current['handoffs'].values()
+                             if item['source'].get('path') == source]
+                self.assertEqual(len(generated), 1)
+                reviews.finish_round(self.root, self.snapshot, self.view, report)
+                self.assertEqual(self.store.current()['version'], current['version'])
 
     def test_round_roles_keep_the_pin_when_current_catalog_changes(self):
         pinned = reviews.pin_round(self.root, 4)

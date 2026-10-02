@@ -29,7 +29,7 @@ One independent evaluation of an Algorithm Node under a specified seed. It adds 
 _Avoid_: Child, retry node, validation node
 
 **Method Lineage**:
-A single-parent family of Algorithm Nodes descending from one Discovery root and preserving its method identity.
+A single-parent family of Algorithm Nodes descending from one Discovery root. Discovery and Development preserve its method identity; Research in Depth preserves ancestry and investment while allowing evidence-driven method replacement.
 _Avoid_: Branch score, candidate group
 
 **Parent**:
@@ -37,11 +37,14 @@ The Algorithm Node whose complete implementation a Child inherits and against wh
 _Avoid_: Highest-score node, comparison-only baseline
 
 **Child**:
-An Algorithm Node that differs from its Parent by one coherent, pre-registered mechanism.
+An Algorithm Node that differs from its Parent by one coherent, pre-registered intervention. In Research in Depth that intervention may replace the complete method and establishes a joint effect.
 _Avoid_: Replica, arbitrary descendant
 
 **Anchor**:
 The currently retained Parent from which a set of sibling experiments is created. An Anchor is selected for continued research, not defined as the highest single-seed score.
+
+Research in Depth can temporarily explore two qualifying Anchors for at most two
+rounds before retaining one. Each experimental Child still has one Parent.
 _Avoid_: Champion, leader
 
 **Sibling Wave**:

@@ -17,6 +17,8 @@ from typing import Any, Mapping, Sequence
 from . import ProtocolError, canonical_hash, finite_float, utc_now, validate_payload
 
 SNAPSHOT_VERSION = 3
+DEPTH_ANCHOR_CHILD_LIMIT = 12
+DEPTH_ANCHOR_TRIAL_ROUNDS = 2
 
 STAGES = ("discovery", "development", "research_in_depth", "confirmation")
 #: Values the Campaign module computes; they are never supplied by a launcher.
@@ -952,6 +954,7 @@ def _depth_tickets(
     admitted = policy["portfolio"][:capacity]
     if not admitted:
         raise CampaignError("the Agent Search Policy admitted no research position")
+    _check_anchor_trial_portfolio(admitted, lineage, view)
     _require_ablation(admitted, snapshot, view, lineage)
 
     tickets: list[dict[str, Any]] = []
@@ -983,6 +986,36 @@ def _depth_tickets(
                 ticket[key] = copy.deepcopy(position[key])
         tickets.append(ticket)
     return tickets
+
+
+def _trial_root(node_id, roots, view):
+    visited = set()
+    while node_id and node_id not in visited:
+        if node_id in roots:
+            return node_id
+        visited.add(node_id)
+        node_id = (view['nodes'].get(node_id) or {}).get('parent_id')
+    return None
+
+
+def _check_anchor_trial_portfolio(portfolio, lineage, view):
+    """Both trial branches must receive actual work within admitted capacity."""
+    trial = lineage.get("anchor_trial")
+    if not trial:
+        return
+    roots = set(trial["anchors"])
+    covered = set()
+    for position in portfolio:
+        parent = position["parent_node_id"]
+        root = parent if parent in roots else None
+        if position["kind"] == "recovery" and root is None:
+            root = _trial_root(parent, roots, view)
+        if root not in roots:
+            raise CampaignError("an Anchor trial portfolio must target its two active branches")
+        if position["kind"] != "replication":
+            covered.add(root)
+    if covered != roots:
+        raise CampaignError("an Anchor trial requires an admitted investigation on each branch")
 
 
 def _reject_policy_overreach(
@@ -1022,6 +1055,12 @@ def _require_ablation(
     lineage: Mapping[str, Any],
 ) -> None:
     """Enforce the round-level ablation discipline of the deep-research stage."""
+    trial = lineage.get('anchor_trial')
+    if trial:
+        for anchor_id in trial['anchors']:
+            branch = [p for p in portfolio if p['parent_node_id'] == anchor_id]
+            _require_ablation(branch, snapshot, view, {**lineage, 'anchor': anchor_id, 'anchor_trial': None})
+        return
     release = view.get('catalog')
     if release:
         from .catalog import contribution_status
@@ -1078,6 +1117,61 @@ def _confirmation_tickets(
 
 
 # --------------------------------------------------------------------------
+# Research-in-Depth Anchor exploration
+# --------------------------------------------------------------------------
+
+
+def _research_anchor_context(snapshot, view, lineage_id):
+    """Derive cumulative direct Children and the bounded two-Anchor trial.
+
+    Counts come from unique archived Algorithm Nodes, including failed Children;
+    baseline/replication receipts and repeated seeds never create Children.
+    Nothing here changes a ledger record or a frozen pending shortlist.
+    """
+    lineage = snapshot['lineages'][lineage_id]
+    anchor = lineage.get('anchor')
+    trial = copy.deepcopy(lineage.get('anchor_trial'))
+    roots = list(trial['anchors']) if trial else ([anchor] if anchor else [])
+    children = {root: sorted(nid for nid, node in view['nodes'].items()
+        if nid != root and node.get('parent_id') == root
+        and node.get('lineage_id') == lineage_id
+        and node.get('stage') == 'research_in_depth'
+        and node.get('role') in {'improve', 'ablation', 'recovery'}) for root in roots}
+    count = len(children.get(anchor, []))
+    completed = int(trial.get('completed_rounds', 0)) if trial else 0
+    return {
+        'active_anchors': roots,
+        'child_limit': DEPTH_ANCHOR_CHILD_LIMIT,
+        'child_count': count,
+        'children_by_anchor': children,
+        'rotation_due': not trial and count > DEPTH_ANCHOR_CHILD_LIMIT,
+        'must_rotate': False,
+        'rotation_blocker': None,
+        'trial': trial,
+        'trial_rounds_after_close': completed + 1 if trial else 0,
+        'trial_rounds_remaining': max(0, DEPTH_ANCHOR_TRIAL_ROUNDS - completed),
+        'trial_must_resolve': bool(trial and completed + 1 >= DEPTH_ANCHOR_TRIAL_ROUNDS),
+        'execution_slot_count': int(snapshot['settings']['execution_slot_count']),
+    }
+
+
+def _depth_comparison_reason(snapshot, node, lineage_id):
+    if node.get('lineage_id') != lineage_id:
+        return 'node belongs to another Method Lineage'
+    epoch = snapshot.get('profile_epoch') or {}
+    if node.get('profile_epoch') != epoch.get('epoch'):
+        return 'node belongs to another profile epoch'
+    if not set(snapshot['settings']['search_seeds']).issubset(node.get('evaluations', [])):
+        return 'required Search Seed panel is incomplete'
+    return None
+
+
+def research_anchor_context(snapshot, view, lineage_id):
+    """Read-only projection of the current rotation and trial selection rules."""
+    return build_shortlist(snapshot, view, lineage_id=lineage_id, scope_node_ids=[])['depth_selection']
+
+
+# --------------------------------------------------------------------------
 # Eligible Shortlist and Anchor selection
 # --------------------------------------------------------------------------
 
@@ -1093,6 +1187,15 @@ def build_shortlist(
     margin = float(snapshot["settings"]["anchor_equivalence_margin"])
     lineage = snapshot["lineages"].get(lineage_id or "") or {}
     anchor_id = lineage.get("anchor")
+    depth = None
+    if snapshot['stage'] == 'research_in_depth' and lineage_id:
+        depth = _research_anchor_context(snapshot, view, lineage_id)
+        # Reconsider earlier good Children at every boundary, not just this wave.
+        scope_node_ids = list(scope_node_ids) + list(depth['active_anchors']) + [nid
+            for children in depth['children_by_anchor'].values() for nid in children]
+        if depth['trial']:
+            scope_node_ids += [nid for nid in view['nodes']
+                if _trial_root(nid, set(depth['active_anchors']), view) is not None]
 
     eligible: list[tuple[str, float]] = []
     excluded: list[dict[str, str]] = []
@@ -1102,6 +1205,8 @@ def build_shortlist(
             excluded.append({"node_id": node_id, "reason": "no evidence record"})
             continue
         reason = _ineligibility_reason(node)
+        if reason is None and depth:
+            reason = _depth_comparison_reason(snapshot, node, lineage_id)
         if reason:
             excluded.append({"node_id": node_id, "reason": reason})
             continue
@@ -1122,16 +1227,17 @@ def build_shortlist(
                 excluded.append(
                     {
                         "node_id": node_id,
-                        "reason": f"three-seed mean is more than {margin} below the wave leader",
+                        "reason": f"three-seed mean is more than {margin} below the "
+                                  f"{'Anchor comparison' if depth else 'wave'} leader",
                     }
                 )
     ranked = sorted(
         (item for item in eligible if item[0] in candidates),
         key=lambda item: (-item[1], *_simplicity_key(view, item[0])),
     )
-    offered = {node_id for node_id, _mean in ranked[:5]}
+    offered = {node_id for node_id, _mean in (ranked if depth else ranked[:5])}
     already_excluded = {item["node_id"] for item in excluded}
-    for node_id, _mean in ranked[5:]:
+    for node_id, _mean in ([] if depth else ranked[5:]):
         # The list is capped at five, and every exclusion is explained.
         if node_id not in already_excluded:
             excluded.append(
@@ -1140,6 +1246,16 @@ def build_shortlist(
                     "reason": "outside the five statistically comparable nodes the protocol offers",
                 }
             )
+    if depth and depth['rotation_due']:
+        alternatives = offered.intersection(depth['children_by_anchor'].get(anchor_id, []))
+        depth['must_rotate'] = bool(alternatives)
+        if alternatives:
+            for node_id in sorted(offered - alternatives):
+                excluded.append({'node_id': node_id,
+                    'reason': 'current Anchor has more than 12 direct Children; select a qualified direct Child'})
+            offered = alternatives
+        else:
+            depth['rotation_blocker'] = 'no comparable, task-safe Child is within the score equivalence margin'
     # Selectability follows the list actually offered, not the pre-cap set.
     anchor_selectable = anchor_id in offered
     if anchor_id and not anchor_selectable and anchor_id not in {
@@ -1162,6 +1278,8 @@ def build_shortlist(
         "candidates": sorted(offered),
         "excluded": sorted(excluded, key=lambda item: item["node_id"]),
     }
+    if depth:
+        shortlist['depth_selection'] = depth
     return validate_payload("eligible_shortlist", shortlist, label="eligible shortlist")
 
 
@@ -1204,8 +1322,7 @@ def resolve_anchor(
         rejection = "no Anchor Selector decision was supplied"
     else:
         try:
-            payload = validate_payload("anchor_decision", dict(decision), label="anchor decision")
-            rejection = _anchor_rejection(payload, shortlist, view, candidates)
+            payload = validate_anchor_decision(decision, shortlist, view)
         except ProtocolError as exc:
             payload, rejection = None, str(exc)
 
@@ -1213,9 +1330,18 @@ def resolve_anchor(
         action = payload["action"]
         if action == "abstain":
             return _anchor_outcome(fallback, "fallback", "selector abstained", payload, shortlist)
-        selected = payload["selected_anchor"] if action == "select_anchor" else shortlist["current_anchor"]
+        selected = payload["selected_anchor"] if action in {"select_anchor", "start_anchor_trial"} else shortlist["current_anchor"]
         return _anchor_outcome(selected, "selector", payload["rationale"], payload, shortlist)
     return _anchor_outcome(fallback, "fallback", rejection or "invalid decision", None, shortlist)
+
+
+def validate_anchor_decision(decision, shortlist, view):
+    """Validate the same frozen selection contract at dispatch and at closure."""
+    payload = validate_payload('anchor_decision', dict(decision), label='anchor decision')
+    reason = _anchor_rejection(payload, shortlist, view, shortlist['candidates'])
+    if reason:
+        raise CampaignError(reason)
+    return payload
 
 
 def _anchor_rejection(
@@ -1226,7 +1352,7 @@ def _anchor_rejection(
 ) -> str | None:
     action = payload["action"]
     selected = payload["selected_anchor"]
-    if action == "select_anchor":
+    if action in {"select_anchor", "start_anchor_trial"}:
         if selected is None:
             return "select_anchor requires a selected_anchor"
         if selected not in candidates:
@@ -1238,6 +1364,37 @@ def _anchor_rejection(
             return "keep_anchor cannot name a different node"
     elif selected is not None:
         return "abstain cannot name a node"
+
+    depth = shortlist.get('depth_selection') or {}
+    trial = depth.get('trial')
+    if action in {'start_anchor_trial', 'continue_anchor_trial'} and not depth:
+        return 'two-Anchor trials are available only in Research in Depth'
+    if action == 'start_anchor_trial':
+        if trial:
+            return 'an active Anchor trial cannot be restarted or extended'
+        if depth['execution_slot_count'] < 2:
+            return 'an Anchor trial requires at least two Execution Slots'
+        entries = payload.get('trial_candidates', [])
+        roots = [entry['node_id'] for entry in entries]
+        if len(roots) != 2 or len(set(roots)) != 2 or selected not in roots:
+            return 'start_anchor_trial requires exactly two distinct candidates including selected_anchor'
+        if not set(roots).issubset(candidates):
+            return 'trial candidates must both belong to the Eligible Shortlist'
+        known = set(view['nodes'])
+        for entry in entries:
+            if not set(entry['evidence_node_ids']).issubset(known):
+                return 'trial potential cites unknown evidence nodes'
+    elif payload.get('trial_candidates'):
+        return 'trial_candidates belongs only to start_anchor_trial'
+    if action == 'continue_anchor_trial':
+        if not trial:
+            return 'there is no active Anchor trial to continue'
+        if depth['trial_must_resolve']:
+            return 'the two-round Anchor trial must now resolve to one Anchor'
+        if not set(trial['anchors']).issubset(candidates):
+            return 'both trial roots must remain eligible to continue'
+    if action == 'keep_anchor' and trial:
+        return 'resolve an Anchor trial with select_anchor, or explicitly continue it within its deadline'
 
     allowed = set(candidates) | {shortlist["current_anchor"], shortlist["mean_leader"]}
     for entry in payload["rejected_candidates"]:
@@ -1272,6 +1429,19 @@ def _anchor_outcome(
     decision: Mapping[str, Any] | None,
     shortlist: Mapping[str, Any],
 ) -> dict[str, Any]:
+    trial = None
+    depth = shortlist.get('depth_selection') or {}
+    action = (decision or {}).get('action')
+    if source == 'selector' and action == 'start_anchor_trial':
+        trial = {
+            'anchors': [entry['node_id'] for entry in decision['trial_candidates']],
+            'opened_round': int(shortlist['round']) + 2,
+            'completed_rounds': 0,
+            'max_rounds': DEPTH_ANCHOR_TRIAL_ROUNDS,
+        }
+    elif source == 'selector' and action == 'continue_anchor_trial':
+        trial = copy.deepcopy(depth['trial'])
+        trial['completed_rounds'] = depth['trial_rounds_after_close']
     return {
         "selected_anchor": selected,
         "previous_anchor": shortlist["current_anchor"],
@@ -1281,6 +1451,7 @@ def _anchor_outcome(
         "decision": copy.deepcopy(dict(decision)) if decision else None,
         "shortlist": copy.deepcopy(dict(shortlist)),
         "decided_at": utc_now(),
+        "anchor_trial": trial,
     }
 
 
@@ -1318,6 +1489,13 @@ def close_round(
         return _advance_stage(_close_tickets(updated), view)
 
     if agent_decision is None:
+        if updated.get('pending_anchor_selection'):
+            return updated
+        if updated['stage'] == 'research_in_depth':
+            lineage_id = (updated.get('research_direction') or {}).get('selected_lineage')
+            if lineage_id:
+                # A failed/empty round still consumes one bounded trial round.
+                scope.setdefault(lineage_id, [])
         pending = {
             lineage_id: build_shortlist(
                 updated, view, lineage_id=lineage_id, scope_node_ids=node_ids
@@ -1385,6 +1563,8 @@ def _apply_anchor(
     selected = outcome["selected_anchor"]
     if selected:
         lineage["anchor"] = selected
+    if snapshot['stage'] == 'research_in_depth' and outcome['shortlist'].get('depth_selection'):
+        lineage['anchor_trial'] = copy.deepcopy(outcome['anchor_trial'])
     lineage["anchor_history"].append(
         {
             "round": int(snapshot["round"]),
@@ -1392,6 +1572,10 @@ def _apply_anchor(
             "promoted": bool(outcome["promoted"]),
             "source": outcome["source"],
             "reason": outcome["rationale"],
+            "active_anchors": list((lineage.get('anchor_trial') or {}).get('anchors') or [lineage.get('anchor')]),
+            "anchor_trial": copy.deepcopy(lineage.get('anchor_trial')),
+            "selector_action": (outcome.get('decision') or {}).get('action'),
+            "depth_selection": copy.deepcopy(outcome['shortlist'].get('depth_selection')),
         }
     )
     counted = set(lineage.setdefault("counted_children", []))

@@ -14,6 +14,7 @@ catalog_reviews/
 .slots/
 .resources/
 .candidate-cache/
+.candidate-assets/
 .experiment-publish/
 
 # static export of the dashboard (dashboard/export_site.py)

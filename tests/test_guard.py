@@ -36,9 +36,14 @@ class GuardTest(unittest.TestCase):
             self.assertEqual(code, 2, f"{path} was writable")
             self.assertIn("read-only", reason)
 
-    def test_only_worktree_optimize_and_slot_state_are_writable(self) -> None:
+    def test_worktree_bundle_and_slot_state_are_writable(self) -> None:
         allowed = (
             ".worktrees/slot-0/optimize.py",
+            ".worktrees/slot-0/external/model.py",
+            ".worktrees/slot-0/external/scripts/adapter.py",
+            ".worktrees/slot-0/external/LICENSE",
+            ".worktrees/slot-0/assets.json",
+            ".worktrees/slot-0/requirements.in",
             ".slots/slot-0.state",
             "runs/tag/nodes/n-000000000001/result.json",
         )
@@ -47,6 +52,23 @@ class GuardTest(unittest.TestCase):
             self.assertEqual(code, 0, f"{path} was blocked: {reason}")
         code, _reason = self.decide("Write", file_path="dashboard/server.py", content="x")
         self.assertEqual(code, 2)
+
+    def test_candidate_path_cannot_escape_its_owned_directory(self) -> None:
+        for path in (
+            ".worktrees/slot-0/external/../../evaluate.py",
+            ".worktrees/slot-0/external/../README.md",
+            ".worktrees/slot-0/external/.git/config",
+            ".worktrees/slot-0/external/.venv/source.py",
+        ):
+            code, reason = self.decide("Write", file_path=path, content="x")
+            self.assertEqual(code, 2, f"{path} was allowed: {reason}")
+
+    def test_external_python_receives_the_oracle_checks(self) -> None:
+        code, reason = self.decide(
+            "Write", file_path=".worktrees/slot-0/external/model.py", content="from poli import objective",
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("oracle or task-specific access", reason)
 
     def test_oracle_access_in_candidate_source_is_blocked(self) -> None:
         for text in ("import poli", "from tdc import Oracle", "deco_hop"):
@@ -141,7 +163,8 @@ class GuardTest(unittest.TestCase):
             self.assertIn(".claude/hooks/guard.py", hook["command"])
 
         codex = json.loads((REPO_ROOT / ".codex" / "hooks.json").read_text())
-        hooks = codex['hooks'].get('PreToolUse') or codex['hooks'].get('_PreToolUse_off_')
+        hooks = (codex['hooks'].get('PreToolUse') or codex['hooks'].get('_PreToolUse_off_')
+                 or codex['hooks'].get('_PreToolUse_off'))
         self.assertTrue(hooks, 'the owner-disabled hook must retain its repository target')
         command = hooks[0]["hooks"][0]["command"]
         self.assertNotIn("molecular-design", command, "Codex must call this repository's guard")

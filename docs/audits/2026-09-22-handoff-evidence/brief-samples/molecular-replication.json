@@ -1,0 +1,538 @@
+{
+  "context": {
+    "catalog": {
+      "composition_note": "An unknown composition is an evidence gap; an empty gap list does not establish all contributions.",
+      "composition_status": "needs_review",
+      "contribution_gaps": [],
+      "evidence": [],
+      "mechanisms": [],
+      "version": null
+    },
+    "citation_trajectory_paths": [
+      "/tmp/spiral-handoff-probes-iiwlcs_l/replication/.worktrees/slot-0/runs/staging/seed-1/trajectories/drd2_docking.jsonl",
+      "/tmp/spiral-handoff-probes-iiwlcs_l/replication/.worktrees/slot-0/runs/staging/seed-2/trajectories/drd2_docking.jsonl"
+    ],
+    "code_parent_comparison": {
+      "baseline_type": "code_parent",
+      "by_seed": {},
+      "child_complete": true,
+      "child_mean": 0.6666666666666666,
+      "child_seeds": [
+        0,
+        1,
+        2
+      ],
+      "inference": "descriptive paired results; no automatic causal or significance claim",
+      "matched_seeds": [],
+      "minimum_effect": 0.001,
+      "paired_complete": false,
+      "paired_mean_delta": null,
+      "parent_id": "n-bc8e3deffd4d",
+      "parent_mean": 0.33999999999999997,
+      "parent_seeds": [
+        0
+      ],
+      "per_task_deltas": {},
+      "profile_mismatched_seeds": [
+        0
+      ]
+    },
+    "comparison": {
+      "baseline_type": "same_node_replication",
+      "by_seed": {},
+      "child_complete": false,
+      "child_mean": 0.8,
+      "child_seeds": [
+        1,
+        2
+      ],
+      "inference": "descriptive paired results; no automatic causal or significance claim",
+      "matched_seeds": [],
+      "minimum_effect": 0.001,
+      "paired_complete": false,
+      "paired_mean_delta": null,
+      "parent_id": "n-5af015c0e678",
+      "parent_mean": 0.39999999999999997,
+      "parent_seeds": [
+        0
+      ],
+      "per_task_deltas": {},
+      "profile_mismatched_seeds": []
+    },
+    "comparison_parent_id": "n-5af015c0e678",
+    "evaluation_conditions": {
+      "note": "Per-ticket stage_profile is authoritative; opening deep research explicitly chooses a profile then requires its baseline.",
+      "oracle_budget_per_task": 300,
+      "profile_epoch": null,
+      "search_seeds": [
+        0,
+        1,
+        2
+      ],
+      "stage": "discovery",
+      "task_ids": [
+        "zaleplon_mpo",
+        "deco_hop",
+        "drd2_docking",
+        "median_2",
+        "sitagliptin_mpo"
+      ]
+    },
+    "evidence_index": {
+      "catalog_path": null,
+      "catalog_version": null,
+      "cluster_path_template": "/tmp/spiral-handoff-probes-iiwlcs_l/replication/runs/campaign/policy/curate/clusters/{cluster_id}.json",
+      "contents": {
+        "node": "Original intent, activation analysis, score aggregate and Parent.",
+        "observation": "Original Curate-time state; may predate later replicas.",
+        "published": "Immutable implementation, search seed summaries, run logs and trajectories."
+      },
+      "handoff_ids": [],
+      "known_cluster_ids": [
+        "c-6ee0210bc1"
+      ],
+      "known_node_ids": [
+        "n-0e6be112b9cf",
+        "n-5af015c0e678",
+        "n-86df11bc3b28",
+        "n-a6100f80b3d6",
+        "n-bc8e3deffd4d",
+        "n-e5362a63c2a9",
+        "n-ec93bafcced9",
+        "n-f1ea3032f10c"
+      ],
+      "node_path_template": "/tmp/spiral-handoff-probes-iiwlcs_l/replication/runs/campaign/policy/nodes/{node_id}.json",
+      "observation_path_template": "/tmp/spiral-handoff-probes-iiwlcs_l/replication/runs/campaign/policy/curate/observations/{node_id}.json",
+      "published_path_template": "/tmp/spiral-handoff-probes-iiwlcs_l/replication/runs/campaign/nodes/{node_id}",
+      "search_seeds": [
+        0,
+        1,
+        2
+      ],
+      "seed_scope": "search seeds only",
+      "when_to_read": "Read full intent/measurements, source or logs before asserting execution, a counterexample, equivalence or contribution. Read other indexed nodes when a cited dependency or analogy needs checking."
+    },
+    "evidence_layers": [
+      "execution",
+      "direct_behavior",
+      "downstream_behavior",
+      "score",
+      "contribution"
+    ],
+    "evidence_view": {
+      "blueprint_history": {},
+      "blueprints": {},
+      "by_lineage": {
+        "L04": [
+          "n-5af015c0e678"
+        ]
+      },
+      "clusters": {
+        "c-6ee0210bc1": {
+          "applicability_summary": [
+            "requires calibrated surrogate variance"
+          ],
+          "cluster_id": "c-6ee0210bc1",
+          "detail_note": "Legacy grouping; read indexed cluster for all original conditions and counts.",
+          "node_ids": [
+            "n-a6100f80b3d6",
+            "n-f1ea3032f10c",
+            "n-0e6be112b9cf",
+            "n-bc8e3deffd4d",
+            "n-e5362a63c2a9",
+            "n-86df11bc3b28",
+            "n-5af015c0e678",
+            "n-ec93bafcced9"
+          ],
+          "stable_definition": "information-gain acquisition"
+        }
+      },
+      "nodes": {
+        "n-5af015c0e678": {
+          "activation_evidence": {
+            "applicability_conditions": [
+              "only when the surrogate exposes calibrated variance"
+            ],
+            "falsifier_status": "not_triggered",
+            "finding_summary": {
+              "headline": "Information-gain acquisition raised batch entropy without moving score",
+              "insights": "Acquisition diversity is not what limits this lineage, so the next experiment should look at the generator rather than the ranker.",
+              "results": "Batch entropy rose against the Parent on every seed, and the three-seed mean score did not separate from it."
+            },
+            "possible_failure_causes": []
+          },
+          "aggregate_score": {
+            "complete": false,
+            "macro_mean": 0.39999999999999997,
+            "macro_std": 0.0,
+            "paired_delta_versus_anchor": {
+              "by_seed": {
+                "0": 0.06
+              },
+              "macro_mean": 0.06,
+              "macro_std": 0.0
+            },
+            "per_task_mean": {
+              "deco_hop": 0.39999999999999997,
+              "drd2_docking": 0.39999999999999997,
+              "median_2": 0.39999999999999997,
+              "sitagliptin_mpo": 0.39999999999999997,
+              "zaleplon_mpo": 0.39999999999999997
+            },
+            "per_task_std": {
+              "deco_hop": 0.0,
+              "drd2_docking": 0.0,
+              "median_2": 0.0,
+              "sitagliptin_mpo": 0.0,
+              "zaleplon_mpo": 0.0
+            },
+            "seed_count": 1,
+            "seed_scores": {
+              "0": 0.39999999999999997
+            }
+          },
+          "anchor_eligibility": "inconclusive",
+          "code_hash": "b4b234799628da42b5b5dbfb3cf3e6e26c6ec4e5d845f090934631993b6be348",
+          "detail_note": "Compact summary; full intent, all observables, conditions, chemistry and audit text remain in the indexed node.",
+          "execution_status": "ok",
+          "lineage_id": "L04",
+          "mechanism_result": "confirmed",
+          "mechanism_signature": "information-gain-acquisition",
+          "molecular_assessment": {
+            "headline": null,
+            "transferable_gaps": []
+          },
+          "node_id": "n-5af015c0e678",
+          "parent_id": "n-bc8e3deffd4d",
+          "receipts_valid": true,
+          "research_intent": {
+            "activation_observables": [
+              {
+                "expected_direction": "increase",
+                "name": "acquisition_entropy"
+              }
+            ],
+            "expected_score_effect": {
+              "direction": "increase",
+              "minimum_mean_effect": 0.001
+            },
+            "falsifier": "scaffold entropy does not rise above the parent baseline on any seed",
+            "mechanism": "replace the acquisition with an information-gain criterion",
+            "observable_count": 1,
+            "observed_bottleneck": "the parent revisits a narrow scaffold family after batch four",
+            "used_evidence_node_ids": []
+          },
+          "retained_mechanism_count": 1,
+          "retained_mechanisms": [
+            "information-gain-acquisition"
+          ],
+          "role": "improve",
+          "source_complexity": 2,
+          "stage": "discovery",
+          "task_safe": true
+        }
+      },
+      "observations": {},
+      "scope": "task"
+    },
+    "handoff": {},
+    "molecular_digest": {
+      "tasks": [
+        {
+          "best_molecules": [
+            {
+              "evaluation": 2,
+              "score": 0.02,
+              "seed": "1",
+              "smiles": "CCN",
+              "source": "optimizer"
+            },
+            {
+              "evaluation": 2,
+              "score": 0.02,
+              "seed": "2",
+              "smiles": "CCN",
+              "source": "optimizer"
+            },
+            {
+              "evaluation": 1,
+              "score": 0.01,
+              "seed": "1",
+              "smiles": "CCO",
+              "source": "optimizer"
+            },
+            {
+              "evaluation": 1,
+              "score": 0.01,
+              "seed": "2",
+              "smiles": "CCO",
+              "source": "optimizer"
+            }
+          ],
+          "final_molecules": [
+            {
+              "evaluation": 1,
+              "score": 0.01,
+              "seed": "1",
+              "smiles": "CCO",
+              "source": "optimizer"
+            },
+            {
+              "evaluation": 2,
+              "score": 0.02,
+              "seed": "1",
+              "smiles": "CCN",
+              "source": "optimizer"
+            },
+            {
+              "evaluation": 1,
+              "score": 0.01,
+              "seed": "2",
+              "smiles": "CCO",
+              "source": "optimizer"
+            },
+            {
+              "evaluation": 2,
+              "score": 0.02,
+              "seed": "2",
+              "smiles": "CCN",
+              "source": "optimizer"
+            }
+          ],
+          "initial_molecules": [],
+          "molecules_read": 4,
+          "proposed_by_optimizer": 4,
+          "score_span": {
+            "best": 0.02,
+            "median": 0.015,
+            "worst": 0.01
+          },
+          "seeds": [
+            "1",
+            "2"
+          ],
+          "string_level_counters": {
+            "_note": "string-level readings of the SMILES text, not RDKit perception; ring_closure_rate counts ring-closure digits, aromatic_atom_rate counts lowercase aromatic atoms after masking Cl and Br",
+            "aromatic_atom_rate": 0.0,
+            "branch_rate": 0.0,
+            "charged_rate": 0.0,
+            "cumulated_double_bond_rate": 0.0,
+            "halogen_rate": 0.0,
+            "max_smiles_length": 3,
+            "mean_smiles_length": 3.0,
+            "molecules": 4,
+            "ring_closure_rate": 0.0,
+            "stereocentre_rate": 0.0
+          },
+          "task": "drd2_docking",
+          "unique_molecules": 2,
+          "worst_molecules": [
+            {
+              "evaluation": 1,
+              "score": 0.01,
+              "seed": "2",
+              "smiles": "CCO",
+              "source": "optimizer"
+            },
+            {
+              "evaluation": 1,
+              "score": 0.01,
+              "seed": "1",
+              "smiles": "CCO",
+              "source": "optimizer"
+            },
+            {
+              "evaluation": 2,
+              "score": 0.02,
+              "seed": "2",
+              "smiles": "CCN",
+              "source": "optimizer"
+            },
+            {
+              "evaluation": 2,
+              "score": 0.02,
+              "seed": "1",
+              "smiles": "CCN",
+              "source": "optimizer"
+            }
+          ]
+        }
+      ],
+      "tasks_without_trajectories": [
+        "deco_hop",
+        "median_2",
+        "sitagliptin_mpo",
+        "zaleplon_mpo"
+      ]
+    },
+    "node_id": "n-5af015c0e678",
+    "parent_intent": {
+      "activation_observables": [
+        {
+          "expected_direction": "increase",
+          "measurement": "shannon entropy of the accepted batch scaffold histogram",
+          "name": "acquisition_entropy"
+        }
+      ],
+      "applicability_conditions": [
+        "only when the surrogate exposes calibrated variance"
+      ],
+      "approach": {
+        "method_basis": "The parent fits a Gaussian-process surrogate to the scored molecules and proposes whichever candidate the surrogate rates highest.",
+        "novelty": "This node ranks candidates by how much they would teach the surrogate instead of how good the surrogate already thinks they are, which no sibling in this lineage has tried."
+      },
+      "expected_score_effect": {
+        "direction": "increase",
+        "minimum_mean_effect": 0.001
+      },
+      "falsifier": "scaffold entropy does not rise above the parent baseline on any seed",
+      "implementation_change": "score candidates by expected information gain before ranking",
+      "mechanism": "replace the acquisition with an information-gain criterion",
+      "mechanism_signature": "replace-acquisition",
+      "observed_bottleneck": "the parent revisits a narrow scaffold family after batch four",
+      "oracle_suggestion_batch_size": 10,
+      "used_evidence_node_ids": []
+    },
+    "pending_intents": [],
+    "require_layered_evidence": false,
+    "role": "molecular",
+    "task_ids": [
+      "zaleplon_mpo",
+      "deco_hop",
+      "drd2_docking",
+      "median_2",
+      "sitagliptin_mpo"
+    ],
+    "task_research": {
+      "approach_id": null,
+      "catalog_version": null,
+      "combination": null,
+      "conditions": null,
+      "goal_id": null,
+      "mechanism_ids": null,
+      "question": null,
+      "rationale": null,
+      "source_node_ids": null
+    }
+  },
+  "focus": {
+    "active_layer": null,
+    "active_round_injection": null,
+    "anchor": null,
+    "artifact_resolution": "Published node paths are authoritative; staging paths apply only to the active unpublished ticket.",
+    "artifacts": {
+      "benchmark_contract": "/tmp/spiral-handoff-probes-iiwlcs_l/replication/contract.md",
+      "blueprint": null,
+      "blueprint_versions": "/tmp/spiral-handoff-probes-iiwlcs_l/replication/runs/campaign/policy/blueprints",
+      "candidate_source": "/tmp/spiral-handoff-probes-iiwlcs_l/replication/runs/campaign/nodes/n-5af015c0e678/optimize.py",
+      "curate_observations": "/tmp/spiral-handoff-probes-iiwlcs_l/replication/runs/campaign/policy/curate/observations",
+      "mechanism_clusters": "/tmp/spiral-handoff-probes-iiwlcs_l/replication/runs/campaign/policy/curate/clusters",
+      "parent_evaluations": [
+        {
+          "directory": "/tmp/spiral-handoff-probes-iiwlcs_l/replication/runs/campaign/nodes/n-5af015c0e678/seed-0",
+          "run": "/tmp/spiral-handoff-probes-iiwlcs_l/replication/runs/campaign/nodes/n-5af015c0e678/seed-0/run.log",
+          "seed": "0",
+          "summary": "/tmp/spiral-handoff-probes-iiwlcs_l/replication/runs/campaign/nodes/n-5af015c0e678/seed-0/summary.json"
+        }
+      ],
+      "parent_node_dir": "/tmp/spiral-handoff-probes-iiwlcs_l/replication/runs/campaign/nodes/n-5af015c0e678",
+      "parent_source": "/tmp/spiral-handoff-probes-iiwlcs_l/replication/runs/campaign/nodes/n-5af015c0e678/optimize.py",
+      "parent_trajectories": [
+        "/tmp/spiral-handoff-probes-iiwlcs_l/replication/runs/campaign/nodes/n-5af015c0e678/seed-0/trajectories/drd2_docking.jsonl"
+      ],
+      "role_contract": "/tmp/spiral-handoff-probes-iiwlcs_l/replication/agent_contracts/research_agents.md",
+      "this_node_evaluations": [
+        "/tmp/spiral-handoff-probes-iiwlcs_l/replication/runs/campaign/nodes/n-5af015c0e678/seed-0"
+      ],
+      "this_node_trajectories": [
+        "/tmp/spiral-handoff-probes-iiwlcs_l/replication/runs/campaign/nodes/n-5af015c0e678/seed-0/trajectories/drd2_docking.jsonl"
+      ],
+      "worktree": "/tmp/spiral-handoff-probes-iiwlcs_l/replication/.worktrees/slot-0"
+    },
+    "global_objective": {
+      "goal": "produce a reliably high-scoring algorithm on the frozen benchmark",
+      "minimum_mean_effect": 0.001,
+      "oracle_budget_per_task": 300,
+      "ranking": "arithmetic mean of the seed-level macro scores; one macro score is the equal-weight mean of the final Top-1 value on each task",
+      "search_seeds": [
+        0,
+        1,
+        2
+      ],
+      "task_ids": [
+        "zaleplon_mpo",
+        "deco_hop",
+        "drd2_docking",
+        "median_2",
+        "sitagliptin_mpo"
+      ]
+    },
+    "layer_status": {},
+    "lineage_history_ids": [
+      "n-5af015c0e678",
+      "n-bc8e3deffd4d"
+    ],
+    "lineage_id": "L04",
+    "method_proposal": {
+      "differentiation": "differs from every other bound lineage in its proposal step",
+      "first_improvement_direction": "calibrate the surrogate variance first",
+      "method_name": "latent-method-3",
+      "method_tags": {
+        "paradigm": "bayesian-optimization",
+        "proposal_mechanism": "latent-diffusion",
+        "representation": "selfies"
+      },
+      "method_thesis": "a distinct generative paradigm for sample-efficient search"
+    },
+    "parent": {
+      "evidence_ref": "context.evidence_view.nodes.n-5af015c0e678",
+      "node_id": "n-5af015c0e678"
+    },
+    "research_direction": {
+      "must_preserve": [],
+      "optional_research_brief": null,
+      "selected_lineage": null
+    },
+    "siblings": []
+  },
+  "payload_kind": "molecular_report",
+  "requested_at": "2026-09-22T23:53:28.836538+00:00",
+  "response_path": "/tmp/spiral-handoff-probes-iiwlcs_l/replication/runs/campaign/policy/responses/r0003-00-replication-L04-molecular.json",
+  "role": "molecular",
+  "stage_profile": {
+    "cpu_cores": 6,
+    "gpu_count": 1,
+    "memory_mb": 16000,
+    "node_timeout_seconds": 22500,
+    "oracle_budget_per_task": 300,
+    "prepare_timeout_seconds": 3600,
+    "resource_enforcement": "slurm-exclusive-exact",
+    "settings_hash": "9492c36a8c322382d1970b9cfecc888384565b7f59567d380d97ac43823ce6d7",
+    "stage": "discovery",
+    "suggestion_batch_size": 10,
+    "task_timeout_seconds": 3600
+  },
+  "ticket": {
+    "attempt": 1,
+    "blueprint_version": null,
+    "created_at": "2026-09-22T23:53:28.823739+00:00",
+    "follow_up_of": null,
+    "kind": "replication",
+    "layer_id": null,
+    "lineage_id": "L04",
+    "node_id": "n-5af015c0e678",
+    "objective": "add the two remaining Search Seeds to a Top-8 representative",
+    "parent_node_id": null,
+    "role": "replication",
+    "round": 3,
+    "seeds": [
+      1,
+      2
+    ],
+    "slot": 0,
+    "stage": "discovery",
+    "status": "reserved",
+    "ticket_id": "r0003-00-replication-L04",
+    "wave": null
+  }
+}

@@ -41,20 +41,32 @@ seed panel, or any evaluator internal.
 - A task is `BUGGY` after malformed or non-JSON stdout, early exit, a wrongly
   sized batch, more than 3000 proposals, failure to exit silently after `stop`,
   or a timeout. Oracle and infrastructure failures are `RETRYABLE`.
-- Candidate runtime is offline: no network, downloads, external models,
-  telemetry, or package installation. Child processes stay inside the same
+- Candidate runtime is offline: no network, downloads, telemetry, or package
+  installation. Research in Depth may use registered external models and
+  pretrained weights fetched during trusted construction. Their fixed public
+  provenance, license, training-data description and content hashes live in the
+  node's assets manifest; verified blobs are exposed read-only. Benchmark labels,
+  known answers and equivalent target-oracle access remain forbidden. Online
+  learning uses only the current Objective Session's budgeted observations.
+  Child processes stay inside the same
   process group and are terminated with the owning Objective Session.
 - Candidate source must not import POLI or TDC, inspect evaluator internals,
   mention task slugs, or branch on hidden task identity. The evaluator alone owns
   the oracle and the budget ledger.
-- Operators may edit only worktree `optimize.py`. The evaluator, preparation,
+- Operators may edit the worktree Candidate bundle: `optimize.py`, its
+  `external/` package, model-asset manifest and dependency declaration. The evaluator, preparation,
   Candidate Execution, Prepared Artifact Publication, the Evaluation Contract,
   benchmark data and configuration, both dependency specifications, the policy
   core, agent contracts, schemas, orchestration, guard, scripts, and tests are
   protected.
 - Before execution, `draft`, `improve`, and `debug` may add a justified public
-  package with `scripts/candidate_dependency.sh`. Trusted fetch accepts wheels
-  only, publishes their content hashes, and installs into the node venv offline.
+  package with `scripts/candidate_dependency.sh`. A Child inherits its Parent's
+  declaration, lock and wheelhouse; it may add, upgrade, downgrade or remove its
+  own dependencies. Base versions initialize roots rather than constrain future
+  Children. Trusted resolution fetches wheels only, verifies exact locked
+  versions and their content hashes, and synchronizes the node venv offline.
+  `scripts/candidate_asset.py` registers and hydrates pinned model assets in
+  Research in Depth. See [Candidate bundles](docs/candidate-bundles.md).
   The frozen lock must not contain POLI or TDC. Direct URLs, environment
   markers, source distributions, and a lock not fully backed by the verified
   campaign and node wheelhouses fail closed.
@@ -78,14 +90,28 @@ seed panel, or any evaluator internal.
 
 - An **Algorithm Node** is one Code Hash under one profile epoch, carrying one
   Research Intent. `code_hash` is computed automatically from the effective
-  source plus the frozen dependency lock; it proves that replicas evaluated
+  source, every owned external file, dependency declaration, registered asset
+  manifest and frozen dependency lock; it proves that replicas evaluated
   identical code and is not a human-facing research identifier.
 - An **Evaluation Replica** is one evaluation of that node under one seed.
   Replica uniqueness is `code_hash + seed`. Re-running the same Code Hash and
   seed is recovery and can never count as an additional independent seed.
 - The graph is single-parent. A **Child** differs from its **Parent** by one
-  coherent, pre-registered mechanism. A bundle of unrelated modifications is
-  split into separate experiments.
+  coherent, pre-registered intervention. Development retains its single-Layer
+  mechanism rule. Research in Depth may replace the complete method, including
+  necessary coordinated changes, as one declared intervention. The selected
+  lineage preserves ancestry and investment; its initial paradigm is a starting
+  point. Whole-method results establish joint effects, not individual component
+  attribution. Unrelated changes remain separate experiments.
+- Every new Research-in-Depth improve intent records a literature review before
+  binding: actual search queries, source links, findings, applicability and a
+  reasoned conclusion, or cited prior node reviews with a reuse rationale. An
+  empty search result is legitimate when reported honestly. Searches may occur
+  throughout construction; a substantive direction change requires re-binding
+  the intent before formal evaluation. Historical intents remain readable.
+- Before the first formal replica, the Candidate bundle and dependency lock are
+  sealed. Subsequent replicas require the same seal. Changes create a new Child;
+  shared model blobs remain immutable and each Objective starts with clean state.
 - The **Anchor** is the Parent retained for the next Sibling Wave or deep round.
   It is selected for supported future development, not defined as the highest
   single result.
@@ -112,6 +138,18 @@ seed panel, or any evaluator internal.
   evidence, the protocol builds an Eligible Shortlist, the Anchor Selector
   returns a valid decision or abstains, and deterministic validation accepts the
   decision or applies the mean-first fallback.
+- Research in Depth reconsiders all prior qualifying direct Children of the
+  current Anchor at every round close. More than 12 unique direct Algorithm
+  Children requires selecting a qualified Child when available. Failed Children
+  count toward exploration; baseline/replication receipts and repeated seeds do
+  not. Incomplete, noncompliant, task-unsafe or profile-mismatched nodes remain
+  ineligible; absence of a comparable Child is an explicit rotation blocker.
+- The Research-in-Depth selector may start a trial of exactly two qualifying,
+  score-comparable Anchors with sourced potential and a next experiment for each.
+  Both branches share existing resources and lineage budgets, each receives
+  admitted research work, and each Child has one code Parent. After at most two
+  subsequent rounds the selector must choose one offered root or Child. Trial
+  state persists across retries; a new trial cannot extend an active one.
 - Entering Research in Depth requires one human-selected Method Lineage and an
   audit-only Selection Rationale. That rationale is persisted with the human
   action and excluded from every agent input; it cannot reserve a ticket,
@@ -153,7 +191,7 @@ seed panel, or any evaluator internal.
 ## Slot finalization
 
 - New worktrees use the current framework and inherit the Parent's evaluated
-  `optimize.py` and lock directly from its archive. Historical Git branch names
+  complete Candidate bundle and lock directly from its archive. Historical Git branch names
   are provenance, not a dependency for Child creation. See
   [experiment publication](docs/experiment-publication.md) for publication and
   restoration commands, including recovery after a failed push.
@@ -178,9 +216,11 @@ seed panel, or any evaluator internal.
 `optimize.py` must be import-safe and implement both modes below. Seed Python,
 NumPy, and framework RNGs from the seed supplied in `init`. Logs go to stderr.
 
-The optional unlabeled preparation mode may read only the corpus and write only
-inside `artifact-dir`. A method that needs no preparation must still accept the
-command and exit zero. Its artifact is cached by candidate source, data
+The optional unlabeled preparation mode may read the unlabeled corpus, bundled
+implementation/configuration and permitted registered model assets, and write
+only inside `artifact-dir`. It never receives task labels or oracle access.
+A method that needs no preparation must still accept the command and exit zero.
+Its artifact is cached by the complete Candidate bundle, data
 manifest, node dependency and package manifests, preparation seed, selected
 device, and Candidate runtime identity, then mounted read-only for all five
 Objective Sessions.

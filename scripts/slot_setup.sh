@@ -77,6 +77,18 @@ if [ -s "$node_wheelhouse/manifest.json" ]; then
 fi
 python3 scripts/wheelhouse.py verify-lock "$lock" "${wheelhouse_args[@]}" >/dev/null
 VIRTUAL_ENV="$WT/runs/staging/.venv" "$UV_BIN" pip install "${install_args[@]}" -r "$lock"
+cp "$lock" "$WT/runs/staging/requirements.lock"
+.evaluator-venv/bin/python - "$WT" "$lock" "$parent_node" <<'PY'
+import pathlib, sys
+from scripts.candidate_environment import initial_requirements, record_ready
+worktree, lock, parent = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3]
+if not parent:
+    (worktree / 'requirements.in').write_text('\n'.join(initial_requirements(pathlib.Path('requirements-candidate.txt'), lock)) + '\n')
+record_ready(worktree)
+PY
+if [ -s "$WT/assets.json" ]; then
+  .evaluator-venv/bin/python scripts/candidate_asset.py hydrate "$WT" "$run_tag"
+fi
 
 printf '%s\n' building > ".slots/slot-$N.state"
 echo "slot_setup ok: slot=$N ticket=$ticket_id kind=$kind lineage=$lineage parent=${parent_node:-none}"

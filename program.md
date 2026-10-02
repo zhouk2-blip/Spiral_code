@@ -188,6 +188,19 @@ request-and-response handshake as `plan`. The selector also receives the current
 Curate report while retaining the round's catalog pin. The close result reports
 any pending catalog review; a subsequent plan resumes it before new work.
 
+In Research in Depth the frozen shortlist also includes prior qualifying direct
+Children of the current Anchor. More than 12 unique direct Children requires
+rotation when a comparable, task-safe Child exists. A selector may start a
+two-Anchor trial with explicit score, potential and next-experiment evidence.
+The next Search Policy receives both roots and must admit work on each inside
+the existing capacity. At the first trial close the selector may continue the
+same roots or resolve early; the second close must retain one root or Child.
+Read `status` and the round report's `anchor_exploration` for persisted counters.
+
+Already frozen pending shortlists and their responses keep their original
+contract. These additions take effect when the next shortlist is constructed;
+resuming a pending close consumes its existing decision without rewriting it.
+
 Discovery closes without an Anchor Selector. Its Top-K and survivor gates are
 deterministic.
 
@@ -231,8 +244,23 @@ confirmation requires a new campaign with a fresh hidden seed set.
 
 - Choose or rank a parent, or override an Anchor decision.
 - Choose a seed, an oracle budget, a batch size, a timeout, or a stage.
-- During campaign execution, edit anything but a worktree `optimize.py`
+- During campaign execution, edit anything but a worktree Candidate bundle
 and slot state. Explicitly authorized project development follows
 the separate scope defined above.
 - Re-run a completed replica to improve its number.
 - Enter, extend, or stop Research in Depth without a human action.
+
+## Candidate packages and external research
+
+A build worktree owns the complete Candidate bundle: `optimize.py`, `external/`,
+its assets manifest and dependency declaration. Read
+[Candidate bundles](docs/candidate-bundles.md) before changing external code,
+models or dependencies. The code, asset hashes and resolved environment are
+inherited from the archived Parent and frozen before formal replicas.
+
+In Research in Depth, the selected lineage is the starting algorithm and ancestry.
+The Agent may change or replace its method from observed bottlenecks, retaining
+single-Parent history and lifetime investment. Every new improve intent records
+external literature searches or justified reuse of recorded node reviews before
+binding. Whole-method replacements record their scope, previous/proposed methods
+and reason; measured effects belong to that joint intervention.

@@ -114,6 +114,68 @@ class ResearchIntentContractTest(unittest.TestCase):
         agents.validate("improve", fixtures.intent(observables=("acquisition_entropy",)), context)
 
 
+class ResearchFreedomContractTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.parent = "n-000000000001"
+        self.context = agents.context_for(
+            "improve", stage="research_in_depth", require_literature_review=True,
+            comparison_parent_id=self.parent,
+            evidence_view={"nodes": {self.parent: {"literature_review": fixtures.intent()["literature_review"]}}},
+        )
+
+    def replacement(self):
+        return fixtures.intent(
+            used_evidence_node_ids=[self.parent],
+            mechanism_signature="new representation and optimizer",
+            method_change={"scope": "method_replacement", "previous_method": "Gaussian-process optimization",
+                           "proposed_method": "external-model acquisition with local adaptation",
+                           "rationale": "Parent uncertainty collapses; replace the method as one joint intervention."},
+        )
+
+    def test_new_depth_improvement_requires_a_recorded_review(self) -> None:
+        payload = fixtures.intent()
+        del payload["literature_review"]
+        with self.assertRaisesRegex(AgentContractError, "requires a literature_review"):
+            agents.validate("improve", payload, self.context)
+
+    def test_search_requires_queries_but_can_honestly_find_no_sources(self) -> None:
+        agents.validate("improve", fixtures.intent(), self.context)
+        payload = fixtures.intent()
+        payload["literature_review"]["queries"] = []
+        with self.assertRaisesRegex(AgentContractError, "actual queries"):
+            agents.validate("improve", payload, self.context)
+
+    def test_reuse_requires_known_nodes_with_recorded_reviews(self) -> None:
+        payload = fixtures.intent()
+        payload["literature_review"].update(status="reused", queries=[], source_node_ids=[self.parent])
+        agents.validate("improve", payload, self.context)
+        self.context["evidence_view"]["nodes"][self.parent] = {}
+        with self.assertRaisesRegex(AgentContractError, "no recorded literature review"):
+            agents.validate("improve", payload, self.context)
+
+    def test_depth_allows_coordinated_method_replacement(self) -> None:
+        agents.validate("improve", self.replacement(), self.context)
+
+    def test_development_retains_its_method_scope(self) -> None:
+        self.context.update(stage="development", require_literature_review=False)
+        with self.assertRaisesRegex(AgentContractError, "only in Research in Depth"):
+            agents.validate("improve", self.replacement(), self.context)
+
+    def test_method_replacement_cites_its_actual_code_parent(self) -> None:
+        payload = self.replacement()
+        payload["used_evidence_node_ids"] = []
+        with self.assertRaisesRegex(AgentContractError, "actual code Parent"):
+            agents.validate("improve", payload, self.context)
+
+    def test_recovery_and_ablation_do_not_replace_the_method(self) -> None:
+        self.context['role'] = 'debug'
+        with self.assertRaises(AgentContractError):
+            agents.validate('debug', self.replacement(), self.context)
+        self.context.update(role='improve', allow_method_replacement=False)
+        with self.assertRaises(AgentContractError):
+            agents.validate('improve', self.replacement(), self.context)
+
+
 class AnalysisContractTest(unittest.TestCase):
     def test_analysis_must_measure_every_pre_registered_observable(self) -> None:
         context = agents.context_for("analyze", research_intent=fixtures.intent(observables=("a", "b")))

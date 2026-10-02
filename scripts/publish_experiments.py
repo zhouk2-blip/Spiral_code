@@ -212,7 +212,7 @@ def verify(export,work,repo,selected_nodes=None):
                     path=node/stored['path']
                     if path.stat().st_size!=stored['size'] or publication.digest(path)!=stored['sha256']:
                         raise ProtocolError('published artifact verification failed: '+str(path))
-                    if path.stat().st_size>=100*1024*1024:raise ProtocolError('GitHub file limit exceeded')
+                    if path.stat().st_size>=publication.MAX_FILE_BYTES:raise ProtocolError('GitHub file limit exceeded')
                     files+=1;size+=stored['size']
             state=read_json(work/'cache/nodes'/tag/(row['node_id']+'.json'),{})
             for relative,stamp in state.get('sources',{}).items():

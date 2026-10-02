@@ -21,6 +21,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterator, Mapping, Sequence
 
+import candidate_bundle
+
 
 PREPARED_ARTIFACT_SCHEMA_VERSION = 1
 PREPARATION_CONTRACT_VERSION = 1
@@ -309,7 +311,7 @@ class _PublicationLease:
 def _identity_record(spec: PreparedArtifactSpec) -> dict[str, object]:
     if spec.device not in {"cpu", "cuda"}:
         raise ValueError("Prepared Artifact device must be cpu or cuda")
-    return {
+    record = {
         "preparation_contract_version": PREPARATION_CONTRACT_VERSION,
         "candidate_sha256": _required_file_sha256(
             spec.candidate_source, "Candidate source"
@@ -330,6 +332,13 @@ def _identity_record(spec: PreparedArtifactSpec) -> dict[str, object]:
         "runtime_identity": dict(spec.runtime_identity or {}),
         "seed": spec.seed,
     }
+    try:
+        extensions = candidate_bundle.extension_identity(spec.candidate_source)
+    except (OSError, candidate_bundle.CandidateBundleError) as exc:
+        raise PreparedArtifactError(str(exc)) from exc
+    if extensions:
+        record["candidate_bundle_sha256"] = hashlib.sha256(extensions).hexdigest()
+    return record
 
 
 def _required_file_sha256(path: Path, label: str) -> str:

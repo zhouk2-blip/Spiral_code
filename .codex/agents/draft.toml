@@ -67,7 +67,7 @@ node ids.
 
 ## `apply`
 
-Write `focus.artifacts.candidate_source` and nothing else. Treat the bound
+Write the Candidate bundle in `focus.artifacts.candidate_directory`. Treat the bound
 intent as the answer to every design choice it settles: preserve the paradigm,
 the representation and proposal mechanism, and the declared mechanism. Fill only
 the lower-level details the intent leaves open.
@@ -81,7 +81,8 @@ implemented_intent: <the exact bound mechanism>
 ## Runtime rules
 
 - `optimize.py prepare --corpus PATH --artifact-dir DIR --seed INT --device cuda`
-  may use only the unlabeled corpus and must publish reusable state.
+  may use the unlabeled corpus, bundled implementation/configuration and permitted
+  registered model assets, and must publish reusable state without task labels.
 - `optimize.py run --artifact-dir DIR --device cuda` speaks JSONL on
   stdin/stdout; stderr is diagnostics only.
 - Every `suggest` message contains exactly the batch size the evaluator
@@ -90,6 +91,13 @@ implemented_intent: <the exact bound mechanism>
 - Route tensor work to logical `cuda:0`. Device choice is not yours.
 - Install only into `<worktree>/runs/staging/.venv`, and only through
   `scripts/candidate_dependency.sh`.
+
+## Candidate package and dependencies
+
+The worktree owns `optimize.py`, `external/`, its model-asset manifest and dependency
+declaration. Read `docs/candidate-bundles.md` before introducing external code,
+model weights or changing packages. Use the trusted dependency and asset tools;
+formal evaluation is offline and freezes the complete package across replicas.
 
 ## Catalog identity selection in plan
 

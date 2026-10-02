@@ -34,6 +34,9 @@ def preview_request(policy: Path, request: dict, view: dict, snapshot: dict) -> 
     if node_id and (policy.parent / 'nodes' / node_id).is_dir():
         node_dir = policy.parent / 'nodes' / node_id
         artifacts['candidate_source'] = str(node_dir / 'optimize.py')
+        artifacts['candidate_directory'] = str(node_dir)
+        artifacts['candidate_assets'] = str(node_dir / 'assets.json') if (node_dir / 'assets.json').exists() else None
+        artifacts['candidate_dependencies'] = str(node_dir / 'requirements.in') if (node_dir / 'requirements.in').exists() else None
         artifacts['worktree'] = None
         artifacts['this_node_evaluations'] = [str(node_dir / f'seed-{s}') for s in snapshot['settings']['search_seeds'] if (node_dir / f'seed-{s}').is_dir()]
         artifacts['this_node_trajectories'] = [str(p) for s in snapshot['settings']['search_seeds'] for p in sorted((node_dir / f'seed-{s}' / 'trajectories').glob('*.jsonl'))]

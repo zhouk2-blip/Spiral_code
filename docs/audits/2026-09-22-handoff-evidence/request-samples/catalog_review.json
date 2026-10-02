@@ -1,0 +1,228 @@
+{
+  "context": {
+    "catalog": {
+      "composition_note": "An unknown composition is an evidence gap; an empty gap list does not establish all contributions.",
+      "composition_status": "needs_review",
+      "contribution_gaps": [],
+      "evidence": [],
+      "mechanisms": [],
+      "version": "v-e45b950d83fc87db267e87a7"
+    },
+    "catalog_version": "v-e45b950d83fc87db267e87a7",
+    "classification_index": {
+      "families": {
+        "f-6ee0210bc1": {
+          "family_id": "f-6ee0210bc1",
+          "name": "information-gain acquisition",
+          "parent_ids": [],
+          "principle": "legacy grouping; may contain distinct principles",
+          "status": "needs_review"
+        }
+      },
+      "mechanisms": {
+        "m-0e6be112b9cf": {
+          "family_ids": [
+            "f-6ee0210bc1"
+          ],
+          "name": "replace the acquisition with an information-gain criterion",
+          "source_nodes": [
+            "n-0e6be112b9cf"
+          ],
+          "status": "needs_review"
+        },
+        "m-5af015c0e678": {
+          "family_ids": [
+            "f-6ee0210bc1"
+          ],
+          "name": "replace the acquisition with an information-gain criterion",
+          "source_nodes": [
+            "n-5af015c0e678"
+          ],
+          "status": "needs_review"
+        },
+        "m-86df11bc3b28": {
+          "family_ids": [
+            "f-6ee0210bc1"
+          ],
+          "name": "replace the acquisition with an information-gain criterion",
+          "source_nodes": [
+            "n-86df11bc3b28"
+          ],
+          "status": "needs_review"
+        },
+        "m-a6100f80b3d6": {
+          "family_ids": [
+            "f-6ee0210bc1"
+          ],
+          "name": "replace the acquisition with an information-gain criterion",
+          "source_nodes": [
+            "n-a6100f80b3d6"
+          ],
+          "status": "needs_review"
+        },
+        "m-bc8e3deffd4d": {
+          "family_ids": [
+            "f-6ee0210bc1"
+          ],
+          "name": "replace the acquisition with an information-gain criterion",
+          "source_nodes": [
+            "n-bc8e3deffd4d"
+          ],
+          "status": "needs_review"
+        },
+        "m-e5362a63c2a9": {
+          "family_ids": [
+            "f-6ee0210bc1"
+          ],
+          "name": "replace the acquisition with an information-gain criterion",
+          "source_nodes": [
+            "n-e5362a63c2a9"
+          ],
+          "status": "needs_review"
+        },
+        "m-ec93bafcced9": {
+          "family_ids": [
+            "f-6ee0210bc1"
+          ],
+          "name": "replace the acquisition with an information-gain criterion",
+          "source_nodes": [
+            "n-ec93bafcced9"
+          ],
+          "status": "needs_review"
+        },
+        "m-f1ea3032f10c": {
+          "family_ids": [
+            "f-6ee0210bc1"
+          ],
+          "name": "replace the acquisition with an information-gain criterion",
+          "source_nodes": [
+            "n-f1ea3032f10c"
+          ],
+          "status": "needs_review"
+        }
+      },
+      "statistics": {
+        "actual_anchor_changes": 0,
+        "complete_nodes": 3,
+        "complete_parent_pairs": 0,
+        "direction_count_basis": "registered or reviewed intervention; execution requires a separate evidence claim",
+        "executed_interventions": 0,
+        "initial_anchor_assignments": 2,
+        "interpreted_contributions": 0,
+        "interventions_by_direction": {
+          "add": 0,
+          "combination": 0,
+          "modify": 0,
+          "remove": 0,
+          "root": 4,
+          "unknown": 4,
+          "validate": 0
+        },
+        "latest_node_candidates": 3,
+        "legacy_clusters": 1,
+        "nodes": 8,
+        "observation_candidates": 0,
+        "observations": 8,
+        "reviewed_entries": 0,
+        "unclassified_observations": 0
+      }
+    },
+    "evaluation_conditions": {
+      "note": "Per-ticket stage_profile is authoritative; opening deep research explicitly chooses a profile then requires its baseline.",
+      "oracle_budget_per_task": 300,
+      "profile_epoch": null,
+      "search_seeds": [
+        0,
+        1,
+        2
+      ],
+      "stage": "development",
+      "task_ids": [
+        "zaleplon_mpo",
+        "deco_hop",
+        "drd2_docking",
+        "median_2",
+        "sitagliptin_mpo"
+      ]
+    },
+    "evidence_index": {
+      "catalog_path": "/tmp/spiral-handoff-probes-iiwlcs_l/global/runs/campaign/policy/catalog/versions/v-e45b950d83fc87db267e87a7/catalog.json",
+      "catalog_version": "v-e45b950d83fc87db267e87a7",
+      "cluster_path_template": "/tmp/spiral-handoff-probes-iiwlcs_l/global/runs/campaign/policy/curate/clusters/{cluster_id}.json",
+      "contents": {
+        "node": "Original intent, activation analysis, score aggregate and Parent.",
+        "observation": "Original Curate-time state; may predate later replicas.",
+        "published": "Immutable implementation, search seed summaries, run logs and trajectories."
+      },
+      "handoff_ids": [],
+      "known_cluster_ids": [
+        "c-6ee0210bc1"
+      ],
+      "known_node_ids": [
+        "n-0e6be112b9cf",
+        "n-5af015c0e678",
+        "n-86df11bc3b28",
+        "n-a6100f80b3d6",
+        "n-bc8e3deffd4d",
+        "n-e5362a63c2a9",
+        "n-ec93bafcced9",
+        "n-f1ea3032f10c"
+      ],
+      "node_path_template": "/tmp/spiral-handoff-probes-iiwlcs_l/global/runs/campaign/policy/nodes/{node_id}.json",
+      "observation_path_template": "/tmp/spiral-handoff-probes-iiwlcs_l/global/runs/campaign/policy/curate/observations/{node_id}.json",
+      "published_path_template": "/tmp/spiral-handoff-probes-iiwlcs_l/global/runs/campaign/nodes/{node_id}",
+      "search_seeds": [
+        0,
+        1,
+        2
+      ],
+      "seed_scope": "search seeds only",
+      "when_to_read": "Read full intent/measurements, source or logs before asserting execution, a counterexample, equivalence or contribution. Read other indexed nodes when a cited dependency or analogy needs checking."
+    },
+    "evidence_view": {
+      "blueprint_history": {},
+      "blueprints": {},
+      "by_lineage": {},
+      "clusters": {},
+      "nodes": {},
+      "observations": {},
+      "scope": "task"
+    },
+    "handoff": {},
+    "pending_intents": [],
+    "review_reasons": [
+      "periodic catalog review",
+      "stage boundary catalog review"
+    ],
+    "review_scope": {
+      "all_node_ids": [
+        "n-0e6be112b9cf",
+        "n-5af015c0e678",
+        "n-86df11bc3b28",
+        "n-a6100f80b3d6",
+        "n-bc8e3deffd4d",
+        "n-e5362a63c2a9",
+        "n-ec93bafcced9",
+        "n-f1ea3032f10c"
+      ],
+      "purpose": "Review identities, counterexamples, missing coverage, conditions and handoffs; every claim needs a source."
+    },
+    "role": "catalog_review",
+    "round": 4,
+    "task_research": {
+      "approach_id": null,
+      "catalog_version": null,
+      "combination": null,
+      "conditions": null,
+      "goal_id": null,
+      "mechanism_ids": null,
+      "question": null,
+      "rationale": null,
+      "source_node_ids": null
+    }
+  },
+  "payload_kind": "catalog_review",
+  "requested_at": "2026-09-22T23:53:29.060739+00:00",
+  "response_path": "/tmp/spiral-handoff-probes-iiwlcs_l/global/runs/campaign/policy/catalog/reviews/responses/catalog_review-0e6c1a4dfbf2.json",
+  "role": "catalog_review"
+}

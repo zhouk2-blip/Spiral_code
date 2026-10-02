@@ -19,6 +19,10 @@ def node_summary(node: Mapping[str, Any], limit: int = 500) -> dict[str, Any]:
     summary['retained_mechanisms'] = excerpt(list(node.get('retained_mechanisms', []))[:12], 200)
     summary['retained_mechanism_count'] = len(node.get('retained_mechanisms', []))
     intent = node.get('research_intent', {})
+    if intent.get('literature_review'):
+        summary['literature_review'] = copy.deepcopy(intent['literature_review'])
+    if intent.get('method_change'):
+        summary['method_change'] = copy.deepcopy(intent['method_change'])
     summary['research_intent'] = excerpt({k: intent[k] for k in ('mechanism', 'observed_bottleneck',
         'expected_score_effect', 'falsifier',
         'used_evidence_node_ids') if k in intent}, limit)
@@ -93,6 +97,8 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
     parent = ticket.get('parent_node_id') or ticket.get('node_id') or raw.get('current_anchor')
     explicit = list(ticket.get('source_node_ids', [])) + list((ticket.get('research_intent') or {}).get('used_evidence_node_ids', []))
     selected = list(dict.fromkeys([parent] + explicit))
+    if role == 'search_policy':
+        selected += list(raw.get('anchor_exploration', {}).get('active_anchors', []))
     goal_mechanisms = set()
     direction = snapshot.get('research_direction') or {}
     if role == 'search_policy' and direction.get('selected_lineage'):
@@ -121,6 +127,9 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
     if release and parent in release['entries']:
         mechanisms.update(release['retained_compositions'].get(parent, []))
         mechanisms.update(release['entries'][parent]['mechanism_ids'])
+    if release and role == 'search_policy':
+        for anchor_id in raw.get('anchor_exploration', {}).get('active_anchors', []):
+            mechanisms.update(release['retained_compositions'].get(anchor_id, []))
     if release:
         mechanisms = {mid for reference in mechanisms for mid in resolve_reference(release, reference)}
     related = []
@@ -191,6 +200,16 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
                 'anchor_id': parent, 'needs_evidence': True, 'owner': 'catalog_review',
                 'reason': 'Inspect retained, modified and removed components before evaluating attribution coverage.',
                 'source': str(policy.parent / 'nodes' / parent / 'optimize.py')})
+        if role == 'search_policy' and raw.get('anchor_exploration', {}).get('trial'):
+            context['catalog']['contribution_gaps_by_anchor'] = {}
+            for anchor_id in raw['anchor_exploration']['active_anchors']:
+                gaps = [contribution_status(release, mid, anchor_id)
+                        for mid in release['retained_compositions'].get(anchor_id, [])]
+                if anchor_id not in release.get('retained_compositions', {}):
+                    gaps = [{'kind': 'composition_review', 'anchor_id': anchor_id,
+                             'needs_evidence': True, 'owner': 'catalog_review',
+                             'reason': 'Inspect this trial branch composition before interpreting contribution.'}]
+                context['catalog']['contribution_gaps_by_anchor'][anchor_id] = gaps
     handoffs = (release or {}).get('handoffs', {})
     ordered_handoffs = sorted(handoffs.items(), key=lambda pair: (
         not bool(set(pair[1].get('source_node_ids', [])) & set(selected)),

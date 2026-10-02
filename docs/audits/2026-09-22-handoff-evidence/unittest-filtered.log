@@ -1,0 +1,366 @@
+test_analysis_carries_no_eligibility_field (tests.test_agent_contracts.AnalysisContractTest) ... ok
+test_analysis_must_measure_every_pre_registered_observable (tests.test_agent_contracts.AnalysisContractTest) ... ok
+test_a_report_without_a_readable_finding_is_refused (tests.test_agent_contracts.AnalysisFindingTest) ... ok
+test_every_part_of_the_finding_is_required (tests.test_agent_contracts.AnalysisFindingTest) ... ok
+test_the_finding_does_not_restate_the_change (tests.test_agent_contracts.AnalysisFindingTest)
+The approach already told the reader what changed; this is the outcome. ... ok
+test_the_headline_stays_one_line_but_the_body_does_not (tests.test_agent_contracts.AnalysisFindingTest) ... ok
+test_a_selector_may_not_restate_a_frozen_rule (tests.test_agent_contracts.AnchorSelectorContractTest) ... ok
+test_selection_outside_the_shortlist_is_refused (tests.test_agent_contracts.AnchorSelectorContractTest) ... ok
+test_a_cyclic_or_misordered_workflow_is_refused (tests.test_agent_contracts.BlueprintContractTest) ... ok
+test_a_layer_disconnected_from_the_workflow_is_refused (tests.test_agent_contracts.BlueprintContractTest) ... ok
+test_a_layer_without_an_open_mechanism_is_refused (tests.test_agent_contracts.BlueprintContractTest) ... ok
+test_a_plan_that_exceeds_the_child_cap_is_refused (tests.test_agent_contracts.BlueprintContractTest) ... ok
+test_a_production_shaped_blueprint_validates (tests.test_agent_contracts.BlueprintContractTest) ... ok
+test_a_revision_must_record_why_the_workflow_changed (tests.test_agent_contracts.BlueprintContractTest) ... ok
+test_a_stale_blueprint_version_is_refused (tests.test_agent_contracts.BlueprintContractTest) ... ok
+test_interacting_components_must_close_with_an_integration_layer (tests.test_agent_contracts.BlueprintContractTest) ... ok
+test_the_integration_layer_runs_last (tests.test_agent_contracts.BlueprintContractTest) ... ok
+test_a_carried_over_closed_layer_needs_no_further_wave (tests.test_agent_contracts.BlueprintRevisionTest) ... ok
+test_a_layer_that_keeps_its_name_keeps_what_it_does (tests.test_agent_contracts.BlueprintRevisionTest) ... ok
+test_a_layer_the_revision_introduces_starts_fresh (tests.test_agent_contracts.BlueprintRevisionTest) ... ok
+test_a_mapping_onto_an_undeclared_layer_is_refused (tests.test_agent_contracts.BlueprintRevisionTest) ... ok
+test_a_removed_layer_simply_disappears (tests.test_agent_contracts.BlueprintRevisionTest) ... ok
+test_a_revision_carries_closed_layers_and_spent_waves_forward (tests.test_agent_contracts.BlueprintRevisionTest) ... ok
+test_a_revision_must_fit_the_budget_already_spent (tests.test_agent_contracts.BlueprintRevisionTest) ... ok
+test_a_revision_must_map_every_previous_layer (tests.test_agent_contracts.BlueprintRevisionTest) ... ok
+test_a_revision_waits_for_the_open_wave_to_close (tests.test_agent_contracts.BlueprintRevisionTest) ... ok
+test_a_revision_without_a_mapping_at_all_is_refused (tests.test_agent_contracts.BlueprintRevisionTest) ... ok
+test_a_saturation_warning_is_a_valid_report (tests.test_agent_contracts.CurateContractTest) ... ok
+test_curate_may_not_select_an_anchor (tests.test_agent_contracts.CurateContractTest) ... ok
+test_a_missing_decision_is_pending_not_invalid (tests.test_agent_contracts.DispatchTest) ... ok
+test_an_unknown_role_is_refused (tests.test_agent_contracts.DispatchTest) ... ok
+test_every_role_maps_to_a_schema_payload (tests.test_agent_contracts.DispatchTest) ... ok
+test_a_per_task_block_may_name_its_own_task (tests.test_agent_contracts.MolecularContractTest)
+Description is for a human reader and is allowed to be specific. ... ok
+test_a_production_shaped_report_validates (tests.test_agent_contracts.MolecularContractTest) ... ok
+test_a_task_the_digest_does_not_cover_is_refused (tests.test_agent_contracts.MolecularContractTest) ... ok
+test_an_invented_molecule_is_refused (tests.test_agent_contracts.MolecularContractTest) ... ok
+test_it_may_not_carry_a_score_or_a_selection (tests.test_agent_contracts.MolecularContractTest) ... ok
+test_it_must_name_the_node_the_ticket_produced (tests.test_agent_contracts.MolecularContractTest) ... ok
+test_transferable_guidance_may_not_name_an_objective (tests.test_agent_contracts.MolecularContractTest)
+The optimizer is task-agnostic, so task-specific guidance is unusable. ... ok
+test_a_one_word_approach_is_refused (tests.test_agent_contracts.ResearchIntentApproachTest) ... ok
+test_an_intent_without_an_approach_is_refused (tests.test_agent_contracts.ResearchIntentApproachTest) ... ok
+test_both_halves_of_the_approach_are_required (tests.test_agent_contracts.ResearchIntentApproachTest) ... ok
+test_the_approach_has_no_length_ceiling (tests.test_agent_contracts.ResearchIntentApproachTest) ... ok
+test_a_bundle_of_unrelated_mechanisms_is_refused (tests.test_agent_contracts.ResearchIntentContractTest)
+Two observables from two Layers is two experiments, not one Child. ... ok
+test_a_production_shaped_intent_validates (tests.test_agent_contracts.ResearchIntentContractTest) ... ok
+test_a_score_only_intent_is_refused (tests.test_agent_contracts.ResearchIntentContractTest) ... ok
+test_a_silent_multi_layer_change_is_refused (tests.test_agent_contracts.ResearchIntentContractTest) ... ok
+test_an_agent_may_not_change_the_frozen_oracle_batch (tests.test_agent_contracts.ResearchIntentContractTest) ... ok
+test_an_agent_may_not_lower_the_calibrated_minimum_effect (tests.test_agent_contracts.ResearchIntentContractTest) ... ok
+test_an_observable_inside_the_active_layer_is_accepted (tests.test_agent_contracts.ResearchIntentContractTest) ... ok
+test_invented_evidence_is_refused (tests.test_agent_contracts.ResearchIntentContractTest) ... ok
+test_revisiting_a_cluster_requires_a_rationale (tests.test_agent_contracts.ResearchIntentContractTest) ... ok
+test_a_policy_may_not_claim_a_missing_injection (tests.test_agent_contracts.SearchPolicyContractTest) ... ok
+test_a_policy_may_not_restate_a_frozen_rule (tests.test_agent_contracts.SearchPolicyContractTest) ... ok
+test_a_policy_targeting_another_lineage_is_refused_at_planning (tests.test_agent_contracts.SearchPolicyContractTest) ... ok
+test_a_production_shaped_policy_validates (tests.test_agent_contracts.SearchPolicyContractTest) ... ok
+test_a_round_without_a_needed_ablation_is_refused (tests.test_agent_contracts.SearchPolicyContractTest) ... ok
+test_a_finding_restating_the_change_is_refused (tests.test_backfill.BackfillTest) ... ok
+test_a_malformed_approach_is_refused (tests.test_backfill.BackfillTest) ... ok
+test_a_node_that_already_has_the_artifacts_is_not_asked_again (tests.test_backfill.BackfillTest) ... ok
+test_a_node_with_no_answer_is_left_alone (tests.test_backfill.BackfillTest) ... ok
+test_a_valid_answer_reaches_the_node_and_the_observation (tests.test_backfill.BackfillTest) ... ok
+test_an_invented_molecule_is_refused (tests.test_backfill.BackfillTest) ... ok
+test_it_asks_only_for_what_the_record_is_missing (tests.test_backfill.BackfillTest) ... ok
+test_it_never_touches_what_the_observation_claims (tests.test_backfill.BackfillTest)
+Backfill re-presents evidence. It may not restate a result. ... ok
+test_task_specific_guidance_is_refused (tests.test_backfill.BackfillTest) ... ok
+test_the_request_carries_the_molecules_the_node_generated (tests.test_backfill.BackfillTest) ... ok
+test_a_development_brief_carries_the_blueprint_and_active_layer (tests.test_campaign_end_to_end.EndToEndCampaignTest) ... ok
+test_a_successful_node_without_analysis_is_refused (tests.test_campaign_end_to_end.EndToEndCampaignTest) ... ok
+test_a_whole_campaign_reaches_a_locked_confirmation (tests.test_campaign_end_to_end.EndToEndCampaignTest) ... ok
+test_an_agent_may_not_invent_human_guidance (tests.test_campaign_end_to_end.EndToEndCampaignTest) ... ok
+test_an_improve_brief_carries_the_parent_evidence_and_its_paths (tests.test_campaign_end_to_end.EndToEndCampaignTest) ... ok
+test_an_invalid_selector_answer_falls_back_instead_of_stalling (tests.test_campaign_end_to_end.EndToEndCampaignTest)
+Specification 12.3: invalid output falls back; it does not block the round. ... ok
+test_close_round_resumes_after_a_pending_decision (tests.test_campaign_end_to_end.EndToEndCampaignTest) ... ok
+test_every_per_ticket_role_gets_a_brief_it_can_act_on (tests.test_campaign_end_to_end.EndToEndCampaignTest)
+The brief must name the evidence and the paths the contracts promise. ... ok
+test_every_per_ticket_role_sees_the_curate_history (tests.test_campaign_end_to_end.EndToEndCampaignTest)
+Findings must reach the agents that plan the next experiment. ... ok
+test_hidden_seeds_never_reach_a_search_view (tests.test_campaign_end_to_end.EndToEndCampaignTest) ... ok
+test_the_round_report_answers_every_operational_question (tests.test_campaign_end_to_end.EndToEndCampaignTest)
+One field per question the specification requires a report to answer. ... ok
+test_the_selection_rationale_never_reaches_an_agent (tests.test_campaign_end_to_end.EndToEndCampaignTest)
+Audit-only means audit-only, including in the request documents. ... ok
+test_the_selector_payload_matches_the_specified_fields (tests.test_campaign_end_to_end.EndToEndCampaignTest) ... ok
+test_a_brief_can_be_created_revised_and_removed (tests.test_campaign_state_machine.CampaignStateMachineTest) ... ok
+test_a_human_may_not_adjust_a_frozen_evaluation_rule (tests.test_campaign_state_machine.CampaignStateMachineTest) ... ok
+test_a_layer_is_exhausted_after_the_configured_consecutive_misses (tests.test_campaign_state_machine.CampaignStateMachineTest) ... ok
+test_a_supplied_brief_must_state_a_direction (tests.test_campaign_state_machine.CampaignStateMachineTest) ... ok
+test_an_inconclusive_child_gets_one_linked_follow_up_before_it_counts (tests.test_campaign_state_machine.CampaignStateMachineTest) ... ok
+test_confirmation_locks_the_campaign (tests.test_campaign_state_machine.CampaignStateMachineTest) ... ok
+test_development_ends_at_the_human_gate (tests.test_campaign_state_machine.CampaignStateMachineTest) ... ok
+test_development_needs_a_blueprint_before_any_wave (tests.test_campaign_state_machine.CampaignStateMachineTest) ... ok
+test_discovery_starts_with_frozen_lineage_quota (tests.test_campaign_state_machine.CampaignStateMachineTest) ... ok
+test_every_child_inherits_the_current_anchor (tests.test_campaign_state_machine.CampaignStateMachineTest) ... ok
+test_failed_root_retries_then_makes_the_lineage_nonviable (tests.test_campaign_state_machine.CampaignStateMachineTest) ... ok
+test_guidance_changes_only_at_a_frozen_boundary (tests.test_campaign_state_machine.CampaignStateMachineTest) ... ok
+test_improve_cannot_start_before_the_root_succeeds (tests.test_campaign_state_machine.CampaignStateMachineTest) ... ok
+test_layer_progression_follows_the_dependency_order (tests.test_campaign_state_machine.CampaignStateMachineTest) ... ok
+test_lineage_stops_at_its_child_cap (tests.test_campaign_state_machine.CampaignStateMachineTest) ... ok
+test_no_confirmation_seed_is_used_during_search (tests.test_campaign_state_machine.CampaignStateMachineTest) ... ok
+test_only_a_human_opens_research_in_depth (tests.test_campaign_state_machine.CampaignStateMachineTest) ... ok
+test_research_in_depth_never_stops_itself (tests.test_campaign_state_machine.CampaignStateMachineTest) ... ok
+test_round_injection_expires_after_one_round (tests.test_campaign_state_machine.CampaignStateMachineTest) ... ok
+test_saturation_is_a_warning_not_a_stop (tests.test_campaign_state_machine.CampaignStateMachineTest) ... ok
+test_selection_needs_only_a_lineage_and_a_rationale (tests.test_campaign_state_machine.CampaignStateMachineTest) ... ok
+test_selection_without_a_rationale_is_refused (tests.test_campaign_state_machine.CampaignStateMachineTest) ... ok
+test_shipped_settings_carry_the_specified_campaign_budget (tests.test_campaign_state_machine.CampaignStateMachineTest) ... ok
+test_stage_decisions_do_not_depend_on_the_slot_count (tests.test_campaign_state_machine.CampaignStateMachineTest) ... ok
+test_the_selection_rationale_is_audit_only (tests.test_campaign_state_machine.CampaignStateMachineTest) ... ok
+test_top_k_screen_retains_exactly_the_survivor_count (tests.test_campaign_state_machine.CampaignStateMachineTest) ... ok
+test_wave_size_is_a_research_quantity_not_a_slot_count (tests.test_campaign_state_machine.CampaignStateMachineTest) ... ok
+test_a_missing_launch_setting_names_the_field (tests.test_cli_adapter.CliAdapterTest) ... ok
+test_assemble_derives_replicas_and_receipts_from_evaluator_output (tests.test_cli_adapter.CliAdapterTest) ... ok
+test_assemble_refuses_a_missing_replica (tests.test_cli_adapter.CliAdapterTest) ... ok
+test_close_round_reports_a_pending_agent_decision (tests.test_cli_adapter.CliAdapterTest) ... ok
+test_init_freezes_settings_and_registers_the_slots (tests.test_cli_adapter.CliAdapterTest) ... ok
+test_init_is_refused_twice (tests.test_cli_adapter.CliAdapterTest) ... ok
+test_plan_next_bind_record_and_close_drive_one_discovery_round (tests.test_cli_adapter.CliAdapterTest) ... ok
+test_sync_recovers_a_slot_left_busy (tests.test_cli_adapter.CliAdapterTest) ... ok
+test_the_agent_chooses_the_oracle_batch_that_opens_the_epoch (tests.test_cli_adapter.CliAdapterTest) ... ok
+test_a_failed_task_reports_its_error_instead_of_a_score (tests.test_dashboard.DashboardTest) ... ok
+test_a_node_analysed_before_the_summary_existed_shows_no_finding (tests.test_dashboard.DashboardTest)
+Passing a hash trail off as a finding is worse than showing nothing. ... ok
+test_a_node_without_a_molecular_assessment_projects_none (tests.test_dashboard.DashboardTest) ... ok
+test_a_node_without_evaluator_artifacts_reports_no_rows (tests.test_dashboard.DashboardTest) ... ok
+test_a_seed_the_mean_excluded_is_still_listed (tests.test_dashboard.DashboardTest)
+Hiding a rejected replica would hide evidence the campaign recorded. ... ok
+test_an_unknown_node_is_absent_rather_than_invented (tests.test_dashboard.DashboardTest) ... ok
+test_each_task_row_carries_every_seed_beside_the_mean (tests.test_dashboard.DashboardTest)
+A multi-seed mean hides disagreement, so each seed stays visible. ... ok
+test_every_node_carries_its_lineage_method_provenance (tests.test_dashboard.DashboardTest)
+The Idea role records citations once per lineage; the viewer shows them. ... ok
+test_no_campaign_reports_a_clear_state (tests.test_dashboard.DashboardTest) ... ok
+test_node_detail_carries_the_replicas_and_their_receipts (tests.test_dashboard.DashboardTest) ... ok
+test_only_the_seeds_the_protocol_counted_enter_a_row (tests.test_dashboard.DashboardTest)
+A replica the protocol rejected is shown but never averaged in. ... ok
+test_the_anchor_chain_is_marked_on_the_graph (tests.test_dashboard.DashboardTest) ... ok
+test_the_approach_is_projected_beside_the_pre_registered_mechanism (tests.test_dashboard.DashboardTest) ... ok
+test_the_campaign_is_discovered_by_its_snapshot (tests.test_dashboard.DashboardTest) ... ok
+test_the_finding_a_person_reads_is_the_summary_not_the_receipt (tests.test_dashboard.DashboardTest)
+The receipt is provenance. It is carried, but it is not the finding. ... ok
+test_the_finding_carries_the_outcome_and_not_the_change (tests.test_dashboard.DashboardTest)
+The approach states the change; repeating it in the finding is waste. ... ok
+test_the_molecular_assessment_reaches_the_node_projection (tests.test_dashboard.DashboardTest) ... ok
+test_the_resource_pool_is_keyed_by_device (tests.test_dashboard.DashboardTest) ... ok
+test_the_snapshot_exposes_nodes_stage_and_anchors (tests.test_dashboard.DashboardTest) ... ok
+test_the_snapshot_exposes_the_workflow_and_the_curate_ledger (tests.test_dashboard.DashboardTest) ... ok
+test_the_status_key_matches_the_protocol_status (tests.test_dashboard.DashboardTest) ... ok
+test_the_task_mean_averages_exactly_the_counted_seeds (tests.test_dashboard.DashboardTest)
+The row's mean must reproduce from the seeds the row itself shows. ... ok
+test_the_task_table_carries_initial_final_and_auc (tests.test_dashboard.DashboardTest)
+Those three numbers live only in the evaluator summary, not the node. ... ok
+test_every_documented_command_exists (tests.test_documents.DocumentReferenceTest)
+A runbook that names a removed subcommand is worse than no runbook. ... ok
+test_every_documented_script_exists (tests.test_documents.DocumentReferenceTest) ... ok
+test_every_referenced_document_exists (tests.test_documents.DocumentReferenceTest) ... ok
+test_no_document_survives_only_in_an_agent_prompt (tests.test_documents.DocumentReferenceTest)
+A hard protocol constraint belongs in contract.md, not one prompt. ... ok
+test_the_blueprint_replaces_a_generic_workflow_document (tests.test_documents.DocumentReferenceTest) ... ok
+test_a_revision_never_rewrites_a_historical_version (tests.test_evidence.BlueprintStoreTest) ... ok
+test_each_lineage_keeps_its_own_blueprint (tests.test_evidence.BlueprintStoreTest) ... ok
+test_a_cluster_may_not_claim_an_observation_from_another_round (tests.test_evidence.CurateLedgerTest) ... ok
+test_a_reworded_definition_creates_a_separate_cluster (tests.test_evidence.CurateLedgerTest) ... ok
+test_a_settled_cluster_cannot_be_reopened_without_a_rationale (tests.test_evidence.CurateLedgerTest) ... ok
+test_cluster_summaries_are_append_only (tests.test_evidence.CurateLedgerTest) ... ok
+test_curate_records_the_round_injection_disposition (tests.test_evidence.CurateLedgerTest) ... ok
+test_each_cluster_claims_its_own_observations (tests.test_evidence.CurateLedgerTest) ... ok
+test_observations_are_immutable_once_written (tests.test_evidence.CurateLedgerTest) ... ok
+test_a_mid_epoch_batch_change_is_rejected (tests.test_evidence.OracleReceiptTest) ... ok
+test_a_short_successful_run_cannot_prove_compliance (tests.test_evidence.OracleReceiptTest) ... ok
+test_an_oversized_budget_is_rejected (tests.test_evidence.OracleReceiptTest) ... ok
+test_every_allowed_batch_keeps_the_same_total_budget (tests.test_evidence.OracleReceiptTest) ... ok
+test_a_different_dependency_lock_is_a_different_algorithm (tests.test_evidence.ReplicaIdentityTest) ... ok
+test_a_replication_ticket_may_not_evaluate_different_code (tests.test_evidence.ReplicaIdentityTest) ... ok
+test_comments_do_not_change_the_code_hash (tests.test_evidence.ReplicaIdentityTest) ... ok
+test_one_code_hash_on_three_seeds_is_one_node_with_three_replicas (tests.test_evidence.ReplicaIdentityTest) ... ok
+test_recovery_replaces_a_replica_without_double_counting (tests.test_evidence.ReplicaIdentityTest) ... ok
+test_the_same_code_under_a_new_profile_epoch_is_a_new_node (tests.test_evidence.ReplicaIdentityTest) ... ok
+test_a_failed_execution_is_never_a_candidate (tests.test_evidence.TwoPartResultTest) ... ok
+test_a_statistically_equivalent_simplification_stays_eligible (tests.test_evidence.TwoPartResultTest) ... ok
+test_confirmed_and_non_inferior_competes_for_anchor (tests.test_evidence.TwoPartResultTest) ... ok
+test_confirmed_but_materially_inferior_is_knowledge_only (tests.test_evidence.TwoPartResultTest) ... ok
+test_inconclusive_evidence_is_inconclusive_on_both_axes (tests.test_evidence.TwoPartResultTest) ... ok
+test_refuted_mechanism_is_ineligible (tests.test_evidence.TwoPartResultTest) ... ok
+test_a_confirmation_seed_may_not_appear_in_the_search_panel (tests.test_execution.BootstrapSurfaceTest) ... ok
+test_a_missing_launch_setting_fails_with_a_precise_error (tests.test_execution.BootstrapSurfaceTest) ... ok
+test_no_execution_script_hard_codes_a_stage_constant (tests.test_execution.BootstrapSurfaceTest) ... ok
+test_the_legacy_isolation_probe_is_absent (tests.test_execution.BootstrapSurfaceTest) ... skipped 'Audit: recursive local-environment glob excluded; source unchanged by audit.'
+test_the_shipped_settings_validate_and_freeze (tests.test_execution.BootstrapSurfaceTest) ... ok
+test_a_blueprint_ticket_produces_no_replica_job (tests.test_execution.ReplicaQueueTest) ... ok
+test_more_slots_change_throughput_not_the_queue (tests.test_execution.ReplicaQueueTest) ... ok
+test_one_child_produces_one_job_per_search_seed (tests.test_execution.ReplicaQueueTest) ... ok
+test_one_slot_runs_the_whole_queue_sequentially (tests.test_execution.ReplicaQueueTest) ... ok
+test_a_marker_never_moves_backwards (tests.test_execution.SlotPoolTest) ... ok
+test_a_published_marker_makes_a_crashed_slot_finalizable (tests.test_execution.SlotPoolTest) ... ok
+test_a_slot_runs_at_most_one_replica (tests.test_execution.SlotPoolTest) ... ok
+test_assigned_gpus_produce_the_same_number_of_slots (tests.test_execution.SlotPoolTest) ... ok
+test_duplicate_gpu_assignment_is_refused (tests.test_execution.SlotPoolTest) ... ok
+test_recovery_frees_a_slot_left_busy_by_a_crash (tests.test_execution.SlotPoolTest) ... ok
+test_an_unknown_enforcement_mode_is_refused (tests.test_execution.SlurmBoundaryTest) ... ok
+test_the_shell_wrapper_uses_the_same_flags_as_the_module (tests.test_execution.SlurmBoundaryTest)
+`run_with_lease.sh` and `srun_command` must not drift apart. ... ok
+test_the_slot_boundary_matches_the_specified_srun_step (tests.test_execution.SlurmBoundaryTest) ... ok
+test_a_longer_allowance_grants_no_extra_oracle_calls (tests.test_execution.StageProfileTest) ... ok
+test_deep_research_needs_a_frozen_profile_epoch (tests.test_execution.StageProfileTest) ... ok
+test_every_replica_receipt_carries_the_settings_hash (tests.test_execution.StageProfileTest) ... ok
+test_the_deep_research_task_timeout_is_exactly_twice_the_base (tests.test_execution.StageProfileTest) ... ok
+test_the_node_timeout_is_derived_from_the_frozen_task_count (tests.test_execution.StageProfileTest) ... ok
+test_inline_export_embeds_the_data_in_one_script (tests.test_export_site.ExportSiteTest) ... ok
+test_keep_logs_retains_the_bounded_tail (tests.test_export_site.ExportSiteTest) ... ok
+test_operational_state_is_stripped (tests.test_export_site.ExportSiteTest) ... ok
+test_the_export_mirrors_the_live_projection_per_node (tests.test_export_site.ExportSiteTest) ... ok
+test_the_frontend_is_copied_and_switched_to_static_mode (tests.test_export_site.ExportSiteTest) ... ok
+test_unknown_run_tags_are_refused (tests.test_export_site.ExportSiteTest) ... ok
+test_a_malformed_hook_event_fails_open (tests.test_guard.GuardTest) ... ok
+test_a_placeholder_or_arrow_is_not_a_redirect (tests.test_guard.GuardTest) ... ok
+test_a_redirect_into_protected_state_is_blocked (tests.test_guard.GuardTest) ... ok
+test_each_harness_points_its_guard_hook_at_this_repository (tests.test_guard.GuardTest)
+Whether the hook is armed is the owner's call; where it points is not. ... ok
+test_installs_are_confined_to_the_node_venv (tests.test_guard.GuardTest) ... ok
+test_multiedit_replacements_are_scanned (tests.test_guard.GuardTest) ... ok
+test_only_worktree_optimize_and_slot_state_are_writable (tests.test_guard.GuardTest) ... ok
+test_oracle_access_in_candidate_source_is_blocked (tests.test_guard.GuardTest) ... ok
+test_protected_infrastructure_is_read_only (tests.test_guard.GuardTest) ... ok
+test_push_and_destructive_commands_are_blocked (tests.test_guard.GuardTest) ... ok
+test_the_codex_projection_matches_its_source (tests.test_guard.GuardTest) ... ok
+test_the_projections_are_in_sync (tests.test_guard.GuardTest) ... ok
+test_a_directory_without_trajectories_is_skipped_quietly (tests.test_molecules.DigestTest) ... ok
+test_a_task_with_no_trajectory_is_reported_not_dropped (tests.test_molecules.DigestTest) ... ok
+test_citable_molecules_are_exactly_what_the_digest_showed (tests.test_molecules.DigestTest) ... ok
+test_initial_molecules_are_kept_apart_from_proposals (tests.test_molecules.DigestTest)
+The ten fixed molecules are given, not generated, and never count as output. ... ok
+test_it_reads_every_seed_it_is_given (tests.test_molecules.DigestTest) ... ok
+test_the_best_molecules_lead_and_the_worst_follow (tests.test_molecules.DigestTest) ... ok
+test_the_task_order_follows_the_frozen_benchmark_order (tests.test_molecules.DigestTest) ... ok
+test_a_real_aromatic_ring_is_counted (tests.test_molecules.StringCounterTest) ... ok
+test_an_empty_set_counts_nothing_rather_than_dividing_by_zero (tests.test_molecules.StringCounterTest) ... ok
+test_bracket_atoms_do_not_create_false_aromaticity (tests.test_molecules.StringCounterTest) ... ok
+test_cumulated_double_bonds_are_visible (tests.test_molecules.StringCounterTest)
+Allene-rich output is the failure this counter exists to expose. ... ok
+test_two_letter_elements_are_not_read_as_aromatic_atoms (tests.test_molecules.StringCounterTest)
+The lowercase in ``Cl`` and ``Br`` is an element, not an aromatic atom. ... ok
+test_child_inherits_final_source_without_historical_git_branch (tests.test_node_archive.NodeArchiveTest) ... ok
+test_cleanup_crash_resumes_without_worktree_or_reassembling (tests.test_node_archive.NodeArchiveTest) ... ok
+test_replication_adds_seeds_and_keeps_first_archive (tests.test_node_archive.NodeArchiveTest) ... ok
+test_final_module_constants_are_part_of_the_source_comparison (tests.test_publication.PublicationTest) ... ok
+test_gzip_multipart_round_trip_and_corruption (tests.test_publication.PublicationTest) ... ok
+test_incremental_build_push_retry_and_final_source_documentation (tests.test_publication.PublicationTest) ... 1/2 demo/n-40e3eba506fd: built (6,210 stored bytes)
+2/2 demo/n-1a01c5827fd7: built (6,262 stored bytes)
+1/2 demo/n-40e3eba506fd: unchanged (6,210 stored bytes)
+2/2 demo/n-1a01c5827fd7: unchanged (6,262 stored bytes)
+Pushed checkpoint 1/1 4a1206c5c9a504305c861b7fdd683271dc6885f6
+ok
+test_interrupted_export_is_committed_on_resume_without_recompressing (tests.test_publication.PublicationTest) ... 1/1 demo/n-623308cf9b96: unchanged (6,166 stored bytes)
+1/1 demo/n-623308cf9b96: built (6,166 stored bytes)
+ok
+test_inventory_keeps_failed_archives_and_excludes_pending_and_environments (tests.test_publication.PublicationTest) ... ok
+test_large_single_node_is_split_into_retryable_push_commits (tests.test_publication.PublicationTest) ... Pushed checkpoint 1/3 6c1e0b1577644162cf9de8984e8c40a7ef7e7669
+Pushed checkpoint 2/3 cddb8400e5e6ac9957c71f1b30e57c127125f62f
+Pushed checkpoint 3/3 7ee64937c4ae130ea0f6ac2b9701341adb43d60e
+ok
+test_append_replica_updates_both_ticket_branches_without_changing_first_result (tests.test_publication_branches.ExperimentBranchesTest) ... 1/1 demo/n-23c2bfd174e4: built (6,313 stored bytes)
+Pushed checkpoint 1/1 a098aeaaf14ed7299774a75b1c728552be526efa
+Published 1/1 complete experiment branches
+Pushed checkpoint 1/1 accd07ff629eab74ac399c67f1933bd68638f944
+1/1 demo/n-23c2bfd174e4: built (6,835 stored bytes)
+Pushed checkpoint 1/1 870c4f3a0d0df3eafa17c3b9bba51893cb2efcfb
+Published 2/2 complete experiment branches
+Pushed checkpoint 1/1 09fccd40a587dbdf3cb434c7b05ec8b134a734bd
+ok
+test_automatic_worker_is_awaited_in_its_own_directory (tests.test_publication_branches.ExperimentBranchesTest) ... ok
+test_failed_push_keeps_lease_and_rejects_concurrent_remote_change (tests.test_publication_branches.ExperimentBranchesTest) ... 1/1 demo/n-23c2bfd174e4: built (6,313 stored bytes)
+Pushed checkpoint 1/1 04894dc6371b84a04dde3f659627357bd8ba7f1a
+Published 1/1 complete experiment branches
+ok
+test_flat_branch_overwrite_idempotence_parent_links_and_independent_remote_verification (tests.test_publication_branches.ExperimentBranchesTest) ... 1/2 demo/n-23c2bfd174e4: built (6,313 stored bytes)
+2/2 demo/n-6794b5f203f7: built (6,410 stored bytes)
+Pushed checkpoint 1/1 220a4707a8a4a32500c65e00c87899c51c863d9b
+Published 2/2 complete experiment branches
+Pushed checkpoint 1/1 d07f62d2f92f929ebbc8963f911b8c1d8e9c8164
+ok
+test_large_branch_uses_uploaded_transport_ancestor_under_receive_pack_limit (tests.test_publication_branches.ExperimentBranchesTest) ... 1/1 demo/n-23c2bfd174e4: built (268,457 stored bytes)
+Pushed checkpoint 1/1 bd7bea79bf5a131d8019acb6bc5140cbd20b662a
+Published 1/1 complete experiment branches
+ok
+test_mapping_preserves_original_and_replication_and_rejects_conflicting_events (tests.test_publication_branches.ExperimentBranchesTest) ... ok
+test_queue_survives_failure_and_interruption_without_evaluation (tests.test_publication_branches.ExperimentBranchesTest) ... ok
+test_counterexample_redirects_to_a_combination_without_completing_goal (tests.test_research_campaign_integration.ManagedCampaignTest) ... ok
+test_interrupted_plan_admission_recovers_without_double_charging (tests.test_research_campaign_integration.ManagedCampaignTest) ... ok
+test_interrupted_profile_opening_keeps_goals_and_charges_baseline_once (tests.test_research_campaign_integration.ManagedCampaignTest) ... ok
+test_interrupted_round_close_resumes_without_repeating_anchor_or_advancing_round (tests.test_research_campaign_integration.ManagedCampaignTest) ... ok
+test_plan_recovers_a_closed_round_transaction_before_replacing_tickets (tests.test_research_campaign_integration.ManagedCampaignTest) ... ok
+test_real_handshakes_pin_catalog_and_carry_goal_through_two_rounds (tests.test_research_campaign_integration.ManagedCampaignTest) ... ok
+test_addition_and_incompatible_receipts_are_distinct_evidence (tests.test_research_catalog.CatalogTest) ... ok
+test_alias_removal_direction_and_unrelated_ablation (tests.test_research_catalog.CatalogTest) ... ok
+test_complete_child_is_not_a_complete_parent_comparison (tests.test_research_catalog.CatalogTest) ... ok
+test_composition_controls_reuse_not_anchor_name_or_catalog_age (tests.test_research_catalog.CatalogTest) ... ok
+test_failed_publication_keeps_complete_version_and_split_references (tests.test_research_catalog.CatalogTest) ... ok
+test_finished_tickets_are_not_a_boundary_before_round_closure (tests.test_research_catalog.CatalogTest) ... ok
+test_incomplete_profile_and_condition_mismatch_cannot_settle_contribution (tests.test_research_catalog.CatalogTest) ... ok
+test_later_replica_marks_interpretation_stale_without_rewriting_it (tests.test_research_catalog.CatalogTest) ... ok
+test_revisit_is_specific_and_does_not_refute_a_family (tests.test_research_catalog.CatalogTest) ... ok
+test_unexecuted_and_joint_interventions_do_not_establish_component_contribution (tests.test_research_catalog.CatalogTest) ... ok
+test_cycles_irrelevant_prerequisites_and_unsourced_completion_rejected (tests.test_research_process.ResearchProcessTest) ... ok
+test_interaction_only_evidence_cannot_complete_a_component_question (tests.test_research_process.ResearchProcessTest) ... ok
+test_multiple_rounds_counterexample_alternative_and_resume (tests.test_research_process.ResearchProcessTest) ... ok
+test_prerequisite_combination_and_no_parent_completion_cascade (tests.test_research_process.ResearchProcessTest) ... ok
+test_progress_uses_evidence_revisions_without_recounting_old_source_combinations (tests.test_research_process.ResearchProcessTest) ... ok
+test_revision_or_counterexample_cannot_achieve_performance (tests.test_research_process.ResearchProcessTest) ... ok
+test_revisions_and_renaming_do_not_complete_or_reset_account (tests.test_research_process.ResearchProcessTest) ... ok
+test_scientific_completion_uses_registered_layer_and_current_interpretation (tests.test_research_process.ResearchProcessTest) ... ok
+test_stagnation_budget_parallel_conflicts_and_ticket_immutability (tests.test_research_process.ResearchProcessTest) ... ok
+test_context_is_bounded_and_bound_parallel_intents_remain_visible (tests.test_research_reviews.ReviewContextTest) ... ok
+test_handoff_status_update_keeps_the_same_question_identity (tests.test_research_reviews.ReviewContextTest) ... ok
+test_incremental_handoffs_periodic_and_stage_boundary (tests.test_research_reviews.ReviewContextTest) ... ok
+test_molecular_citation_can_be_read_from_an_indexed_trajectory (tests.test_research_reviews.ReviewContextTest) ... ok
+test_pending_review_resumes_without_a_slot_and_is_idempotent (tests.test_research_reviews.ReviewContextTest) ... ok
+test_repeated_ingestion_preserves_the_later_semantic_review (tests.test_research_reviews.ReviewContextTest) ... ok
+test_review_recovers_after_publication_before_completion_marker (tests.test_research_reviews.ReviewContextTest) ... ok
+test_round_roles_keep_the_pin_when_current_catalog_changes (tests.test_research_reviews.ReviewContextTest) ... ok
+test_a_noncompliant_oracle_receipt_is_ineligible (tests.test_selection.AnchorDecisionTest) ... ok
+test_a_promotion_is_recorded_as_a_promotion (tests.test_selection.AnchorDecisionTest) ... ok
+test_abstention_uses_the_mean_first_fallback (tests.test_selection.AnchorDecisionTest) ... ok
+test_highest_point_score_is_not_the_highest_mean (tests.test_selection.AnchorDecisionTest) ... ok
+test_incomplete_replicas_never_reach_the_shortlist (tests.test_selection.AnchorDecisionTest) ... ok
+test_invented_curate_finding_falls_back (tests.test_selection.AnchorDecisionTest) ... ok
+test_keeping_a_dominated_anchor_is_refused (tests.test_selection.AnchorDecisionTest) ... ok
+test_keeping_the_current_anchor_is_accepted_when_it_still_leads (tests.test_selection.AnchorDecisionTest) ... ok
+test_mean_leader_with_a_task_regression_is_not_eligible (tests.test_selection.AnchorDecisionTest) ... ok
+test_mean_ties_resolve_by_simplicity_then_identity (tests.test_selection.AnchorDecisionTest) ... ok
+test_replay_reproduces_the_same_fallback (tests.test_selection.AnchorDecisionTest) ... ok
+test_schema_violation_falls_back (tests.test_selection.AnchorDecisionTest) ... ok
+test_selection_outside_the_shortlist_falls_back (tests.test_selection.AnchorDecisionTest) ... ok
+test_selector_may_choose_a_lower_mean_equivalent_node (tests.test_selection.AnchorDecisionTest) ... ok
+test_shortlist_admits_statistically_equivalent_nodes (tests.test_selection.AnchorDecisionTest) ... ok
+test_shortlist_excludes_a_node_beyond_the_equivalence_margin (tests.test_selection.AnchorDecisionTest) ... ok
+test_the_shortlist_caps_at_five_and_explains_every_exclusion (tests.test_selection.AnchorDecisionTest)
+The cap is where selectability and the offered list must agree. ... ok
+test_a_noncompliant_oracle_receipt_is_ineligible (tests.test_selection.ShortlistTest) ... ok
+test_highest_point_score_is_not_the_highest_mean (tests.test_selection.ShortlistTest) ... ok
+test_incomplete_replicas_never_reach_the_shortlist (tests.test_selection.ShortlistTest) ... ok
+test_mean_leader_with_a_task_regression_is_not_eligible (tests.test_selection.ShortlistTest) ... ok
+test_shortlist_admits_statistically_equivalent_nodes (tests.test_selection.ShortlistTest) ... ok
+test_shortlist_excludes_a_node_beyond_the_equivalence_margin (tests.test_selection.ShortlistTest) ... ok
+test_a_noncompliant_oracle_receipt_is_ineligible (tests.test_selection.WaveHarness) ... ok
+test_highest_point_score_is_not_the_highest_mean (tests.test_selection.WaveHarness) ... ok
+test_incomplete_replicas_never_reach_the_shortlist (tests.test_selection.WaveHarness) ... ok
+test_mean_leader_with_a_task_regression_is_not_eligible (tests.test_selection.WaveHarness) ... ok
+test_shortlist_admits_statistically_equivalent_nodes (tests.test_selection.WaveHarness) ... ok
+test_shortlist_excludes_a_node_beyond_the_equivalence_margin (tests.test_selection.WaveHarness) ... ok
+test_all_nodes_and_legacy_references_are_accounted_for (tests.test_spiral2_replay.Spiral2ReplayTest) ... ok
+test_parent_pairing_and_unfinished_residual_removal (tests.test_spiral2_replay.Spiral2ReplayTest) ... ok
+test_partial_balance_with_failed_registered_numerical_check (tests.test_spiral2_replay.Spiral2ReplayTest) ... ok
+test_removal_is_not_positive_validation_of_removed_exchange (tests.test_spiral2_replay.Spiral2ReplayTest) ... ok
+test_score_increase_does_not_erase_intermediate_counterexample (tests.test_spiral2_replay.Spiral2ReplayTest) ... ok
+
+----------------------------------------------------------------------
+Ran 305 tests in 34.839s
+
+OK (skipped=1)

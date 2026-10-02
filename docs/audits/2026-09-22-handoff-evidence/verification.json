@@ -1,0 +1,43 @@
+{
+  "audit_date": "2026-09-22",
+  "head": "c8e6a7f8c8f0f5d2270608df12eb1d3bacc8ff2b",
+  "source_hash_count": 89,
+  "concurrent_repository_changes_detected_and_reaudited": true,
+  "probe_output": "/tmp/spiral-handoff-probes-iiwlcs_l",
+  "probe_count": 17,
+  "probe_errors": [],
+  "brief_sample_count": 17,
+  "global_request_roles": [
+    "anchor_selector",
+    "catalog_review",
+    "curate",
+    "search_policy"
+  ],
+  "test_count": 305,
+  "main_batch_passed": 304,
+  "main_batch_skipped": 1,
+  "supplement_passed": 1,
+  "real_experiments": false,
+  "audit_modified_production_files": false,
+  "invalid_source_links": [],
+  "line_references_needing_manual_remap": [],
+  "final_source_hash_drift": [],
+  "covered_roles": [
+    "analyze",
+    "anchor_selector",
+    "blueprint",
+    "catalog_review",
+    "curate",
+    "debug",
+    "draft",
+    "idea",
+    "improve",
+    "molecular",
+    "search_policy"
+  ],
+  "open_findings": {
+    "P1": 6,
+    "P2": 7,
+    "P3": 1
+  }
+}

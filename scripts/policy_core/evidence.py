@@ -15,6 +15,8 @@ import statistics
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
+import candidate_bundle
+
 from . import (
     ProtocolError,
     canonical_hash,
@@ -32,17 +34,13 @@ class EvidenceError(ProtocolError):
     """Raised when an evidence record is inconsistent or would be overwritten."""
 
 
-def compute_code_hash(source: bytes, dependency_lock: bytes = b"") -> str:
+def compute_code_hash(source: bytes, dependency_lock: bytes = b"", bundle: bytes = b"") -> str:
     """Hash the effective algorithm source: the program plus its frozen lock.
 
     Comments and blank lines are stripped so a documentation-only edit does not
     masquerade as a different algorithm, which keeps replica identity honest.
     """
-    digest = hashlib.sha256()
-    digest.update(_effective_source(source))
-    digest.update(b"\x00")
-    digest.update(dependency_lock.strip())
-    return digest.hexdigest()
+    return candidate_bundle.algorithm_hash(source, dependency_lock, bundle)
 
 
 def _effective_source(source: bytes) -> bytes:

@@ -297,6 +297,8 @@ def completed_result(
     analysis: Mapping[str, Any] | None = None,
     molecular: Mapping[str, Any] | None = None,
     profile_epoch: int | None = None,
+    candidate_bundle_identity: bytes = b"",
+    candidate_source_complexity: int | None = None,
 ) -> dict[str, Any]:
     """Assemble what the evidence ledger records for one finished ticket."""
     return {
@@ -309,8 +311,9 @@ def completed_result(
         "layer_id": ticket.get("layer_id"),
         "blueprint_version": ticket.get("blueprint_version"),
         "profile_epoch": profile_epoch,
-        "code_hash": compute_code_hash(source, dependency_lock),
-        "source_complexity": source_complexity(source),
+        "code_hash": compute_code_hash(source, dependency_lock, candidate_bundle_identity),
+        "source_complexity": (candidate_source_complexity if candidate_source_complexity is not None
+                              else source_complexity(source)),
         "research_intent": dict(research_intent),
         "replicas": [dict(item) for item in replicas],
         "analysis": dict(analysis) if analysis else None,

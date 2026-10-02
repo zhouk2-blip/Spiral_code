@@ -162,7 +162,7 @@ Re-running the same Code Hash and seed is recovery. It cannot be counted as an a
 
 ### 3.3 Method Lineage, Parent, Child, and Anchor
 
-A **Method Lineage** begins at one Discovery root and preserves its method identity through all descendants.
+A **Method Lineage** begins at one Discovery root. Discovery and Development preserve its method identity; Research in Depth preserves ancestry and investment while allowing declared method replacement.
 
 A **Parent** is the Algorithm Node whose full implementation a Child inherits.
 
@@ -640,7 +640,7 @@ The default planning prior is:
 
 The percentages guide the initial portfolio; they are not hard quotas. With few slots, roles rotate across rounds. The agent may concentrate all available capacity on a well-supported question, replication need, or recovery task if it records the reason. A round may schedule a closing ablation after another position finishes, so the total sequential tickets in a round may exceed its instantaneous portfolio width.
 
-Every new Child still contains one coherent methodology hypothesis and runs on all three Search Seeds.
+Every new Child contains one coherent intervention and runs on all three Search Seeds. Research in Depth may replace the complete method, including necessary coordinated changes; this establishes a joint effect and preserves the selected lineage's ancestry and investment. Improve planning first records applicable external literature or justified reuse of a prior review. See [Candidate bundles](docs/candidate-bundles.md) for external models and node dependencies.
 
 When opening the C-stage profile, the Agent selects one oracle suggestion batch from `[1, 2, 5, 10]`. Every Child inherits it, so feedback frequency changes without confounding sibling mechanism comparisons or changing the 300-call oracle budget. Before the first C round, the selected Development Anchor is re-evaluated on all three Search Seeds under that profile.
 
@@ -656,6 +656,22 @@ Analyze
   -> deterministic validation or fallback
   -> next Anchor
 ```
+
+At every close, count the current Anchor's unique archived direct C-stage
+Children, including failed Children, and reconsider all earlier qualifying
+Children. Baseline/replication receipts and repeated seeds do not count. The
+selector can promote a high-scoring Child early when sourced headroom supports
+the next experiment. Once the count exceeds 12, a qualified comparable Child
+must replace the old Anchor. If none exists, record the rotation blocker rather
+than promote an incomplete, unsafe or profile-mismatched result.
+
+Two offered score-comparable candidates may enter a temporary Anchor trial.
+Each needs a measured-score rationale, sourced potential and a distinguishing
+next experiment. Each branch receives admitted research work within the
+existing portfolio width and shared lineage account; every Child still has one
+code Parent. After the first subsequent round the selector may resolve early or
+continue the same pair. After the second it must choose one offered root or
+Child. An active trial cannot restart or reset its completed-round counter.
 
 The selector receives the global objective, optional Research Brief, active must-preserve constraints, current evidence, Curate view, and active Round Injection. It receives no Blueprint and no Selection Rationale.
 
@@ -813,7 +829,7 @@ The protocol, not the LLM, constructs the Eligible Shortlist. A node may enter o
 - completed Mechanism Result and Anchor Eligibility;
 - compliance with the active stage and scope.
 
-The protocol finds the wave's mean leader, then admits task-safe candidates whose three-seed means lie within a calibrated equivalence margin of that leader. The current Anchor remains selectable only while it is not deterministically dominated beyond that margin; otherwise it is supplied as comparison context but not as a selectable candidate. The list contains at most five selectable nodes and is presented in stable identity order rather than score order.
+The protocol finds the scope's mean leader, then admits task-safe candidates whose three-seed means lie within a calibrated equivalence margin of that leader. Development uses the current wave and offers at most five nodes. Research in Depth uses the active Anchor roots and their cumulative direct Children, offers every qualifying comparable candidate, and checks the profile epoch and Search Seed panel. The current Anchor remains selectable only while it is not deterministically dominated and rotation is not required. Otherwise it remains comparison context. Lists are presented in stable identity order rather than score order.
 
 ### 12.2 Selector judgment
 
@@ -837,7 +853,7 @@ active_round_injection
 It returns:
 
 ```text
-action = select_anchor | keep_anchor | abstain
+action = select_anchor | keep_anchor | abstain | start_anchor_trial | continue_anchor_trial
 selected_anchor
 rationale
 retained_confirmed_mechanisms
@@ -850,7 +866,16 @@ enabled_next_questions
 rejected_candidates
 uncertainty
 injection_disposition
+trial_candidates  # start_anchor_trial only: exactly two offered nodes
 ```
+
+Each trial candidate supplies `node_id`, `score_reason`, `potential_reason`,
+`next_experiment` and `evidence_node_ids`. The frozen shortlist's
+`depth_selection` carries Child counts, rotation status, active roots and trial
+deadline. `start_anchor_trial` requires at least two slots and cannot run during
+an active trial. `continue_anchor_trial` is valid only at the first trial close,
+with both roots still eligible. Trial abstention or invalid output falls back to
+one Anchor. Development continues to use the three original actions.
 
 The selector may choose a non-leading node only when its supplied evidence supports better attribution, lower complexity, compatibility with the next scope, or more concrete follow-up questions. It cannot invent a future-potential score.
 

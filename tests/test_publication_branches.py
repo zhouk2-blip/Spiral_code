@@ -5,7 +5,7 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from scripts import publish_experiments as publisher
+from scripts import publish_experiments as publisher, restore_experiments
 from scripts.policy_core import ProtocolError, read_json, write_json
 from scripts.policy_core import publication, publication_branches as branches, publication_queue as queue
 from tests import test_publication
@@ -122,6 +122,31 @@ class ExperimentBranchesTest(unittest.TestCase):
         # Restore the expected absent ref, then retry the exact prepared content.
         actual_git(self.remote, 'update-ref', '-d', 'refs/heads/' + branch)
         self.assertEqual(len(publisher.push_branches(export, self.work, prepared)['published']), 1)
+
+    def test_json_report_above_compressed_part_size_publishes_and_restores(self):
+        _, node = self.mapped_archive()
+        result = read_json(node / 'result.json')
+        result['audit_payload'] = list(range(4096))
+        write_json(node / 'result.json', result)
+        original = (node / 'result.json').read_bytes()
+        copy_artifact = publication.copy_artifact
+
+        def small_parts(source, root, relative):
+            return copy_artifact(source, root, relative, part_bytes=4096)
+
+        with patch.object(publication, 'copy_artifact', side_effect=small_parts):
+            _, prepared = self.ready()
+        export = self.work / 'repository'
+        pushed = publisher.push_branches(export, self.work, prepared)
+        self.assertEqual(pushed['failed'], [])
+        branch = prepared[0]['branch']
+        published = publisher.git(self.remote, 'show', branch + ':result.json')
+        self.assertEqual(json.loads(published), result)
+        archive = export / 'runs/demo/nodes' / prepared[0]['node_id']
+        restored = self.repo / 'restored-json-report'
+        restore_experiments.restore(archive, restored)
+        self.assertEqual((restored / 'result.json').read_bytes(), original)
+        self.assertEqual((node / 'result.json').read_bytes(), original)
 
     def test_large_branch_uses_uploaded_transport_ancestor_under_receive_pack_limit(self):
         _, node = self.mapped_archive()

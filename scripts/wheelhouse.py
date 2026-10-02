@@ -169,12 +169,15 @@ def verify_wheelhouse(wheelhouse: Path) -> dict[str, Any]:
 def verify_lock(lock: Path, wheelhouses: list[Path]) -> dict[str, Any]:
     """Prove that each exactly frozen dependency has a verified wheel."""
     available: set[str] = set()
+    available_versions: set[tuple[str, str]] = set()
     manifest_sha256 = []
     for wheelhouse in wheelhouses:
         manifest = verify_wheelhouse(wheelhouse)
         available.update(
             wheel_package_name(item["filename"]) for item in manifest["wheels"]
         )
+        available_versions.update((wheel_package_name(item['filename']), item['filename'].split('-')[1])
+                                  for item in manifest['wheels'])
         manifest_sha256.append(sha256_file(wheelhouse.resolve() / "manifest.json"))
     try:
         lines = lock.resolve().read_text(encoding="utf-8").splitlines()
@@ -189,6 +192,12 @@ def verify_lock(lock: Path, wheelhouses: list[Path]) -> dict[str, Any]:
         if match is None:
             raise WheelhouseError(f"dependency lock is not exactly frozen: {stripped}")
         locked.add(normalized_name(match.group(1)))
+        if normalized_name(match.group(1)) in FORBIDDEN_PACKAGES:
+            raise WheelhouseError('dependency lock contains forbidden packages: ' + match.group(1))
+        from packaging.version import Version
+        name, version = normalized_name(match.group(1)), stripped.split('==', 1)[1]
+        if not any(pkg == name and Version(found) == Version(version) for pkg, found in available_versions):
+            raise WheelhouseError('dependency lock version absent from verified wheelhouses: ' + stripped)
     forbidden = sorted(locked & FORBIDDEN_PACKAGES)
     if forbidden:
         raise WheelhouseError(

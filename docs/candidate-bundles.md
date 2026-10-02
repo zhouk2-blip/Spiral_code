@@ -1,0 +1,181 @@
+# Candidate bundles, external research and model assets
+
+Research in Depth uses the selected lineage as its starting algorithm and code
+ancestry. Its original paradigm does not constrain later scientific choices.
+An observed bottleneck may justify a component change, a declared combination,
+or replacement of the complete method. Every Child has one code Parent; method
+replacement preserves the history and lifetime investment of the selected lineage.
+Development retains its active Layer and Blueprint preservation rules.
+
+## Plan from evidence and literature
+
+Before a substantive improvement, inspect Parent behavior and primary papers,
+official model releases and implementations addressing that problem. Record a
+`literature_review` in the Research Intent:
+
+- `status`: `searched` or `reused`.
+- `queries`: actual queries used; nonempty for a new search.
+- `sources`: title, HTTPS URL, finding and applicability for each useful source.
+- `source_node_ids`: recorded node reviews used instead of repeating a search.
+- `conclusion`: what to adopt, adapt or reject, and why the conditions fit.
+
+An empty source list is valid after a real search with no useful findings. Never
+invent citations. A reused review names a node with a recorded review and explains
+its continued applicability. Binding a new C-stage improve ticket requires this
+record. Discovery and Development may use it too; historical intents remain readable.
+
+Search remains available during construction. If its results substantially change
+the intervention, return to planning and bind a revised intent before evaluation.
+A complete method replacement additionally declares `method_change` with `scope:
+method_replacement`, `previous_method`, `proposed_method`, and an evidence-based
+`rationale`. It cites the actual code Parent. Necessary coordinated changes form
+one joint intervention; whole-method gains do not establish component attribution.
+
+## Files the node owns
+
+```text
+.worktrees/slot-N/
+  optimize.py
+  external/                  # vendored implementation, adapters, configuration
+  assets.json                # pinned model-asset provenance and hashes
+  requirements.in            # declared dependencies
+  runs/staging/
+    requirements.lock        # complete resolved versions
+    .venv/                   # rebuilt execution environment
+    wheelhouse/              # verified public wheels
+    candidate-seal.json      # identity frozen before formal replicas
+```
+
+The entrypoint may import its local `external` package. Use an `__init__.py` where
+appropriate. Because execution uses a fresh scratch working directory, resolve
+local configuration against `Path(__file__)`, rather than the working directory.
+Keep source provenance and license notices with vendored implementations.
+
+The effective entrypoint, every owned external file, dependency declaration,
+assets manifest and frozen dependency lock determine the Node hash. External
+Python files receive the same oracle-access and hidden-task checks as the
+entrypoint. Symlinks and special files are rejected. Transient `__pycache__`,
+`.git` and `.venv` directories, bytecode files and `.DS_Store` do not belong to
+the package. Common model-weight
+files belong in the registered asset store, not in the source tree.
+
+Archives and Children carry this entire package. A Child rebuilds its own venv
+from the Parent lock and verified wheels; model blobs are shared by content hash.
+Legacy single-file nodes without extra files retain their previous Code Hash.
+Preparation cache identity includes external files and model manifests, so a
+changed implementation or checkpoint cannot reuse the previous preparation.
+Published Parent diffs include the complete Candidate package.
+Generated function diagrams currently inspect the entrypoint. Review `external/`
+and the complete diff to understand imported implementation changes.
+
+## Change dependencies during construction
+
+Base requirements provide initial root versions. They are not permanent version
+constraints on a Child. The node declaration may add, upgrade, downgrade or remove
+packages. Use the trusted helper from the framework root:
+
+```bash
+scripts/candidate_dependency.sh .worktrees/slot-N RUN_TAG 'package==VERSION'
+scripts/candidate_dependency.sh .worktrees/slot-N RUN_TAG --remove package
+scripts/candidate_dependency.sh .worktrees/slot-N RUN_TAG --sync
+scripts/candidate_dependency.sh .worktrees/slot-N RUN_TAG --sync --offline
+```
+
+The helper resolves the complete declaration with uv for the node interpreter,
+uses the previous lock as a preference, fetches public binary wheels when needed,
+verifies exact versions and wheel content hashes, synchronizes the venv offline,
+and checks installed dependency compatibility. `--offline` uses the verified
+campaign and node wheelhouses without fetching. The declaration preserves the
+requested constraints; the lock records the actual versions used in evaluation.
+
+Whole-environment synchronization removes undeclared packages. Old nodes without
+a declaration initially retain the names from their archived lock; remove old
+requirements explicitly when restructuring that environment. A failed resolution
+keeps an incomplete-build marker, which prevents sealing the node until repaired.
+The node interpreter currently follows the campaign's Python 3.10 setup; changing
+Python or hardware requirements is not an automatic effect of installing a package.
+
+POLI/TDC, direct package URLs, requirement markers and source distributions remain
+outside the dependency helper. Vendored Python implementations can live in
+`external/`; compiled dependencies still require a compatible verified wheel.
+The Evaluator environment remains separate.
+
+## Register model assets in Research in Depth
+
+Research agents may use external models for preparation, training, fine-tuning,
+in-context learning, inference, representation, generation and optimization.
+Check the specific checkpoint's published training-data provenance and license.
+Training on benchmark scoring labels, known solutions, hidden confirmation
+evidence, other Objective Sessions' labeled observations or an equivalent target
+oracle is forbidden. Task-specific adaptation uses only the current Session's
+budgeted observations. Unlabeled preparation stays within its prepared-artifact
+and compute contract.
+
+Register a fixed public asset during construction:
+
+```bash
+.evaluator-venv/bin/python scripts/candidate_asset.py add .worktrees/slot-N RUN_TAG \
+  --name surrogate --filename model.safetensors \
+  --source 'https://PUBLIC_SOURCE/FIXED_RELEASE/model.safetensors' \
+  --sha256 PINNED_SHA256 --revision FIXED_RELEASE_OR_COMMIT \
+  --license 'PUBLISHED_LICENSE' \
+  --training-data 'Documented training data and its primary source reference' \
+  --purpose 'Address the observed surrogate bottleneck' --no-benchmark-labels
+```
+
+`add` validates the metadata, downloads into private staging, checks the pinned
+hash and publishes a read-only blob under `.candidate-assets/objects/`. Names are
+unique within a node; re-registering a name replaces that node's model selection.
+Downloads default to a 20 GiB size limit; `--max-bytes` changes the construction
+limit. Revisions such as `main` or `latest` and unresolved training-data statements
+are rejected. Model size is recorded from the verified download.
+
+```bash
+.evaluator-venv/bin/python scripts/candidate_asset.py remove .worktrees/slot-N RUN_TAG --name surrogate
+.evaluator-venv/bin/python scripts/candidate_asset.py hydrate .worktrees/slot-N RUN_TAG
+.evaluator-venv/bin/python scripts/candidate_asset.py verify .worktrees/slot-N RUN_TAG
+```
+
+`hydrate` restores missing blobs from an inherited manifest, before execution.
+Removing a reference does not delete shared blobs needed by other nodes. Large
+weights are not pushed into experiment Git branches; archives carry the pinned
+manifest. Restoring an archive on another host therefore also requires its model
+cache to be hydrated before offline evaluation. Source availability and applicable
+model access terms still matter; the helper does not obtain gated credentials.
+
+At runtime the trusted executor supplies verified local paths:
+
+```python
+import json
+import os
+from external.surrogate import load_model
+
+model_path = json.loads(os.environ["SPIRAL_EXTERNAL_ASSETS"])["surrogate"]
+model = load_model(model_path)
+```
+
+Use a local model path explicitly. Runtime downloads, package installation,
+telemetry and remote inference remain prohibited. Standard offline environment
+flags are set, and credentials are removed. Shared weights are read-only; fitted
+state lives in the current Session or its allowed unlabeled preparation artifact.
+Training and inference remain within the frozen compute limits and grant no
+additional oracle calls.
+
+## Freeze and verify an evaluation
+
+The first formal replica seals source, model manifest and dependency lock.
+Subsequent replicas check that seal; dependency and asset changes are refused
+once formal evaluation has started. Smoke does not seal an algorithm and remains
+an execution check rather than scientific evidence. An altered checkpoint,
+external file, configuration or dependency creates another Algorithm Node.
+
+Confirmation reuses the nominated node's frozen model assets and environment.
+Its trusted setup may hydrate missing blobs; agents cannot add or change model
+selections, code or dependencies in that replication ticket.
+
+Asset provenance is a recorded, reviewed declaration. A hash proves which bytes
+were used; it cannot prove an opaque model has never seen benchmark answers.
+This remains the cooperative-Candidate trust model described in `contract.md`.
+Queries and citations are recorded rather than independently re-executed by the
+protocol. Unresolved model provenance must not be presented as verified absence
+of contamination. Each Objective still restarts in a new process with clean state.

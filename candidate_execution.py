@@ -23,6 +23,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Protocol, Sequence
 
+import candidate_bundle
+
 
 class CandidateExecutionError(RuntimeError):
     """The Candidate process failed or violated the transport contract."""
@@ -38,6 +40,8 @@ class CandidateProgram:
 
     entrypoint: Path
     python_executable: Path
+    asset_cache: Path | None = None
+    allow_external_models: bool = False
 
 
 @dataclass(frozen=True)
@@ -224,7 +228,7 @@ class LocalSubprocessAdapter:
                     process = subprocess.Popen(
                         command,
                         cwd=scratch_dir,
-                        env=_candidate_environment(request.device, scratch_dir),
+                        env=_candidate_environment(request.device, scratch_dir, request.program),
                         stdout=log,
                         stderr=subprocess.STDOUT,
                         start_new_session=True,
@@ -263,7 +267,7 @@ class LocalSubprocessAdapter:
             process = subprocess.Popen(
                 command,
                 cwd=scratch_dir,
-                env=_candidate_environment(request.device, scratch_dir),
+                env=_candidate_environment(request.device, scratch_dir, request.program),
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=stderr_file,
@@ -318,18 +322,33 @@ def validate_candidate_program(
     if not entrypoint.is_file():
         raise CandidatePolicyViolation("Candidate entrypoint is missing")
     try:
+        files = candidate_bundle.candidate_files(program.entrypoint)
+        bundle = candidate_bundle.manifest(program.entrypoint)
+        assets = candidate_bundle.verify_assets(program.entrypoint, program.asset_cache,
+                                                allowed=program.allow_external_models)
         source = entrypoint.read_text(encoding="utf-8")
-        tree = ast.parse(source, filename=str(entrypoint))
-    except (OSError, UnicodeDecodeError, SyntaxError) as exc:
-        raise CandidatePolicyViolation(f"Candidate source is not valid Python: {exc}") from exc
+    except (candidate_bundle.CandidateBundleError, OSError, UnicodeDecodeError) as exc:
+        raise CandidatePolicyViolation(str(exc)) from exc
+    sources = []
+    for path in files:
+        if path.suffix != ".py":
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+            sources.append((text, ast.parse(text, filename=str(path))))
+        except (OSError, UnicodeDecodeError, SyntaxError) as exc:
+            raise CandidatePolicyViolation(f"Candidate source is not valid Python: {exc}") from exc
 
     forbidden_imports = {"poli", "tdc"}
     imported = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            imported.update(alias.name.split(".", 1)[0] for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            imported.add(node.module.split(".", 1)[0])
+    for text, tree in sources:
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported.update(alias.name.split(".", 1)[0] for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                imported.add(node.module.split(".", 1)[0])
+        if re.search(r"benchmark_tasks\.json|evaluate\.py|evaluation_contract\.py", text):
+            raise CandidatePolicyViolation("Candidate source may not inspect evaluator internals")
     forbidden_source_imports = sorted(imported & forbidden_imports)
     if forbidden_source_imports:
         raise CandidatePolicyViolation(
@@ -344,7 +363,7 @@ def validate_candidate_program(
         "median_2",
         "sitagliptin_mpo",
     }
-    mentioned_tasks = sorted(slug for slug in task_slugs if slug in source)
+    mentioned_tasks = sorted(slug for slug in task_slugs if any(slug in text for text, _ in sources))
     if mentioned_tasks:
         raise CandidatePolicyViolation(
             "Candidate source mentions hidden Objective slugs: "
@@ -384,6 +403,8 @@ def validate_candidate_program(
         "dependency_lock_sha256": lock_sha256,
         "package_manifest_sha256": package_manifest_sha256,
         "python_abi": _candidate_python_abi(program),
+        "candidate_bundle": bundle,
+        "external_assets": assets,
     }
 
 
@@ -393,7 +414,7 @@ def _public_device(device: str) -> str:
     return device
 
 
-def _candidate_environment(device: str, scratch_dir: Path) -> dict[str, str]:
+def _candidate_environment(device: str, scratch_dir: Path, program: CandidateProgram | None = None) -> dict[str, str]:
     env = dict(os.environ)
     for key in list(env):
         upper = key.upper()
@@ -418,12 +439,17 @@ def _candidate_environment(device: str, scratch_dir: Path) -> dict[str, str]:
             "NO_PROXY": "",
             "HF_HUB_OFFLINE": "1",
             "TRANSFORMERS_OFFLINE": "1",
+            "HF_HUB_DISABLE_TELEMETRY": "1",
+            "DO_NOT_TRACK": "1",
             "OMP_NUM_THREADS": cpu_cores,
             "MKL_NUM_THREADS": cpu_cores,
             "OPENBLAS_NUM_THREADS": cpu_cores,
             "PYTHONUNBUFFERED": "1",
         }
     )
+    assets = candidate_bundle.verify_assets(program.entrypoint, program.asset_cache,
+                                           allowed=program.allow_external_models) if program else {}
+    env["SPIRAL_EXTERNAL_ASSETS"] = json.dumps(assets, sort_keys=True)
     if device == "cpu":
         env["CUDA_VISIBLE_DEVICES"] = ""
     return env

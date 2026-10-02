@@ -5,6 +5,12 @@
       "Read(*)",
       "Edit(.worktrees/**/optimize.py)",
       "Write(.worktrees/**/optimize.py)",
+      "Edit(.worktrees/**/external/**)",
+      "Write(.worktrees/**/external/**)",
+      "Edit(.worktrees/**/assets.json)",
+      "Write(.worktrees/**/assets.json)",
+      "Edit(.worktrees/**/requirements.in)",
+      "Write(.worktrees/**/requirements.in)",
       "Edit(.slots/**)",
       "Write(.slots/**)",
       "Bash(git:*)",
@@ -65,7 +71,7 @@
         ]
       }
     ],
-    "_PreToolUse_off_": [
+    "PreToolUse": [
       {
         "matcher": "Edit|Write|NotebookEdit|MultiEdit|Bash",
         "hooks": [

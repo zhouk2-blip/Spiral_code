@@ -20,10 +20,12 @@ from typing import Any
 from . import ProtocolError, canonical_hash, read_json, write_json
 from .catalog import comparison
 from .evidence import compute_code_hash
+import candidate_bundle
 
 FORMAT_VERSION = 1
 COMPRESS_AT = 1024 * 1024
 PART_BYTES = 40 * 1024 * 1024
+MAX_FILE_BYTES = 100 * 1024 * 1024
 EXCLUDED_DIRS = {'.git', '.venv', 'venv', '__pycache__', 'wheelhouse', '.wheelhouse',
                  '.cache', 'cache', 'downloads', '.candidate-cache', 'staging', 'tmp'}
 REQUIRED = ('optimize.py', 'requirements.lock', 'assembled.json', 'result.json', 'source.ref', 'source.sha')
@@ -55,7 +57,9 @@ def archive_files(node: Path) -> tuple[list[Path], list[str]]:
         directory = Path(base)
         for name in list(dirs):
             path = directory / name
-            if name in EXCLUDED_DIRS:
+            relative = path.relative_to(node).parts
+            in_bundle = relative[0] == 'external' or (len(relative) >= 3 and relative[0] == 'attempts' and relative[2] == 'external')
+            if name in EXCLUDED_DIRS and (not in_bundle or name in candidate_bundle.IGNORED_DIRS):
                 dirs.remove(name); excluded.append(str(path.relative_to(node)) + '/')
             elif path.is_symlink():
                 raise ProtocolError(f'archive directory is a symlink: {path}')
@@ -96,7 +100,7 @@ def inventory(repo: Path, run_tags: list[str] | None = None) -> dict[str, Any]:
                 continue
             result = read_json(node / 'result.json')
             assembled = read_json(node / 'assembled.json')
-            actual_hash = compute_code_hash((node / 'optimize.py').read_bytes(), (node / 'requirements.lock').read_bytes())
+            actual_hash = candidate_bundle.code_hash(node / 'optimize.py', (node / 'requirements.lock').read_bytes())
             if actual_hash != result.get('code_hash') or actual_hash != metadata.get('code_hash') or assembled.get('node_id') != node.name:
                 skipped.append({'node_id': node.name, 'reason': 'archive source/lock identity disagrees with result or ledger'})
                 continue
@@ -245,8 +249,16 @@ def describe_node(repo, row, destination, manifest):
     write_json(destination / 'source-map.json', {**model, 'changes_from_parent': changes,
                'source_sha256': hashlib.sha256(source.encode()).hexdigest(), 'parent_id': parent_id})
     if parent_source is not None:
-        patch = ''.join(difflib.unified_diff(parent_source.splitlines(True), source.splitlines(True),
-                        fromfile=f'{parent_id}/optimize.py', tofile=f'{nid}/optimize.py'))
+        before = {p.relative_to(parent_path.parent).as_posix(): p
+                  for p in candidate_bundle.candidate_files(parent_path)}
+        after = {p.relative_to(node).as_posix(): p for p in candidate_bundle.candidate_files(node / 'optimize.py')}
+        patches = []
+        for relative in sorted(set(before) | set(after)):
+            old = before[relative].read_text(errors='replace') if relative in before else ''
+            new = after[relative].read_text(errors='replace') if relative in after else ''
+            patches.extend(difflib.unified_diff(old.splitlines(True), new.splitlines(True),
+                           fromfile=f'{parent_id}/{relative}', tofile=f'{nid}/{relative}'))
+        patch = ''.join(patches)
         (destination / 'parent.diff').write_text(patch)
     analysis = read_json(node / 'analysis.json') or result.get('analysis') or {}
     finding = analysis.get('finding_summary') or {}
@@ -377,9 +389,11 @@ def copy_artifact(source: Path, root: Path, relative: str, *, compress_at=COMPRE
     if fingerprint(source) != before:
         raise ProtocolError(f'archive changed during export: {source}')
     stored = []
-    if target.stat().st_size > part_bytes:
-        if not compressed:
-            raise ProtocolError(f'large noncompressible artifact requires explicit storage support: {source}')
+    # The compressed-part target is not a limit on directly readable reports.
+    # Preserve raw artifacts below the existing publication file limit.
+    if not compressed and target.stat().st_size >= MAX_FILE_BYTES:
+        raise ProtocolError(f'large noncompressible artifact requires explicit storage support: {source}')
+    if compressed and target.stat().st_size > part_bytes:
         with target.open('rb') as stream:
             for number, block in enumerate(iter(lambda: stream.read(part_bytes), b''),1):
                 part = root / (stored_name + f'.part-{number:04d}'); part.write_bytes(block)

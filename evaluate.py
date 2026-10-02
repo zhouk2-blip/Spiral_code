@@ -410,6 +410,9 @@ def main() -> int:
     parser.add_argument("--artifact-cache", type=Path, default=Path(".candidate-cache"))
     parser.add_argument("--requirements-lock", type=Path)
     parser.add_argument("--package-manifest", type=Path, action="append", default=[])
+    parser.add_argument("--asset-cache", type=Path, default=Path(".candidate-assets"))
+    parser.add_argument("--allow-external-models", action="store_true",
+                        help="Trusted Research-in-Depth profile permits registered offline model assets.")
     parser.add_argument("--device", choices=("cpu", "cuda"), required=True)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--oracle-backend", choices=("poli", "fake"), default="poli")
@@ -489,6 +492,8 @@ def main() -> int:
     program = CandidateProgram(
         entrypoint=candidate,
         python_executable=candidate_python,
+        asset_cache=args.asset_cache.resolve(),
+        allow_external_models=args.allow_external_models,
     )
     dependency_lock = (
         args.requirements_lock.resolve() if args.requirements_lock else None

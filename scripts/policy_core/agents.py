@@ -173,13 +173,36 @@ _BUNDLED_SIGNATURE = re.compile(r"[+,&]|\band\b|\bplus\b", re.IGNORECASE)
 
 
 def _check_intent(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:
+    stage = context.get('stage') or (context.get('evaluation_conditions') or {}).get('stage')
+    replacement = (payload.get('method_change') or {}).get('scope') == 'method_replacement'
+    if replacement:
+        if stage != 'research_in_depth' or context.get('role') != 'improve' or context.get('allow_method_replacement') is False:
+            raise AgentContractError('method replacement is available only in Research in Depth')
+        parent = context.get('comparison_parent_id')
+        if parent and parent not in payload['used_evidence_node_ids']:
+            raise AgentContractError('method replacement must cite its actual code Parent and bottleneck evidence')
+    review = payload.get('literature_review')
+    if context.get('require_literature_review') and not review:
+        raise AgentContractError('Research-in-Depth improve requires a literature_review before intent binding')
+    if review:
+        if review['status'] == 'searched' and not review['queries']:
+            raise AgentContractError('a searched literature review must record its actual queries')
+        if review['status'] == 'reused':
+            ids = set(review['source_node_ids'])
+            if not ids or ids - _known_nodes(context):
+                raise AgentContractError('a reused literature review must cite known source nodes')
+            for nid in ids:
+                node = (context.get('evidence_view') or {}).get('nodes', {}).get(nid)
+                if node is not None and not (node.get('literature_review') or
+                                             (node.get('research_intent') or {}).get('literature_review')):
+                    raise AgentContractError('reused source node has no recorded literature review: ' + nid)
     signature = str(payload.get("mechanism_signature") or "").strip()
     if not signature:
         raise AgentContractError(
             "a Research Intent must name the one mechanism family it belongs to in "
             "mechanism_signature"
         )
-    if _BUNDLED_SIGNATURE.search(signature) and not payload.get("combination"):
+    if _BUNDLED_SIGNATURE.search(signature) and not payload.get("combination") and not replacement:
         raise AgentContractError(
             f"mechanism_signature {signature!r} joins more than one mechanism family; "
             "a Child carries one coherent mechanism, so split this into separate experiments"
@@ -436,6 +459,15 @@ def _check_search_policy(payload: Mapping[str, Any], context: Mapping[str, Any])
 def _check_anchor_decision(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:
     shortlist = context.get("eligible_shortlist") or {}
     candidates = set(shortlist.get("candidates") or [])
+    if shortlist.get('depth_selection') or payload['action'] in {'start_anchor_trial', 'continue_anchor_trial'}:
+        from .campaign import validate_anchor_decision
+        try:
+            validate_anchor_decision(payload, shortlist, {
+                'nodes': dict.fromkeys(_known_nodes(context), {}),
+                'clusters': dict.fromkeys(_known_clusters(context), {}),
+            })
+        except ProtocolError as exc:
+            raise AgentContractError(str(exc)) from exc
     if payload["action"] == "select_anchor" and payload["selected_anchor"] not in candidates:
         raise AgentContractError(
             f"selected node {payload['selected_anchor']} is outside the Eligible Shortlist"

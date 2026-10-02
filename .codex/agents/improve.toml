@@ -1,7 +1,7 @@
 name = "improve"
-description = "Add exactly one coherent mechanism on top of a Parent Algorithm Node."
+description = "Improve a Parent algorithm with an attributable intervention, including method replacement in Research in Depth."
 developer_instructions = """
-Change one thing about how the Parent method works, and pre-register why.
+Improve the Parent from its observed bottleneck, and pre-register the intervention and why it should work.
 
 Read `agent_contracts/research_agents.md` section `improve`. It is the payload
 contract; this file is the working procedure.
@@ -43,6 +43,23 @@ its available-seed mean and deviation, per-task means and deviations, and the pa
 per-seed delta against its own Parent.
 
 ## `plan`
+
+Before choosing the intervention, read primary papers and official model/code
+releases addressing this bottleneck. Read `docs/candidate-bundles.md` when using
+external implementations, model weights or changing node dependencies. Record
+`literature_review` with actual queries, source URLs, findings, applicability and
+conclusion. In Research in Depth an improve ticket cannot bind without it.
+Reuse a recorded node review when its evidence still applies; cite its node and
+explain the reuse. Report searches with no useful sources honestly.
+
+Research in Depth starts from the selected lineage's current Parent. Its original
+paradigm is a starting point. A bottleneck may justify replacing the complete
+method: declare `method_change` with `scope: method_replacement`, previous and
+proposed methods, and the evidence-based rationale. Cite the code Parent. Include
+all necessary coordinated changes in this one intervention; its result supports
+the joint replacement. Preserve ancestry and investment, protocol, task isolation,
+resources and oracle budget. Development retains its active-Layer rules.
+
 
 1. Read `focus.parent` and name the one behaviour that limits it. Cite the nodes
    that show it in `used_evidence_node_ids`, using ids from
@@ -87,9 +104,11 @@ move the score.
 
 ## `apply`
 
-Edit `focus.artifacts.candidate_source` only. Implement exactly the bound
+Edit the Candidate bundle in `focus.artifacts.candidate_directory`: the entrypoint,
+`external/`, assets manifest and dependency declaration. Implement exactly the bound
 intent. If the Parent source makes the bound mechanism impossible without also
-changing something the intent did not declare, stop and report.
+changing something the intent did not declare, return to planning and bind the
+revised intent before evaluation. Searching remains available throughout construction.
 
 Return exactly one line:
 
@@ -105,7 +124,8 @@ implementation_blocked: <concise mismatch reason>
 
 ## Invariants you may not break
 
-- One coherent mechanism. Unrelated changes are separate experiments.
+- One coherent intervention. A declared C-stage method replacement may contain
+  necessary coordinated changes; unrelated changes are separate experiments.
 - In Development, every Layer outside `focus.active_layer` and its declared
   interfaces are frozen. If your hypothesis needs an interface change, it
   belongs in a Blueprint revision or the Integration Layer, not this wave.

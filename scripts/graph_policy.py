@@ -233,6 +233,7 @@ def plan_command(paths: Paths) -> dict[str, Any]:
                         global_objective=campaign.global_objective(snapshot),
                         selected_lineage=direction["selected_lineage"],
                         current_anchor=snapshot["lineages"][direction["selected_lineage"]]["anchor"],
+                        anchor_exploration=campaign.research_anchor_context(snapshot, view, direction['selected_lineage']),
                         optional_research_brief=direction["optional_research_brief"],
                         must_preserve=direction["must_preserve"],
                         evidence_view=view,
@@ -424,6 +425,11 @@ def agent_context(paths, snapshot, ticket, role, ledger, view, *, node_id=None):
     raw = _raw_agent_context(paths, snapshot, ticket, role, ledger, view, node_id=node_id)
     result = contexts.compact_context(role, raw, paths.root, snapshot, ticket, view)
     result['comparison_parent_id'] = reused_node(ticket) or ticket.get('parent_node_id')
+    result['stage'] = ticket['stage']
+    result['require_literature_review'] = (role == 'improve' and ticket['kind'] == 'improve'
+                                         and ticket['stage'] == 'research_in_depth')
+    result['allow_method_replacement'] = (role == 'improve' and ticket['kind'] == 'improve'
+                                          and ticket['stage'] == 'research_in_depth')
     result['require_layered_evidence'] = bool(ticket.get('catalog_version') and ticket['kind'] in INTENT_ROLE and role == 'analyze')
     if role in {'analyze', 'molecular'}:
         parent_id = result['comparison_parent_id']
@@ -526,6 +532,9 @@ def _raw_agent_focus(
         "artifacts": {
             "worktree": str(worktree) if worktree else None,
             "candidate_source": str(worktree / "optimize.py") if worktree else None,
+            "candidate_directory": str(worktree) if worktree else None,
+            "candidate_assets": str(worktree / "assets.json") if worktree else None,
+            "candidate_dependencies": str(worktree / "requirements.in") if worktree else None,
             "parent_source": _node_file(paths, parent_id, "optimize.py"),
             "parent_node_dir": _node_dir(paths, parent_id),
             "parent_evaluations": _seed_artifacts(
@@ -566,12 +575,18 @@ def agent_focus(paths, snapshot, ticket, role, view):
     # After publication prefer immutable node artifacts over recycled slot paths.
     if ticket.get('status') in campaign.TERMINAL_TICKET_STATES and node_id and (paths.run / 'nodes' / node_id).is_dir():
         focus['artifacts']['candidate_source'] = _node_file(paths, node_id, 'optimize.py')
+        focus['artifacts']['candidate_directory'] = _node_dir(paths, node_id)
+        focus['artifacts']['candidate_assets'] = _node_file(paths, node_id, 'assets.json')
+        focus['artifacts']['candidate_dependencies'] = _node_file(paths, node_id, 'requirements.in')
         focus['artifacts']['this_node_evaluations'] = [e['directory'] for e in _seed_artifacts(paths, node_id, snapshot['settings']['confirmation_seeds'])]
         focus['artifacts']['this_node_trajectories'] = _trajectory_files(paths, node_id, snapshot['settings']['confirmation_seeds'])
     focus['artifact_resolution'] = 'Active ticket evidence comes from its staging seeds; historical evidence uses accepted archived attempts.'
     if ticket['kind'] == 'blueprint':
         focus['artifacts']['worktree'] = None
         focus['artifacts']['candidate_source'] = _node_file(paths, parent, 'optimize.py')
+        focus['artifacts']['candidate_directory'] = _node_dir(paths, parent)
+        focus['artifacts']['candidate_assets'] = _node_file(paths, parent, 'assets.json')
+        focus['artifacts']['candidate_dependencies'] = _node_file(paths, parent, 'requirements.in')
     return contexts.compact_focus(focus)
 
 
@@ -624,6 +639,7 @@ def brief_command(paths: Paths, slot: int, role: str | None = None) -> dict[str,
 
 
 def _write_brief(paths, snapshot, reservation, role=None):
+    import candidate_bundle
     slot = int(reservation['ticket']['slot'])
     ticket = reservation["ticket"]
     resolved = role or (
@@ -642,9 +658,7 @@ def _write_brief(paths, snapshot, reservation, role=None):
         if not source.is_file():
             raise ProtocolError(f"slot {slot} has no optimize.py to analyze")
         node_id = evidence.node_id_for(
-            evidence.compute_code_hash(
-                source.read_bytes(), lock.read_bytes() if lock.is_file() else b""
-            ),
+            candidate_bundle.code_hash(source, lock.read_bytes() if lock.is_file() else b""),
             reservation.get("profile_epoch"),
         )
     context = agent_context(paths, snapshot, ticket, resolved, ledger, view, node_id=node_id)
@@ -907,6 +921,7 @@ def assemble_command(paths: Paths, slot: int) -> dict[str, Any]:
 
 
 def _assemble(paths, slot):
+    import candidate_bundle
     snapshot = load_snapshot(paths)
     reservation = handoffs.reservation(paths, snapshot, slot)
     ticket = reservation["ticket"]
@@ -916,6 +931,9 @@ def _assemble(paths, slot):
     lock = staging / "requirements.lock"
     if not source.is_file():
         raise ProtocolError(f"slot {slot} has no optimize.py to hash")
+    seal = read_json(staging / 'candidate-seal.json')
+    if seal and seal['code_hash'] != candidate_bundle.code_hash(source, lock.read_bytes()):
+        raise ProtocolError('Candidate bundle changed after formal evaluation began')
 
     replicas = []
     extra = {int(p.name.split('-', 1)[1]) for p in staging.glob('seed-*')
@@ -954,6 +972,8 @@ def _assemble(paths, slot):
         analysis=analysis,
         molecular=molecular,
         profile_epoch=epoch,
+        candidate_bundle_identity=candidate_bundle.extension_identity(source),
+        candidate_source_complexity=candidate_bundle.source_complexity(source),
     )
     result['run_tag'] = paths.run_tag
     node_id = evidence.node_id_for(result['code_hash'], epoch)
@@ -1601,6 +1621,8 @@ def status_command(paths: Paths) -> dict[str, Any]:
                 "anchor": lineage["anchor"],
                 "children_used": lineage["children_used"],
                 "active_layer": lineage["active_layer"],
+                "anchor_exploration": campaign.research_anchor_context(snapshot, view, lineage_id)
+                    if snapshot['stage'] == 'research_in_depth' and lineage['state'] == 'research_in_depth' else None,
             }
             for lineage_id, lineage in sorted(snapshot["lineages"].items())
         },
@@ -1663,6 +1685,10 @@ def _write_report(
         "anchor_decisions": {
             lineage_id: (snapshot["lineages"][lineage_id]["anchor_history"] or [])[-1:]
             for lineage_id in shortlists
+        },
+        "anchor_exploration": {
+            lineage_id: campaign.research_anchor_context(snapshot, view, lineage_id)
+            for lineage_id in shortlists if snapshot['stage'] == 'research_in_depth'
         },
         "curate_findings": (curate or {}).get("cluster_updates", []),
         "ablations": [node["node_id"] for node in nodes if node.get("role") == "ablation"],

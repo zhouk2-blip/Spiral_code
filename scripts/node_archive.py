@@ -19,6 +19,7 @@ from scripts.policy_core import ProtocolError, read_json, write_json
 from scripts.policy_core.evidence import compute_code_hash
 from scripts.policy_core.publication import digest
 from scripts.policy_core import publication_queue
+import candidate_bundle
 
 
 def git(repo, *args):
@@ -35,11 +36,11 @@ def inherit(parent: Path, worktree: Path):
     result = read_json(parent / 'result.json')
     if not source.is_file() or not lock.is_file() or not result:
         raise ProtocolError('Parent has no complete archived source and lock: ' + str(parent))
-    if compute_code_hash(source.read_bytes(), lock.read_bytes()) != result.get('code_hash'):
+    if candidate_bundle.code_hash(source, lock.read_bytes()) != result.get('code_hash'):
         raise ProtocolError('Parent archived source/lock does not match its evaluated code hash')
     staging = worktree / 'runs/staging'
     staging.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(source, worktree / 'optimize.py')
+    candidate_bundle.snapshot(source, worktree)
     shutil.copyfile(lock, staging / 'requirements.lock')
     write_json(staging / 'inherited-source.json', {
         'parent_node_id': parent.name, 'source_sha256': digest(source), 'lock_sha256': digest(lock),
@@ -116,7 +117,13 @@ def _finalize(paths, slot):
         assembled = graph_policy.assemble_command(paths, slot)
         write_json(staging / 'assembled.json', assembled)
         # Capture only candidate source; the framework comes from agent/root.
-        git(worktree, 'add', '--', 'optimize.py')
+        owned = [name for name in (*candidate_bundle.ROOT_FILES, 'external')
+                 if (worktree / name).exists() or git(worktree, 'ls-files', '--', name)]
+        git(worktree, 'add', '--all', '--', *owned)
+        # Vendored data/configuration may match a framework ignore rule. Force
+        # only verified owned files; caches and environments stay excluded.
+        files = [str(path.relative_to(worktree)) for path in candidate_bundle.candidate_files(worktree / 'optimize.py')]
+        git(worktree, 'add', '--force', '--', *files)
         git(worktree, 'commit', '--allow-empty', '-m', f"{assembled['ticket_id']}: {assembled['node_id']}")
         marker = {'run_tag': paths.run_tag, 'slot': slot, 'ticket_id': assembled['ticket_id'],
                   'node_id': assembled['node_id'], 'phase': 'prepared'}
@@ -127,16 +134,19 @@ def _finalize(paths, slot):
             raise ProtocolError('prepared finalization has lost staging; preserve marker for recovery')
         sha = git(worktree, 'rev-parse', 'HEAD')
         result = read_json(staging / 'result.json') or {}
-        actual = compute_code_hash((worktree / 'optimize.py').read_bytes(), (staging / 'requirements.lock').read_bytes())
+        actual = candidate_bundle.code_hash(worktree / 'optimize.py', (staging / 'requirements.lock').read_bytes())
         if actual != result.get('code_hash'):
             raise ProtocolError('candidate source changed after evaluation was assembled')
-        if git(worktree, 'hash-object', 'optimize.py') != git(worktree, 'rev-parse', 'HEAD:optimize.py'):
-            raise ProtocolError('candidate source differs from its committed provenance')
+        for path in candidate_bundle.candidate_files(worktree / 'optimize.py'):
+            relative = path.relative_to(worktree).as_posix()
+            if git(worktree, 'hash-object', relative) != git(worktree, 'rev-parse', 'HEAD:' + relative):
+                raise ProtocolError('candidate bundle differs from its committed provenance: ' + relative)
         ref = f"refs/archive/{paths.run_tag}/{marker['node_id']}/{marker['ticket_id']}"
         git(repo, 'update-ref', ref, sha)
         (staging / 'source.sha').write_text(sha + '\n')
         (staging / 'source.ref').write_text(ref + '\n')
-        shutil.copyfile(worktree / 'optimize.py', staging / 'optimize.py')
+        candidate_bundle.snapshot(worktree / 'optimize.py', staging)
+        write_json(staging / 'candidate-bundle.json', candidate_bundle.manifest(staging / 'optimize.py'))
         result_path = publish_local(staging, node, marker['ticket_id'])
         marker.update(phase='artifact_published', result_path=str(result_path.relative_to(repo)),
                       result_sha256=digest(result_path))
