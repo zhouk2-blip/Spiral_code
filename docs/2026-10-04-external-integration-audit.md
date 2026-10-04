@@ -87,5 +87,6 @@ rewrite historical conclusions.
 Detailed runtime evidence, verification logs, maintenance state and the
 before/after scientific-artifact hashes are retained under
 `.slots/L01-resume-20261003/post-round-maintenance/`.
-After verification, resume the existing selected-lineage campaign through the
-official next-plan handshake, within its existing allocation and budgets.
+After verification, the existing selected-lineage campaign resumed through the
+official next-plan handshake. Its due `catalog_review-a234aa530f45` was dispatched
+to a fresh Catalog Review agent, within the existing allocation and budgets.
