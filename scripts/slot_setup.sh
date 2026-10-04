@@ -8,11 +8,13 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 N="$1"; run_tag="$2"; WT=".worktrees/slot-$N"; ticket_file=".slots/slot-$N.ticket.json"
+evaluator_py="$PWD/.evaluator-venv/bin/python"
+[ -x "$evaluator_py" ] || { echo "slot_setup: missing Evaluator venv" >&2; exit 1; }
 [ ! -e "$WT" ] || { echo "slot_setup: occupied slot $N" >&2; exit 1; }
 [ -s "$ticket_file" ] || { echo "slot_setup: slot $N has no reserved ticket" >&2; exit 1; }
-python3 -B scripts/slot_receipts.py check --slot "$N" --run-tag "$run_tag" >/dev/null
+"$evaluator_py" -B scripts/slot_receipts.py check --slot "$N" --run-tag "$run_tag" >/dev/null
 
-mapfile -t ticket < <(python3 -c '
+mapfile -t ticket < <("$evaluator_py" -c '
 import json, sys
 payload = json.load(open(sys.argv[1]))
 ticket = payload.get("ticket", payload)
@@ -50,7 +52,7 @@ ln -s ../../.candidate-cache "$WT/.candidate-cache"
 mkdir -p "$WT/runs/staging"
 git -C "$WT" rev-parse HEAD > "$WT/runs/staging/source.framework.sha"
 if [ -n "$parent_node" ]; then
-  python3 -B scripts/node_archive.py inherit "$parent_dir" "$WT"
+  "$evaluator_py" -B scripts/node_archive.py inherit "$parent_dir" "$WT"
 fi
 chmod 444 "$WT/evaluate.py" "$WT/prepare.py" "$WT/benchmark_tasks.json" \
   "$WT/candidate_execution.py" "$WT/prepared_artifact.py" \
@@ -63,10 +65,10 @@ node_wheelhouse="$WT/runs/staging/wheelhouse"
 if [ -n "$node_wheelhouse_source" ]; then
   mkdir -p "$node_wheelhouse"
   cp -a "$node_wheelhouse_source/." "$node_wheelhouse/"
-  python3 scripts/wheelhouse.py verify "$node_wheelhouse" >/dev/null
+  "$evaluator_py" scripts/wheelhouse.py verify "$node_wheelhouse" >/dev/null
 fi
 [ -s "$lock" ] || { echo "slot_setup: missing environment lock $lock" >&2; exit 1; }
-python3 scripts/wheelhouse.py verify "$base_wheelhouse" >/dev/null
+"$evaluator_py" scripts/wheelhouse.py verify "$base_wheelhouse" >/dev/null
 
 "$UV_BIN" venv --python 3.10 "$WT/runs/staging/.venv"
 install_args=(--quiet --no-index --find-links "$base_wheelhouse/index")
@@ -75,10 +77,10 @@ if [ -s "$node_wheelhouse/manifest.json" ]; then
   install_args+=(--find-links "$node_wheelhouse/index")
   wheelhouse_args+=("$node_wheelhouse")
 fi
-python3 scripts/wheelhouse.py verify-lock "$lock" "${wheelhouse_args[@]}" >/dev/null
+"$evaluator_py" scripts/wheelhouse.py verify-lock "$lock" "${wheelhouse_args[@]}" >/dev/null
 VIRTUAL_ENV="$WT/runs/staging/.venv" "$UV_BIN" pip install "${install_args[@]}" -r "$lock"
 cp "$lock" "$WT/runs/staging/requirements.lock"
-.evaluator-venv/bin/python - "$WT" "$lock" "$parent_node" <<'PY'
+"$evaluator_py" - "$WT" "$lock" "$parent_node" <<'PY'
 import pathlib, sys
 from scripts.candidate_environment import initial_requirements, record_ready
 worktree, lock, parent = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3]
@@ -87,7 +89,7 @@ if not parent:
 record_ready(worktree)
 PY
 if [ -s "$WT/assets.json" ]; then
-  .evaluator-venv/bin/python scripts/candidate_asset.py hydrate "$WT" "$run_tag"
+  "$evaluator_py" scripts/candidate_asset.py hydrate "$WT" "$run_tag"
 fi
 
 printf '%s\n' building > ".slots/slot-$N.state"

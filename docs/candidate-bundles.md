@@ -68,6 +68,48 @@ Published Parent diffs include the complete Candidate package.
 Generated function diagrams currently inspect the entrypoint. Review `external/`
 and the complete diff to understand imported implementation changes.
 
+## Authorized external-model integration repairs
+
+During construction, improve agents are authorized to repair incorrect links,
+imports, paths, dependency configuration and interface mismatches themselves.
+They may modify external model source code and its internal architecture as
+needed to work with `optimize.py` and implement the bound Research Intent.
+Continue across the owned Candidate bundle without requesting human approval
+merely because a change is outside `optimize.py`.
+
+Keep modified model implementations, adapters and configuration in `external/`,
+with their license and source provenance. Make imports load that recorded copy.
+Edits only inside `.venv/site-packages` are not archived or inherited; vendor the
+modified implementation in the bundle instead. Use the dependency and asset
+helpers below for installed packages and model weights.
+
+If a link fails, try other reliable release repositories, official mirrors or
+documented distribution channels. Preserve the intended fixed revision and
+verify the asset hash; record the source actually used and its provenance.
+A different checkpoint or scientific implementation follows the intent rule
+below rather than silently replacing the planned model.
+
+An integration repair that preserves the bound scientific intervention belongs
+to the current apply phase. If architecture or model changes alter the method,
+mechanism, observables or applicability conditions, return to planning and bind
+the revised intent before formal evaluation. This is a scientific registration
+step and does not require renewed human authorization for the integration work.
+Development still preserves its frozen Layers and interfaces.
+
+Before handing the node back, verify local loading and the required interface in
+its own uv environment without using the real oracle. Include every changed
+source/configuration file, dependency declaration and asset reference in the
+Candidate bundle that will be sealed before formal evaluation. Once formal
+evaluation starts, retain that frozen identity and use the protocol's recovery
+or new-Child path for further changes.
+
+If a shared integration helper itself is defective, prepare a minimal patch and
+focused verification under the slot's scratch directory, then notify the
+orchestrator to apply it serially under the authorized project-development scope
+in `program.md`. This authorization covers technical integration repairs;
+evaluator behavior, oracle access, seeds, scoring, frozen resources and budgets,
+and integrity checks retain their existing contracts.
+
 ## Change dependencies during construction
 
 Base requirements provide initial root versions. They are not permanent version

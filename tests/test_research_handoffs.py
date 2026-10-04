@@ -271,6 +271,9 @@ class ResearchHandoffTest(unittest.TestCase):
         script.write_text('import sys\nsys.path.insert(0,'+repr(str(ROOT))+')\n'
                           'from scripts.slot_receipts import main\n'
                           'sys.argv.extend(["--repo",'+repr(str(self.h.repo))+'])\nmain()\n')
+        evaluator=self.h.repo/'.evaluator-venv/bin/python'
+        evaluator.parent.mkdir(parents=True)
+        evaluator.symlink_to(sys.executable)
         done=subprocess.run(['bash',str(ROOT/'scripts/slot_setup.sh'),'0','campaign'],cwd=self.h.repo,text=True,capture_output=True)
         self.assertEqual(done.returncode,0,done.stderr)
         wt=self.h.repo/'.worktrees/slot-0';self.assertFalse(wt.exists())

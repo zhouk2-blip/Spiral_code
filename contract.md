@@ -54,7 +54,12 @@ seed panel, or any evaluator internal.
   mention task slugs, or branch on hidden task identity. The evaluator alone owns
   the oracle and the budget ledger.
 - Operators may edit the worktree Candidate bundle: `optimize.py`, its
-  `external/` package, model-asset manifest and dependency declaration. The evaluator, preparation,
+  `external/` package, model-asset manifest and dependency declaration. Improve
+  agents may repair external-model integration and modify model source and
+  internal architecture within that bundle; follow the authorization in
+  [Candidate bundles](docs/candidate-bundles.md#authorized-external-model-integration-repairs).
+  Authorized shared-helper repairs follow `program.md`'s project-development scope.
+  The evaluator, preparation,
   Candidate Execution, Prepared Artifact Publication, the Evaluation Contract,
   benchmark data and configuration, both dependency specifications, the policy
   core, agent contracts, schemas, orchestration, guard, scripts, and tests are

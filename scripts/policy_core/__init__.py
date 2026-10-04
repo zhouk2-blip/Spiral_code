@@ -209,7 +209,7 @@ def _check(
 
     if isinstance(value, str):
         pattern = schema.get("pattern")
-        if pattern and not re.fullmatch(str(pattern), value):
+        if pattern and not re.search(str(pattern), value):
             errors.append(f"{path} must match {pattern}")
         minimum_length = schema.get("minLength")
         if minimum_length is not None and len(value) < int(minimum_length):

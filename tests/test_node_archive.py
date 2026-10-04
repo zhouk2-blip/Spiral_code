@@ -6,6 +6,7 @@ from unittest.mock import patch
 from scripts import node_archive
 from scripts.policy_core import ProtocolError, read_json, write_json
 from scripts.policy_core.evidence import compute_code_hash, node_id_for
+from scripts.policy_core.publication import digest
 from tests import test_publication as publication_tests
 
 
@@ -100,6 +101,67 @@ class NodeArchiveTest(unittest.TestCase):
         self.assertEqual(queued['node_id'], nid)
         self.assertEqual(queued['status'], 'pending')
         self.assertEqual(queued['attempts'], 0)
+
+    def test_deregistered_cleanup_debris_recovers_without_reassembly_or_recording(self):
+        nid, archive = self.archive('def main():\n    return 42\n')
+        ticket = {'ticket_id': 'ticket-debris', 'status': 'completed', 'node_id': nid}
+        write_json(self.repo / '.slots/slot-0.ticket.json', {'ticket': ticket})
+        write_json(self.run / 'policy/snapshot.json', {'tickets': {ticket['ticket_id']: ticket}})
+        result_path = archive / 'result.json'
+        write_json(self.repo / '.slots/slot-0.finalized.json', {
+            'run_tag': 'demo', 'slot': 0, 'ticket_id': ticket['ticket_id'], 'node_id': nid,
+            'phase': 'artifact_published', 'result_path': str(result_path.relative_to(self.repo)),
+            'result_sha256': digest(result_path)})
+        wt = self.repo / '.worktrees/slot-0'
+        node_archive.git(self.repo, 'worktree', 'add', '--detach', str(wt), 'agent/root')
+        actual_git = node_archive.git
+
+        def interrupted_git(repo, *args):
+            if args[:2] == ('worktree', 'remove'):
+                actual_git(repo, *args)
+                wt.mkdir()
+                (wt / 'residual').write_text('directory left after deregistration')
+                raise ProtocolError('simulated Directory not empty after deregistration')
+            return actual_git(repo, *args)
+
+        original = digest(result_path)
+        with patch.object(node_archive, 'git', side_effect=interrupted_git), \
+             patch.object(node_archive.shutil, 'rmtree', side_effect=OSError('simulated residual cleanup failure')), \
+             patch.object(node_archive.graph_policy, 'assemble_command') as assembler, \
+             patch.object(node_archive.graph_policy, 'record_command') as recorder:
+            with self.assertRaisesRegex(OSError, 'residual cleanup'):
+                node_archive.finalize(self.repo, 'demo', 0)
+            assembler.assert_not_called()
+            recorder.assert_not_called()
+        self.assertTrue(wt.exists())
+        self.assertTrue((self.repo / '.slots/slot-0.finalized.json').exists())
+        with patch.object(node_archive.graph_policy, 'assemble_command') as assembler, \
+             patch.object(node_archive.graph_policy, 'record_command') as recorder, \
+             patch.object(node_archive.publication_queue, 'launch', return_value={'launched': True}):
+            self.assertTrue(node_archive.finalize(self.repo, 'demo', 0)['already_recorded'])
+            assembler.assert_not_called()
+            recorder.assert_not_called()
+        self.assertFalse(wt.exists())
+        self.assertFalse((self.repo / '.slots/slot-0.finalized.json').exists())
+        self.assertEqual(digest(result_path), original)
+        self.assertEqual(read_json(self.repo / '.experiment-publish/queue/demo/ticket-debris.json')['attempts'], 0)
+
+    def test_cleanup_rejects_symlinks_and_foreign_git_metadata(self):
+        wt = self.repo / '.worktrees/slot-0'
+        wt.parent.mkdir()
+        foreign = self.repo / 'foreign'
+        foreign.mkdir()
+        (foreign / 'keep').write_text('must remain')
+        wt.symlink_to(foreign, target_is_directory=True)
+        with self.assertRaisesRegex(ProtocolError, 'symlinked'):
+            node_archive._remove_finalized_worktree(self.repo, 0)
+        self.assertTrue((foreign / 'keep').exists())
+        wt.unlink()
+        wt.mkdir()
+        (wt / '.git').mkdir()
+        with self.assertRaisesRegex(ProtocolError, 'foreign Git metadata'):
+            node_archive._remove_finalized_worktree(self.repo, 0)
+        self.assertTrue((wt / '.git').exists())
 
 
 if __name__ == '__main__':

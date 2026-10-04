@@ -88,6 +88,12 @@ global objective and the lineage's accumulated evidence.
 mode and returns one line, `implemented_intent: <mechanism>` or
 `implementation_blocked: <reason>`.
 
+**May** repair external-model integration and modify its source and internal
+architecture across the owned Candidate bundle. Follow the authorization and
+completion criteria in `docs/candidate-bundles.md` section
+`Authorized external-model integration repairs`; a path outside `optimize.py`
+alone is not an implementation blocker.
+
 Before choosing a substantive improvement, inspect primary papers, official
 model releases and implementations addressing the observed bottleneck. In
 Research in Depth an improve ticket requires `literature_review`: `status`

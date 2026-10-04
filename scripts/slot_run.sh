@@ -10,16 +10,16 @@ cd "$(git rev-parse --show-toplevel)"
 
 N="$1"; run_tag="$2"; seed="$3"; mode="${4:-}"; repo="$PWD"; WT=".worktrees/slot-$N"
 ticket_file=".slots/slot-$N.ticket.json"
-python3 -B scripts/slot_receipts.py check --slot "$N" --run-tag "$run_tag" --seed "$seed" --ready >/dev/null
+evaluator_py="$repo/.evaluator-venv/bin/python"
+[ -x "$evaluator_py" ] || { echo "slot_run: missing Evaluator venv" >&2; exit 1; }
+"$evaluator_py" -B scripts/slot_receipts.py check --slot "$N" --run-tag "$run_tag" --seed "$seed" --ready >/dev/null
 candidate_staging="$WT/runs/staging"
 candidate_py="$candidate_staging/.venv/bin/python"
-evaluator_py="$repo/.evaluator-venv/bin/python"
 [ -s "$WT/optimize.py" ] || { echo "slot_run: missing optimize.py" >&2; exit 1; }
 [ -x "$candidate_py" ] || { echo "slot_run: missing Candidate venv" >&2; exit 1; }
-[ -x "$evaluator_py" ] || { echo "slot_run: missing Evaluator venv" >&2; exit 1; }
 [ -s "$ticket_file" ] || { echo "slot_run: missing reserved ticket" >&2; exit 1; }
 
-mapfile -t profile < <(python3 -c '
+mapfile -t profile < <("$evaluator_py" -c '
 import json, sys
 payload = json.load(open(sys.argv[1]))
 p = payload["stage_profile"]
@@ -43,18 +43,20 @@ UV_BIN="$(command -v uv || true)"
 if [ -z "$UV_BIN" ] && [ -x "${HOME}/.local/bin/uv" ]; then UV_BIN="${HOME}/.local/bin/uv"; fi
 [ -n "$UV_BIN" ] || { echo "slot_run: uv is required" >&2; exit 1; }
 VIRTUAL_ENV="$candidate_staging/.venv" "$UV_BIN" pip freeze > "$candidate_staging/requirements.lock"
+# Use the same canonical representation as dependency resolution before hashing.
+"$evaluator_py" -c 'from pathlib import Path; from scripts.candidate_environment import normalize_lock; import sys; normalize_lock(Path(sys.argv[1]))' "$candidate_staging/requirements.lock"
 
 base_wheelhouse="$repo/runs/$run_tag/wheelhouse"
 node_wheelhouse="$candidate_staging/wheelhouse"
-python3 scripts/wheelhouse.py verify "$base_wheelhouse" >/dev/null
+"$evaluator_py" scripts/wheelhouse.py verify "$base_wheelhouse" >/dev/null
 package_manifest_args=(--package-manifest "$base_wheelhouse/manifest.json")
 wheelhouse_args=("$base_wheelhouse")
 if [ -s "$node_wheelhouse/manifest.json" ]; then
-  python3 scripts/wheelhouse.py verify "$node_wheelhouse" >/dev/null
+  "$evaluator_py" scripts/wheelhouse.py verify "$node_wheelhouse" >/dev/null
   package_manifest_args+=(--package-manifest "$node_wheelhouse/manifest.json")
   wheelhouse_args+=("$node_wheelhouse")
 fi
-python3 scripts/wheelhouse.py verify-lock "$candidate_staging/requirements.lock" \
+"$evaluator_py" scripts/wheelhouse.py verify-lock "$candidate_staging/requirements.lock" \
   "${wheelhouse_args[@]}" >/dev/null
 if [ "$mode" != --smoke ]; then
   "$evaluator_py" scripts/candidate_snapshot.py "$WT" "$stage" "$repo/.candidate-assets"
@@ -98,15 +100,16 @@ fi
 printf '%s\n' "running seed=$seed" > ".slots/slot-$N.state"
 nohup bash -c '
   runner="$1"; log="$2"; events="$3"; slot="$4"; run_tag="$5"; ticket="$6"; seed="$7"
-  cores="$8"; memory="$9"; gpus="${10}"; limit="${11}"; shift 11
+  cores="$8"; memory="$9"; gpus="${10}"; limit="${11}"; evaluator_py="${12}"; shift 12
   bash "$runner" "$cores" "$memory" "$gpus" "$limit" "$@" > "$log" 2>&1
   code=$?
-  python3 -B "${runner%/*}/slot_receipts.py" parse --slot "$slot" --run-tag "$run_tag" \
+  "$evaluator_py" -B "${runner%/*}/slot_receipts.py" parse --slot "$slot" --run-tag "$run_tag" \
     --ticket "$ticket" --seed "$seed" --exit-code "$code" >> "$log" 2>&1
   printf "run_tag=%s slot=%s ticket=%s seed=%s exit=%s\n" \
     "$run_tag" "$slot" "$ticket" "$seed" "$code" >> "$events"
 ' _ "$repo/scripts/run_with_lease.sh" "$staging/run.log" "$repo/.slots/events.log" \
   "$N" "$run_tag" "$ticket_id" "$seed" "$cpu_cores" "$memory_mb" "$gpu_count" "$node_timeout" \
+  "$evaluator_py" \
   "${command[@]}" </dev/null >/dev/null 2>&1 &
 
 echo "slot_run launched: slot=$N ticket=$ticket_id seed=$seed batch=$batch budget=$budget"

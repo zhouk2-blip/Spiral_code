@@ -255,8 +255,11 @@ the separate scope defined above.
 A build worktree owns the complete Candidate bundle: `optimize.py`, `external/`,
 its assets manifest and dependency declaration. Read
 [Candidate bundles](docs/candidate-bundles.md) before changing external code,
-models or dependencies. The code, asset hashes and resolved environment are
-inherited from the archived Parent and frozen before formal replicas.
+models or dependencies. Its `Authorized external-model integration repairs`
+section governs improve agents' autonomous integration fixes and model source
+or internal architecture changes across the owned bundle. The code, asset hashes
+and resolved environment are inherited from the archived Parent and frozen before
+formal replicas.
 
 In Research in Depth, the selected lineage is the starting algorithm and ancestry.
 The Agent may change or replace its method from observed bottlenecks, retaining

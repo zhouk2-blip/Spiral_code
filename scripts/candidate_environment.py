@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -26,7 +27,8 @@ def build_target(repo: Path, worktree: Path, run_tag: str, *, mutable: bool = Tr
     if len(relative.parts) != 2 or relative.parts[0] != ".worktrees" or not re.fullmatch(r"slot-\d+", relative.parts[1]):
         raise ValueError("WORKTREE must be one .worktrees/slot-N")
     reservation = read_json(repo / ".slots" / (relative.parts[1] + ".ticket.json"))
-    campaign = read_json(repo / "runs" / run_tag / "campaign.json")
+    campaign = (read_json(repo / "runs" / run_tag / "policy/settings.json")
+                or read_json(repo / "runs" / run_tag / "campaign.json"))
     if not reservation or not campaign:
         raise ValueError("campaign or reserved ticket is missing")
     ticket = reservation.get("ticket", reservation)
@@ -117,7 +119,9 @@ def sync_node(repo: Path, worktree: Path, run_tag: str, *, addition: str | None 
     if (node_house / "manifest.json").is_file():
         wheelhouse.verify_wheelhouse(node_house)
         houses.append(node_house)
-    index = ["--index-url", "https://pypi.org/simple", "--extra-index-url", campaign["torch_index_url"]]
+    torch_index = (campaign.get("torch_index_url") or os.environ.get("TORCH_INDEX_URL")
+                   or "https://download.pytorch.org/whl/cu121")
+    index = ["--index-url", "https://pypi.org/simple", "--extra-index-url", torch_index]
     with tempfile.TemporaryDirectory(prefix="node-resolve-", dir=staging) as temporary:
         temporary = Path(temporary)
         resolved = temporary / "requirements.lock"

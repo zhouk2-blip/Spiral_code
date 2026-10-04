@@ -106,9 +106,14 @@ move the score.
 
 Edit the Candidate bundle in `focus.artifacts.candidate_directory`: the entrypoint,
 `external/`, assets manifest and dependency declaration. Implement exactly the bound
-intent. If the Parent source makes the bound mechanism impossible without also
-changing something the intent did not declare, return to planning and bind the
-revised intent before evaluation. Searching remains available throughout construction.
+intent. You are authorized to repair external-model integration and modify model
+source and internal architecture across that bundle. Read
+`docs/candidate-bundles.md` section `Authorized external-model integration repairs`
+when fixing links, imports, paths, dependencies or interfaces, or modifying model
+implementations. Continue implementation when the repair preserves the bound
+scientific intervention. If it changes the method, mechanism, observables or
+applicability conditions, return to planning and bind the revised intent before
+evaluation. Searching remains available throughout construction.
 
 Return exactly one line:
 

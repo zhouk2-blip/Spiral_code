@@ -98,6 +98,33 @@ def finalize(repo: Path, run_tag: str, slot: int):
     return outcome
 
 
+def _remove_finalized_worktree(repo: Path, slot: int):
+    """Remove only this recorded slot, including debris left after Git deregisters it."""
+    if slot < 0:
+        raise ProtocolError('invalid finalization slot')
+    repo = repo.resolve()
+    worktree = repo / '.worktrees' / f'slot-{slot}'
+    if worktree.parent.is_symlink() or worktree.is_symlink():
+        raise ProtocolError('refusing to clean a symlinked slot worktree')
+
+    def registered():
+        records = git(repo, 'worktree', 'list', '--porcelain', '-z').split('\0')
+        return any(field == 'worktree ' + str(worktree) for field in records)
+
+    if registered():
+        try:
+            git(repo, 'worktree', 'remove', '--force', str(worktree))
+        except ProtocolError:
+            # A failed removal can already have dropped the Git registration.
+            # Registered failures retain the marker and need an ordinary retry.
+            if registered():
+                raise
+    if worktree.exists():
+        if not worktree.is_dir() or (worktree / '.git').exists() or (worktree / '.git').is_symlink():
+            raise ProtocolError('refusing to clean unregistered worktree with foreign Git metadata')
+        shutil.rmtree(worktree)
+
+
 def _finalize(paths, slot):
     repo = paths.repo
     worktree = repo / '.worktrees' / f'slot-{slot}'
@@ -164,8 +191,7 @@ def _finalize(paths, slot):
     # This durable handoff follows successful recording and precedes cleanup.
     # It never waits for SSH and is idempotent if finalization is resumed.
     job = publication_queue.enqueue(repo, paths.run_tag, marker['ticket_id'], marker['node_id'], result_path)
-    if worktree.exists():
-        git(repo, 'worktree', 'remove', '--force', str(worktree))
+    _remove_finalized_worktree(repo, slot)
     ticket_file.unlink(missing_ok=True)
     (paths.slots / f'slot-{slot}.state').unlink(missing_ok=True)
     marker_path.unlink(missing_ok=True)
