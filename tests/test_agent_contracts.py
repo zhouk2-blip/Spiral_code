@@ -1,9 +1,10 @@
 """Agent contracts: valid fixtures, invented evidence, and authority overreach."""
 from __future__ import annotations
 
+import copy
 import unittest
 
-from scripts.policy_core import ProtocolError, agents, campaign
+from scripts.policy_core import ProtocolError, agents, campaign, contexts, literature, validate_payload
 from scripts.policy_core.agents import AgentContractError, PendingAgentDecision
 from tests import fixtures
 
@@ -174,6 +175,122 @@ class ResearchFreedomContractTest(unittest.TestCase):
         self.context.update(role='improve', allow_method_replacement=False)
         with self.assertRaises(AgentContractError):
             agents.validate('improve', self.replacement(), self.context)
+
+
+class LiteratureContractTest(unittest.TestCase):
+    def setUp(self):
+        self.parent = 'n-000000000001'
+        self.context = agents.context_for('improve', stage='research_in_depth',
+            evidence_view={'nodes': {self.parent: {}}}, comparison_parent_id=self.parent,
+            allow_method_replacement=True)
+
+    def test_review_is_optional_without_a_trigger_and_checked_when_present(self):
+        payload = fixtures.intent()
+        payload.pop('literature_review')
+        agents.validate('improve', payload, self.context)
+        payload['literature_review'] = fixtures.literature_review()
+        payload['literature_review'].pop('basis')
+        with self.assertRaisesRegex(ProtocolError, 'basis and adoptions'):
+            agents.validate('improve', payload, self.context)
+
+    def test_every_trigger_requires_review(self):
+        triggers = [({'research_state': {'review_due': [literature.STAGNATION_REASON]}}, {}),
+            ({'research_state': {'blocker': 'The route cannot answer its registered question.'}}, {}),
+            ({'literature_basis': {'review_ref': 'review-fixture', 'method': 'converged proposals'}}, {}),
+            ({'new_assets': ['checkpoint-hash']}, {}), ({'new_dependencies': ['model-lib==1']}, {}),
+            ({}, {'new_assets': ['checkpoint']}), ({}, {'new_dependencies': ['model-lib==1']}),
+            ({}, {'method_change': {'scope': 'component', 'previous_method': 'bounded iteration',
+                'proposed_method': 'converged iteration', 'rationale': 'The primary source supports convergence as the missing element.'}})]
+        for extra_context, extra_intent in triggers:
+            with self.subTest(trigger=(extra_context, extra_intent)):
+                payload = fixtures.intent(**extra_intent)
+                payload.pop('literature_review')
+                with self.assertRaisesRegex(ProtocolError, 'requires a literature_review'):
+                    agents.validate('improve', payload, {**self.context, **extra_context})
+
+    def test_scheduled_review_alone_does_not_force_literature(self):
+        self.context['research_state'] = {'review_due': ['scheduled progress review']}
+        payload = fixtures.intent()
+        payload.pop('literature_review')
+        agents.validate('improve', payload, self.context)
+
+    def test_basis_rules_and_matching_source_urls(self):
+        payload = fixtures.intent(literature_review=fixtures.literature_review())
+        agents.validate('improve', payload, self.context)
+        for basis in ('literature', 'mixed'):
+            broken = copy.deepcopy(payload)
+            broken['literature_review'].update(basis=basis, adoptions=[])
+            with self.assertRaisesRegex(ProtocolError, 'at least one adoption'):
+                agents.validate('improve', broken, self.context)
+        broken = copy.deepcopy(payload)
+        broken['literature_review']['adoptions'][0]['source_url'] = 'https://example.org/unlisted'
+        with self.assertRaisesRegex(ProtocolError, 'match.*source URL'):
+            agents.validate('improve', broken, self.context)
+        broken = copy.deepcopy(payload)
+        broken['literature_review']['basis'] = 'internal_evidence'
+        with self.assertRaisesRegex(ProtocolError, 'empty adoptions'):
+            agents.validate('improve', broken, self.context)
+        broken['literature_review']['adoptions'] = []
+        with self.assertRaisesRegex(ProtocolError, 'internal_evidence_reason'):
+            agents.validate('improve', broken, self.context)
+
+    def test_reuse_accepts_frozen_search_policy_review_id_or_path(self):
+        review = fixtures.bottleneck_review(self.parent)
+        self.context['search_policy_review'] = review
+        payload = fixtures.intent(literature_review=fixtures.literature_review())
+        payload['literature_review'].update(status='reused', queries=[])
+        for reference in (review['review_id'], review['path']):
+            payload['literature_review']['source_review_refs'] = [reference]
+            agents.validate('improve', payload, self.context)
+        payload['literature_review']['source_review_refs'] = ['invented-review']
+        with self.assertRaisesRegex(ProtocolError, 'unknown search policy review'):
+            agents.validate('improve', payload, self.context)
+
+    def policy(self):
+        policy = fixtures.Campaign.depth_policy(None, self.parent)
+        policy['bottleneck_review'] = fixtures.bottleneck_review(self.parent)
+        policy['portfolio'][0]['literature_basis'] = {'review_ref': 'review-fixture', 'method': 'converged proposals'}
+        return policy
+
+    def test_stagnation_requires_planning_review_with_evidence_and_position_mapping(self):
+        context = {**self.context, 'role': 'search_policy',
+            'research_state': {'review_due': [literature.STAGNATION_REASON]}}
+        policy = self.policy()
+        agents.validate('search_policy', policy, context)
+        for mutation in ('missing', 'unknown_node', 'unmatched_source', 'unknown_position', 'missing_basis'):
+            broken = copy.deepcopy(policy)
+            if mutation == 'missing':
+                broken.pop('bottleneck_review')
+            elif mutation == 'unknown_node':
+                broken['bottleneck_review']['observed_bottleneck']['evidence_node_ids'] = ['n-ffffffffffff']
+            elif mutation == 'unmatched_source':
+                broken['bottleneck_review']['candidate_methods'][0]['source_urls'] = ['https://example.org/unknown']
+            elif mutation == 'unknown_position':
+                broken['bottleneck_review']['candidate_methods'][0]['portfolio_positions'] = [99]
+            else:
+                broken['portfolio'][0].pop('literature_basis')
+            with self.subTest(mutation=mutation), self.assertRaises(ProtocolError):
+                agents.validate('search_policy', broken, context)
+
+    def test_continuation_is_frozen_and_legacy_follow_up_fields_remain_readable(self):
+        from tests.test_exploration_windows import ExplorationWindowTest
+        continuation = ExplorationWindowTest.continuation(self, self.parent)
+        self.context['continuation'] = continuation
+        payload = fixtures.intent(used_evidence_node_ids=[self.parent], continuation=continuation)
+        agents.validate('improve', payload, self.context)
+        payload['continuation'] = dict(continuation, change='An unregistered different mechanism change.')
+        with self.assertRaisesRegex(ProtocolError, 'frozen continuation'):
+            agents.validate('improve', payload, self.context)
+
+    def test_old_records_remain_schema_valid_and_summaries_preserve_adoptions(self):
+        intent = fixtures.intent()
+        for key in ('basis', 'adoptions', 'internal_evidence_reason'):
+            intent['literature_review'].pop(key)
+        node = {'node_id': self.parent, 'parent_id': None, 'lineage_id': 'L01',
+                'stage': 'research_in_depth', 'code_hash': 'a' * 64, 'research_intent': intent}
+        validate_payload('algorithm_node', node)
+        node['research_intent']['literature_review'] = fixtures.literature_review()
+        self.assertEqual(contexts.node_summary(node)['literature_review'], fixtures.literature_review())
 
 
 class AnalysisContractTest(unittest.TestCase):
@@ -460,7 +577,7 @@ class SearchPolicyContractTest(unittest.TestCase):
             instance.plan(policy)
         self.assertIn("human-selected lineage", str(raised.exception))
 
-    def test_a_round_without_a_needed_ablation_is_refused(self) -> None:
+    def test_a_round_can_defer_needed_ablation_within_the_window(self) -> None:
         instance, handle = fixtures.temporary_campaign()
         self.addCleanup(handle.cleanup)
         instance.run_discovery()
@@ -471,9 +588,9 @@ class SearchPolicyContractTest(unittest.TestCase):
         anchor = instance.snapshot["lineages"][lineage_id]["anchor"]
         policy = instance.depth_policy(anchor)
         policy["portfolio"] = policy["portfolio"][:1]
-        with self.assertRaises(campaign.CampaignError) as raised:
-            instance.plan(policy)
-        self.assertIn("causal ablation or contribution probe", str(raised.exception))
+        plan = instance.plan(policy)
+        self.assertEqual(len(plan['tickets']), 1)
+        self.assertTrue(plan['window_ablation_mechanisms'])
 
 
 class AnchorSelectorContractTest(unittest.TestCase):

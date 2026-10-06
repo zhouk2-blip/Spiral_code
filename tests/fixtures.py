@@ -92,6 +92,8 @@ def intent(
         "used_evidence_node_ids": [],
         "mechanism_signature": mechanism.split()[0] + "-acquisition",
         "literature_review": {
+            "basis": "internal_evidence", "adoptions": [],
+            "internal_evidence_reason": "This synthetic intervention is justified by internal fixture evidence only.",
             "status": "searched", "queries": ["synthetic fixture acquisition bottleneck"],
             "sources": [], "source_node_ids": [],
             "conclusion": "Synthetic fixture records an empty literature result; tests do not claim external scientific evidence.",
@@ -99,6 +101,30 @@ def intent(
     }
     payload.update(overrides)
     return payload
+
+
+def literature_review():
+    return {
+        'status': 'searched', 'basis': 'literature', 'queries': ['fixture bottleneck primary source'],
+        'source_node_ids': [], 'conclusion': 'This fixture adopts a source element and records its bounded adaptation.',
+        'sources': [{'title': 'Primary source fixture', 'url': 'https://example.org/recipe',
+            'finding': 'The source uses iterative proposals until convergence.',
+            'applicability': 'A bounded adaptation tests this mechanism on the current Parent.'}],
+        'adoptions': [{'source_url': 'https://example.org/recipe', 'borrowed_element': 'Iterative proposal convergence',
+            'implementation_change': 'optimize.py proposal loop implements the iteration law.',
+            'deviations': [{'paper_setting': 'run to convergence', 'adopted_setting': '20 iterations',
+                            'reason': 'Initial bounded adaptation under the fixed compute budget.'}]}],
+    }
+
+
+def bottleneck_review(node_id):
+    return {'review_id': 'review-fixture', 'path': '.slots/fixture/literature-review.json',
+        'observed_bottleneck': {'summary': 'The proposal quality falls while diversity increases.',
+            'evidence_node_ids': [node_id], 'metrics': ['macro_mean=0.55; diversity=0.9']},
+        'queries': ['fixture proposal convergence primary source'], 'sources': literature_review()['sources'],
+        'candidate_methods': [{'method': 'converged proposals', 'source_urls': ['https://example.org/recipe'],
+            'required_elements': ['Iterate until the registered convergence criterion is reached.'],
+            'portfolio_positions': [1]}]}
 
 
 def analysis(node_id: str, *, result: str = "confirmed", observables: Sequence[str] = ("acquisition_entropy",)) -> dict[str, Any]:

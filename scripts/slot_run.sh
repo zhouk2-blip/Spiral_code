@@ -87,6 +87,7 @@ if [ "$stage" = research_in_depth ] || [ "$stage" = confirmation ]; then
   command+=(--allow-external-models)
 fi
 
+"$evaluator_py" -B scripts/graph_policy.py execution-started --run-tag "$run_tag" --ticket "$ticket_id" >/dev/null
 if [ "$mode" = --smoke ]; then
   # The first normal smoke evaluation validates the real CUDA and
   # Candidate-to-Evaluator path. A failure here is an execution failure.

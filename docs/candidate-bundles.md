@@ -9,20 +9,32 @@ Development retains its active Layer and Blueprint preservation rules.
 
 ## Plan from evidence and literature
 
-Before a substantive improvement, inspect Parent behavior and primary papers,
-official model releases and implementations addressing that problem. Record a
-`literature_review` in the Research Intent:
+Inspect Parent behavior before improving it. In Research in Depth, stagnation,
+a progress blocker, a literature-based portfolio position, a method change or
+new external assets/dependencies triggers a review of relevant primary papers,
+official releases and implementations. Otherwise review is optional. A supplied
+`literature_review` in the Research Intent records:
 
 - `status`: `searched` or `reused`.
 - `queries`: actual queries used; nonempty for a new search.
 - `sources`: title, HTTPS URL, finding and applicability for each useful source.
 - `source_node_ids`: recorded node reviews used instead of repeating a search.
+- `source_review_refs`: a frozen planning review id/path when reusing that review.
+- `basis`: `literature`, `internal_evidence` or `mixed`.
+- `adoptions`: borrowed source elements, their code implementation and deviations
+  (`paper_setting`, `adopted_setting`, `reason`); source URLs match `sources`.
 - `conclusion`: what to adopt, adapt or reject, and why the conditions fit.
 
 An empty source list is valid after a real search with no useful findings. Never
-invent citations. A reused review names a node with a recorded review and explains
-its continued applicability. Binding a new C-stage improve ticket requires this
-record. Discovery and Development may use it too; historical intents remain readable.
+invent citations. A reused review names a recorded node or the ticket's frozen
+`search_policy_review` and explains continued applicability. Literature/mixed
+basis requires an adoption; internal-evidence basis requires empty adoptions and
+`internal_evidence_reason`. Historical intents remain readable without new fields.
+
+A below-threshold recipe may continue when a structured `continuation` supports
+a concrete testable adjustment. Iterative Review precedes experiments without
+such a justified change. There is no literature-specific follow-up allowance;
+all improve/ablation descendants share the 20-position exploration window.
 
 Search remains available during construction. If its results substantially change
 the intervention, return to planning and bind a revised intent before evaluation.
@@ -30,6 +42,19 @@ A complete method replacement additionally declares `method_change` with `scope:
 method_replacement`, `previous_method`, `proposed_method`, and an evidence-based
 `rationale`. It cites the actual code Parent. Necessary coordinated changes form
 one joint intervention; whole-method gains do not establish component attribution.
+
+## Inspect research in the dashboard
+
+The Candidate inspector shows a node's recorded `literature_review` alongside
+the existing method provenance and approach. It includes the observed bottleneck,
+conclusion, source links, findings and applicability. Search queries are available
+in a collapsed section. Reused reviews link to their source nodes when those nodes
+are present in the campaign view. A search with no useful sources is shown explicitly.
+
+A declared `method_change` shows the previous method, proposed method and reason;
+complete replacements are labelled “Method replacement”. These sections appear
+only when the node has the corresponding record. Live views and static exports
+use the same projected fields.
 
 ## Files the node owns
 

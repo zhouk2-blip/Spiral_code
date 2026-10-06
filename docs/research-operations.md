@@ -61,8 +61,6 @@ overridden by `policy/catalog/settings.json`. Defaults:
 | catalog_review_interval_rounds | 3 | Review accumulated classification and evidence |
 | stage_boundary_review | true | Review after Discovery and at the Development human gate |
 | require_semantic_review | true | Block the next plan until a due semantic review is answered |
-| research_action_limit | 96 | Selected-lineage lifetime action admission ceiling |
-| research_oracle_limit | 432000 | Selected-lineage spent plus reserved oracle ceiling |
 | progress_review_interval_actions | 8 | Review after completed actions |
 | stagnation_review_actions | 4 | Review when no new supported learning/performance is recorded |
 | max_goal_dependency_depth | 4 | Bound prerequisite nesting; cycles are rejected |
@@ -137,6 +135,36 @@ The same transaction cannot apply another Anchor decision or increment the round
 again. Keep its journal and `catalog/ingestions/` receipts when moving a run.
 An unclosed round cannot switch catalog versions merely because its evaluators
 finished; Curate and Anchor Selector retain the round's pin.
+
+Research evidence must cite `research/LINEAGE/versions/HASH.json`, not the mutable
+`CURRENT.json` pointer. New role contexts expose the immutable revision at
+`research_state.history_path` (null before a revision exists). Curate rejects
+mutable research pointer hashes before a new close transaction is saved.
+
+For a legacy Research-in-Depth transaction already stuck on this exact pointer
+mistake, use the bounded recovery handshake:
+
+```bash
+python3 -B scripts/graph_policy.py repair-close-review --run-tag SPIRAL2 --round 36 --reason 'Replace a mutable navigation pin with its already pinned immutable revision.'
+```
+
+The command requires an unfinished, committed Research-in-Depth close and proves
+that the old pointer identifies an unchanged immutable revision already pinned
+by the original report. Every other pinned source must still match. It exits 3
+with a new immutable Curate request/response pair under
+`catalog/round_recoveries/`; the Curate agent reads the evidence and returns the
+full report with only the proven mutable-pointer hash entries removed. Changes
+to scientific conclusions, other hashes, budgets or selection fields are rejected.
+Freeze and validate this new response, then repeat the same recovery command.
+
+Recovery saves an additive, hash-bound `accepted.json` receipt without replacing
+the original transaction, request, response or round report. It does not close a
+round, publish a catalog or charge an experiment. Repeat normal `close-round`
+after acceptance; it ingests the corrected report, links the recovery receipt in
+its result and completes the original transaction exactly once. Repeated recovery
+and close calls are idempotent. Changed scientific evidence or a missing immutable
+counterpart is not repairable through this command; those cases require a new
+evidence review rather than weakening source validation.
 
 For contribution criteria, register `mechanism_ids`, `contribution_scope`
 (`component` or `joint`) and nonempty applicability `conditions`. A component
@@ -255,3 +283,6 @@ Missing Parent seeds, the incomplete residual-correlation comparison, causal
 mediation of the C/N-exchange endpoint gain and the gradient reconstruction
 discrepancy remain scientific questions. Catalog review can improve interpretation;
 it cannot supply unperformed controls or make incompatible profiles comparable.
+
+Research in Depth has no lifetime action/oracle ceiling. Legacy keys are ignored.
+See [exploration windows](exploration-windows.md) for the 20-node window and formal selection.

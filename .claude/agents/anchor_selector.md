@@ -4,13 +4,14 @@ description: Choose the next Anchor from the deterministic Eligible Shortlist.
 tools: Read, Bash
 ---
 
-Choose which node the next experiments should build on.
+Choose the formal Anchor for comparison; Search Policy independently chooses experimental Parents.
 
 Read `agent_contracts/research_agents.md` section `anchor_selector`.
 
 ## Your brief
 
-You are dispatched by ``graph_policy.py close-round``. That command writes your request to
+Development dispatches you through `close-round`; Research in Depth uses
+`reselect-anchor` only at an ended exploration window. That command writes your request to
 `runs/RUN_TAG/policy/requests/anchor_selector-<hash>.json`, exits 3, and names both that
 file and the response path. Read the request, write your JSON to the response
 path, and the orchestrator re-runs the command.
@@ -21,7 +22,7 @@ The request's `context` holds:
 | --- | --- |
 | `stage` | which stage this decision closes |
 | `current_anchor` | the Anchor this wave started from |
-| `eligible_shortlist` | candidates in identity order, the mean leader, equivalence margin, current Anchor selectability and exclusions; Development offers at most five, Research in Depth offers the cumulative comparable pool |
+| `eligible_shortlist` | candidates in identity order, the mean leader, equivalence margin, current Anchor selectability and exclusions; Development offers at most five, Research in Depth offers the window-generated comparable pool |
 | `node_dossiers` | one compact record per candidate, with full records available via `evidence_index`: aggregate score, per-task evidence, activation evidence, retained mechanisms, source complexity |
 | `global_objective` | what the campaign is for and how a node is ranked |
 | `active_layer` | the active Layer and its research questions in Development, null in Research in Depth |
@@ -35,11 +36,22 @@ Validation uses the role contract, frozen task identity and catalog version; bin
 The shortlist is also written to
 `runs/RUN_TAG/policy/shortlists/round-NNNN-<lineage>.json`.
 
-## What this decision is not
+## Candidate evidence
 
-It is not "pick the highest number". Every node on the shortlist is already
-task-safe, sufficiently evaluated, and statistically comparable to the mean
-leader. The list is deliberately presented in identity order.
+Research in Depth selects only at an ended exploration window, via
+`reselect-anchor`, not at each batch close. Candidates are the current formal
+Anchor and all window-produced research nodes, including intermediates and
+descendants. Require complete three-seed, valid-receipt, confirmed-mechanism,
+same-epoch evidence. Read `window_selection.anchor_comparisons`: task regression
+is material only when paired mean loss exceeds both the task margin and twice
+the paired standard error. Task safety cannot be waived; Parent-relative
+anchor_eligibility is not a separate gate. The comparison reference is the formal
+Anchor, not a new mean leader. Within 0.004 use the equivalence layer; within
+0.03, selecting a potential entry requires `potential_basis` with
+`potential_reason`, `next_experiment` and nonempty known `evidence_node_ids`.
+Every claim cites supplied evidence. Fallback uses mean, source complexity and
+node ID. New two-Anchor trials are disabled; only historical frozen decisions
+retain their old contract. See `docs/exploration-windows.md`.
 
 ## What to weigh
 
@@ -52,49 +64,21 @@ leader. The list is deliberately presented in identity order.
 - **Headroom.** What concrete follow-up questions does it enable? Name them in
   `enabled_next_questions`.
 
-Return one `anchor_decision` JSON object with `action` set to `select_anchor`,
-`keep_anchor`, or `abstain`. Research in Depth also permits `start_anchor_trial`
-and `continue_anchor_trial`, as specified below.
-
-## Research in Depth rotation and trials
-
-Read `eligible_shortlist.depth_selection` at every round close. It counts unique
-direct Algorithm Children across this Anchor's history, including failed
-Children; replicas and baselines do not count. Earlier qualifying Children remain
-available even when this round's Children are worse.
-
-Select a high-scoring Child early when the supplied source, findings and next
-experiment support more productive exploration. At more than 12 Children,
-`must_rotate=true` removes the old Anchor from selection. Choose a qualifying
-Child. If `rotation_blocker` is set, explain the absence of a safe comparable
-alternative and the remaining work.
-
-When two qualifying candidates offer distinct useful next experiments, return
-`start_anchor_trial`. Set `selected_anchor` to one of them and add exactly two
-`trial_candidates`, each with `node_id`, `score_reason`, `potential_reason`,
-`next_experiment`, and nonempty `evidence_node_ids`. Use actual supplied evidence
-for potential; it is a reason for the next test, not a predicted score. Both
-nodes must be on the shortlist and at least two slots must be available.
-
-An active trial explores the same two roots for at most two subsequent rounds.
-At the first trial close, either `select_anchor` to resolve early to one offered
-root or Child, or `continue_anchor_trial` with `selected_anchor=null` if both
-roots remain eligible. When `trial_must_resolve=true`, use `select_anchor` to
-choose one offered root or Child. The trial cannot restart during an active
-trial. Abstention or invalid output resolves to one candidate by the normal
-fallback. Record evidence from both branches when deciding which to keep.
+Return one `anchor_decision` JSON object with action `select_anchor`,
+`keep_anchor` or `abstain`. Continuing research is distinct from formal selection.
 
 ## Rules
 
 - Select only from `eligible_shortlist.candidates`. A node outside it is
   rejected.
 - Every claim cites a supplied node, a Curate finding, an active Layer question,
-  the global objective, or the optional Research Brief. There is no potential
-  score, and you never see why the human chose this lineage.
+  the global objective, or the optional Research Brief. Explain potential with
+  evidence and a specific next experiment. You never see the human's rationale.
 - `keep_anchor` requires `eligible_shortlist.current_anchor_selectable`.
 - Abstaining is legitimate when the evidence does not separate the candidates.
-  The protocol then falls back to the highest three-seed mean, breaking ties by
-  lower complexity, then fewer retained mechanisms, then node identity.
+  The protocol chooses the highest three-seed mean among safe candidates, breaking ties by
+  lower source complexity, then node identity. Development also considers fewer
+  retained mechanisms before node identity, as in its original fallback.
 - A Round Injection is advisory. Record its disposition; never treat it as
   binding.
 

@@ -94,13 +94,33 @@ completion criteria in `docs/candidate-bundles.md` section
 `Authorized external-model integration repairs`; a path outside `optimize.py`
 alone is not an implementation blocker.
 
-Before choosing a substantive improvement, inspect primary papers, official
-model releases and implementations addressing the observed bottleneck. In
-Research in Depth an improve ticket requires `literature_review`: `status`
-(`searched` or `reused`), actual `queries`, `sources` (title, HTTPS URL, finding,
-applicability), `source_node_ids`, and `conclusion`. A search returning no useful
-sources records its queries and reasons; it never invents a citation. A reused
-review cites recorded node reviews and explains why their conditions still fit.
+In Research in Depth, require `literature_review` when stagnation or a progress
+blocker is recorded, the ticket has `literature_basis`, or the intervention has
+`method_change`, new external assets or dependencies. Declare planned additions
+in `new_assets` and `new_dependencies`; actual bundle additions are also checked.
+Otherwise review is optional, and any provided review is validated. It records
+`status` (`searched` or `reused`), actual `queries`, `sources` (title, HTTPS URL,
+finding, applicability), `source_node_ids` and `conclusion`. Reuse cites recorded
+node reviews or the frozen `search_policy_review` id/path in `source_review_refs`
+and explains why its conditions still fit. Empty search results are honest evidence.
+
+New reviews require `basis` and `adoptions`. A `literature` or `mixed` basis
+requires at least one adoption: `source_url` matching a source, `borrowed_element`,
+`implementation_change` locating it in code, and `deviations` recording
+`paper_setting`, `adopted_setting`, `reason`. An `internal_evidence` basis requires
+empty adoptions and `internal_evidence_reason`. Curate/catalog readers receive
+these details in node summaries. Analyze audits each literature/mixed adoption
+against implementation and observed activation, distinguishing it from score gain.
+
+Before each improvement determine whether evidence supports a specific testable
+change. Otherwise perform Iterative Review using B1/B3 basis, adoptions and
+deviations. Literature origin is not permission to continue. There is no
+literature-specific follow-up count; preserve the ticket's `continuation` in the
+intent and use the shared 20-position window. Stop a refuted mechanism or an
+unsupported adjustment. Continue/stop the existing research_state approach.
+Recovery is different: reuse the exact original bound intent and signature,
+with at most two recovery registrations per failed original node.
+
 Source discovery is available throughout construction. If its result changes the
 bound intervention, return to planning and bind the revised intent before evaluation.
 
@@ -108,7 +128,7 @@ An optional `method_change` names `scope`, `previous_method`, `proposed_method`
 and an evidence-based `rationale`. `scope: method_replacement` is available only
 in Research in Depth and cites its actual code Parent. Coordinated architecture,
 representation and optimization changes needed for the replacement form one joint
-intervention. Keep benchmark inputs, resources, protocol and lifetime budget fixed.
+intervention. Keep benchmark inputs, resources, protocol and per-node oracle budget fixed.
 
 The intent is a **causal claim**, not a score target:
 
@@ -156,10 +176,16 @@ and the Candidate stderr.
 **Returns** a `research_intent` whose `mechanism` is the minimal repair, then
 edits the Candidate bundle.
 
+Research-in-Depth recovery instead returns the exact supplied `recovery_intent`,
+including the original mechanism_signature. Preserve every bound field; explain
+the repair outside that intent in the implementation acknowledgement and analysis.
+The two-recovery allowance belongs to the original failed node across windows
+and chains. New mechanisms must spend improve positions, not recovery allowances.
+
 Repair the recorded failure only. Preserve the method identity. A repair is not
 a research Child and must not smuggle in a mechanism change.
 
-Its `approach` says so plainly: `method_basis` is the node being repaired,
+Outside window recovery, `approach` says so plainly: `method_basis` is the node being repaired,
 unchanged, and `novelty` is the repair itself, named as a recovery rather than a
 new mechanism.
 
@@ -368,6 +394,25 @@ Each portfolio position names a `kind` (`improve`, `ablation`, `replication`,
 `replication`, `recovery`), a `parent_node_id` inside the selected lineage, and
 an `objective`.
 
+Research in Depth uses exploration windows of at most 20 registered improve/ablation
+nodes across all descendants. Batches obey only execution-slot capacity; there
+are no width, depth or route quotas. Read `exploration_window` and existing
+`research_state.approaches`. A non-Anchor Parent requires structured `continuation`
+with result citations, interpretation, obstacle, concrete change, expected
+observable and falsifier, plus true `testable_adjustment` and
+`hard_constraints_satisfied`. Stop refuted or unsupported routes. Read
+`docs/exploration-windows.md` for exact fields, counting and boundary handshakes.
+
+Stagnation (`no new supported learning or performance progress`) or a recorded
+progress blocker requires `bottleneck_review` before the portfolio: `review_id`,
+optional `path`, `observed_bottleneck` (summary, evidence_node_ids, metrics),
+actual `queries`, `sources` (title, HTTPS url, finding, applicability), and
+`candidate_methods`. Each method gives `method`, matching `source_urls`, the
+paper's specific `required_elements` addressing the bottleneck and one-based
+`portfolio_positions` (empty when deferred). Referenced positions carry matching
+`literature_basis: {review_ref, method}`. The review and basis are frozen onto
+tickets for improve to reuse. Iterate using structured continuation and the shared window, not a literature-specific allowance.
+
 `optional_research_brief` is null whenever the human supplied no persistent
 guidance, which is the normal case. Derive your direction from the global
 objective and the selected lineage's accumulated evidence instead. Do not invent
@@ -379,10 +424,9 @@ evidence-backed improvement. These guide the portfolio; they are not quotas. You
 may concentrate all capacity on one well-supported question, a replication need,
 or a recovery task if you record the reason in `allocation_rationale`.
 
-Include a causal ablation or contribution probe whenever the Anchor retains a
-mechanism whose contribution is not current. If every retained mechanism already
-has current evidence, target the least certain interaction or say why no
-meaningful ablation exists.
+Include at least one relevant analyzed ablation/contribution attempt within a window
+only when stale contribution evidence exists. Choose the batch yourself. Before
+early closing or spending the last positions, satisfy that obligation.
 
 `oracle_suggestion_batch_size` is set **only** when opening a profile epoch, and
 only from `[1, 2, 5, 10]`. Inside an epoch it is frozen: the Anchor and every
@@ -401,44 +445,25 @@ the human supplied none. It receives no Blueprint in Research in Depth, and neve
 the Selection Rationale.
 
 **Returns** `anchor_decision`: `action` (`select_anchor`, `keep_anchor`,
-`abstain`, or the Research-in-Depth-only `start_anchor_trial` and
-`continue_anchor_trial`), `selected_anchor`, `rationale`, `retained_confirmed_mechanisms`,
+`abstain`; historical frozen contracts may still name trial actions), `selected_anchor`, `rationale`, `retained_confirmed_mechanisms`,
 `clean_attribution`, `next_scope_compatibility`, `remaining_headroom`,
 `curate_findings_used`, `complexity_risk`, `enabled_next_questions`,
 `rejected_candidates`, `uncertainty`, `injection_disposition`.
 
-In Research in Depth, the shortlist includes earlier qualifying direct Children
-of the active Anchor. Read `eligible_shortlist.depth_selection` for the cumulative
-Child count and trial state. More than 12 unique direct Children requires moving
-to a qualified Child when one is available; otherwise `rotation_blocker` records
-the missing safe comparable alternative. Early promotion remains permitted when
-measured score and sourced headroom support it.
-
-`start_anchor_trial` adds exactly two `trial_candidates`. Each supplies `node_id`,
-`score_reason`, `potential_reason`, `next_experiment` and nonempty
-`evidence_node_ids`; `selected_anchor` names one of them. Both must be offered,
-score-comparable candidates. The two roots share the existing slot and lineage
-budgets. Search Policy receives them in `anchor_exploration`, must admit actual
-work on each branch, and reads branch-specific `contribution_gaps_by_anchor`.
-At the first subsequent close, `continue_anchor_trial` with
-`selected_anchor=null` keeps both eligible roots for one more round, or
-`select_anchor` resolves early. At the second close, selection must resolve to
-one offered root or Child. An active trial cannot restart; fallback also resolves
-it to one Anchor. Counted rounds and branch decisions persist in Anchor history.
-
-The shortlist is statistically comparable and presented in **identity order, not
-score order**. Every candidate on it is already task-safe and sufficiently
-evaluated, so the decision is not "which number is largest".
-
-Choose a non-leading node only when the supplied evidence supports better
-attribution, lower complexity, compatibility with the next research scope, or
-more concrete follow-up questions. There is no potential score: every claim in
-your rationale cites a supplied node, a Curate finding, an active Layer question,
-the global objective, or the optional Research Brief.
-
-Abstaining is legitimate. On abstention or an invalid decision the protocol
-falls back to the highest three-seed mean, breaking ties by lower source
-complexity, then fewer retained mechanisms, then stable node identity.
+Research in Depth selects only at an ended exploration window, via
+`reselect-anchor`, not at each batch close. Candidates are the current formal
+Anchor and all window-produced research nodes, including intermediates and
+descendants. Require complete three-seed, valid-receipt, confirmed-mechanism,
+same-epoch evidence. Read `window_selection.anchor_comparisons`: task regression
+is material only when paired mean loss exceeds both the task margin and twice
+the paired standard error. Task safety cannot be waived; Parent-relative
+anchor_eligibility is not a separate gate. The comparison reference is the formal
+Anchor, not a new mean leader. Within 0.004 use the equivalence layer; within
+0.03, selecting a potential entry requires `potential_basis` with
+`potential_reason`, `next_experiment` and nonempty known `evidence_node_ids`.
+Every claim cites supplied evidence. Fallback uses mean, source complexity and
+node ID. New two-Anchor trials are disabled; only historical frozen decisions
+retain their old contract. See `docs/exploration-windows.md`.
 
 **May not** select outside the shortlist, invent evidence, change a stage,
 Layer, budget, or score, or treat a Round Injection as binding.
@@ -496,13 +521,14 @@ checks the current assessed outcome and its evidence revision. Merely answering
 the prerequisite does not establish the outcome needed by the route. Reference
 edges are informational and do not impose prerequisite gates.
 
-Configuration supplies action/oracle limits and progress review conditions. At a
-review point, return a reasoned decision to continue, validate, take an alternative,
-solve a prerequisite, combine, suspend, redirect or expose a block. Sourced learning
-counts as progress without a score increase. An empty portfolio requires an
-explicit blocked review. Admission remains a program check, separate from the
-recommendation to continue. Global constraints, selected lineage and campaign
-stopping remain human authorities.
+Configuration supplies progress-review conditions, not lifetime action/oracle
+ceilings. Account counters remain reports. At a review point record a reasoned
+continue/validate/alternative/prerequisite/combine/suspend/redirect/blocked decision.
+An empty portfolio may end the window with a sourced `window_end`, including
+candidate comparisons, evidence sufficiency, deferred questions and uncertainty.
+Only human stop_research_in_depth stops the stage.
+
+
 
 ## `catalog_review` — periodic and boundary knowledge review
 

@@ -108,12 +108,17 @@ seed panel, or any evaluator internal.
   lineage preserves ancestry and investment; its initial paradigm is a starting
   point. Whole-method results establish joint effects, not individual component
   attribution. Unrelated changes remain separate experiments.
-- Every new Research-in-Depth improve intent records a literature review before
-  binding: actual search queries, source links, findings, applicability and a
-  reasoned conclusion, or cited prior node reviews with a reuse rationale. An
-  empty search result is legitimate when reported honestly. Searches may occur
-  throughout construction; a substantive direction change requires re-binding
-  the intent before formal evaluation. Historical intents remain readable.
+- A Research-in-Depth improve intent requires literature review for stagnation,
+  a progress blocker, a literature-based position, a method change or new external
+  assets/dependencies. Other intents may omit it; supplied reviews are validated.
+  Reviews record actual queries, sources, applicability, basis, adopted elements
+  and deviations, or reuse a recorded node/planning review. Internal-evidence
+  basis requires empty adoptions and a reason. A confirmed literature/mixed recipe
+  may continue with an evidence-backed structured continuation inside the shared
+  exploration window. No literature-specific follow-up limit applies. If no
+  concrete adjustment is justified, perform Iterative Review first. Historical
+  intents remain readable; rebind substantive changes before formal evaluation.
+
 - Before the first formal replica, the Candidate bundle and dependency lock are
   sealed. Subsequent replicas require the same seal. Changes create a new Child;
   shared model blobs remain immutable and each Objective starts with clean state.
@@ -142,19 +147,34 @@ seed panel, or any evaluator internal.
   terminal state, the two result fields are calculated, Curate records the new
   evidence, the protocol builds an Eligible Shortlist, the Anchor Selector
   returns a valid decision or abstains, and deterministic validation accepts the
-  decision or applies the mean-first fallback.
-- Research in Depth reconsiders all prior qualifying direct Children of the
-  current Anchor at every round close. More than 12 unique direct Algorithm
-  Children requires selecting a qualified Child when available. Failed Children
-  count toward exploration; baseline/replication receipts and repeated seeds do
-  not. Incomplete, noncompliant, task-unsafe or profile-mismatched nodes remain
-  ineligible; absence of a comparable Child is an explicit rotation blocker.
-- The Research-in-Depth selector may start a trial of exactly two qualifying,
-  score-comparable Anchors with sourced potential and a next experiment for each.
-  Both branches share existing resources and lineage budgets, each receives
-  admitted research work, and each Child has one code Parent. After at most two
-  subsequent rounds the selector must choose one offered root or Child. Trial
-  state persists across retries; a new trial cannot extend an active one.
+  decision or applies the deterministic fallback.
+- Research in Depth uses exploration windows of at most 20 registered improve/ablation
+nodes across all descendants. Batches obey only execution-slot capacity; there
+are no width, depth or route quotas. Read `exploration_window` and existing
+`research_state.approaches`. A non-Anchor Parent requires structured `continuation`
+with result citations, interpretation, obstacle, concrete change, expected
+observable and falsifier, plus true `testable_adjustment` and
+`hard_constraints_satisfied`. Stop refuted or unsupported routes. Read
+`docs/exploration-windows.md` for exact fields, counting and boundary handshakes.
+- Research in Depth selects only at an ended exploration window, via
+`reselect-anchor`, not at each batch close. Candidates are the current formal
+Anchor and all window-produced research nodes, including intermediates and
+descendants. Require complete three-seed, valid-receipt, confirmed-mechanism,
+same-epoch evidence. Read `window_selection.anchor_comparisons`: task regression
+is material only when paired mean loss exceeds both the task margin and twice
+the paired standard error. Task safety cannot be waived; Parent-relative
+anchor_eligibility is not a separate gate. The comparison reference is the formal
+Anchor, not a new mean leader. Within 0.004 use the equivalence layer; within
+0.03, selecting a potential entry requires `potential_basis` with
+`potential_reason`, `next_experiment` and nonempty known `evidence_node_ids`.
+Every claim cites supplied evidence. Fallback uses mean, source complexity and
+node ID. New two-Anchor trials are disabled; only historical frozen decisions
+retain their old contract. See `docs/exploration-windows.md`.
+- Lifetime action/oracle ceilings are removed; accounting and progress reviews remain.
+  Only a human stops Research in Depth. Window completion starts formal selection,
+  not a campaign stop. Two unchanged windows with no other eligible candidate
+  raise a saturation notice. Historical frozen selections remain consumable.
+
 - Entering Research in Depth requires one human-selected Method Lineage and an
   audit-only Selection Rationale. That rationale is persisted with the human
   action and excluded from every agent input; it cannot reserve a ticket,

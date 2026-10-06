@@ -5,7 +5,7 @@ import copy
 from pathlib import Path
 from typing import Any, Mapping
 
-from . import read_json
+from . import canonical_hash, read_json
 from .catalog import CatalogStore, contribution_status, excerpt, settings, resolve_reference
 from .research import ResearchStore
 from . import catalog_maintenance as maintenance
@@ -23,6 +23,9 @@ def node_summary(node: Mapping[str, Any], limit: int = 500) -> dict[str, Any]:
         summary['literature_review'] = copy.deepcopy(intent['literature_review'])
     if intent.get('method_change'):
         summary['method_change'] = copy.deepcopy(intent['method_change'])
+    for key in ('declared_parameters', 'literature_follow_up', 'continuation'):
+        if intent.get(key):
+            summary[key] = copy.deepcopy(intent[key])
     summary['research_intent'] = excerpt({k: intent[k] for k in ('mechanism', 'observed_bottleneck',
         'expected_score_effect', 'falsifier',
         'used_evidence_node_ids') if k in intent}, limit)
@@ -96,9 +99,10 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
     lineage_id = ticket.get('lineage_id') or raw.get('lineage_id') or raw.get('selected_lineage')
     parent = ticket.get('parent_node_id') or ticket.get('node_id') or raw.get('current_anchor')
     explicit = list(ticket.get('source_node_ids', [])) + list((ticket.get('research_intent') or {}).get('used_evidence_node_ids', []))
-    selected = list(dict.fromkeys([parent] + explicit))
+    selected = list(dict.fromkeys([parent, ticket.get('follow_up_of')] + explicit))
     if role == 'search_policy':
         selected += list(raw.get('anchor_exploration', {}).get('active_anchors', []))
+        selected += list(raw.get('exploration_window', {}).get('node_ids', []))
     goal_mechanisms = set()
     direction = snapshot.get('research_direction') or {}
     if role == 'search_policy' and direction.get('selected_lineage'):
@@ -262,10 +266,15 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
             if v['status'] == 'admitted' or v.get('node_id') in selected}
         context['research_state']['recent_progress'] = excerpt(
             state['progress'][-config['context_related_nodes']:], config['context_text_limit'])
-        context['research_state']['history_path'] = str(research.root / 'CURRENT.json')
+        history = research.root / 'versions' / (canonical_hash(state) + '.json')
+        context['research_state']['history_path'] = str(history) if history.is_file() else None
+        context['research_state']['history_note'] = (
+            'Cite this immutable revision. CURRENT.json is a mutable navigation pointer, not evidence.')
         context['research_state']['review_due'] = research.review_due(state)
-        context['research_state']['limits'] = {k: config[k] for k in ('research_action_limit',
-            'research_oracle_limit', 'progress_review_interval_actions', 'stagnation_review_actions',
+        if role == 'search_policy':
+            from .literature import bottleneck_due
+            context['require_bottleneck_review'] = bottleneck_due(context['research_state'])
+        context['research_state']['review_settings'] = {k: config[k] for k in ('progress_review_interval_actions', 'stagnation_review_actions',
             'max_goal_dependency_depth', 'max_goals', 'max_approaches')}
     if role == 'anchor_selector':
         context['node_dossiers'] = {nid: node_summary(n) for nid, n in raw.get('node_dossiers', {}).items()}

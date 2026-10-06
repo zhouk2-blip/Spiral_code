@@ -1,4 +1,4 @@
-"""Persistent Research in Depth goals, approaches and budget admission.
+"""Persistent Research in Depth goals, approaches and oracle accounting.
 
 The selected lineage and global constraints belong to the campaign. Search
 Policy can revise local routes, not those authorities. State transitions are
@@ -57,10 +57,6 @@ class ResearchStore:
     def review_due(self, state: Mapping[str, Any] | None = None) -> list[str]:
         state = state or self.load()
         account = state['account']; reasons = []
-        if account['admitted_actions'] >= self.config['research_action_limit']:
-            reasons.append('lifetime action limit reached')
-        if account['oracle_spent'] + account['oracle_reserved'] >= self.config['research_oracle_limit']:
-            reasons.append('lifetime oracle limit reached')
         if account['completed_actions'] - account['last_review_action'] >= self.config['progress_review_interval_actions']:
             reasons.append('scheduled progress review')
         if account['completed_actions'] - max(account['last_progress_action'], account['last_review_action']) >= self.config['stagnation_review_actions']:
@@ -309,10 +305,6 @@ class ResearchStore:
         account = state['account']
         if new and self.review_due(state):
             raise ProtocolError('research review required: ' + '; '.join(self.review_due(state)))
-        if account['admitted_actions'] + len(new) > self.config['research_action_limit']:
-            raise ProtocolError('research lifetime action budget rejects admission')
-        if account['oracle_spent'] + account['oracle_reserved'] + len(new) * oracle_per_ticket > self.config['research_oracle_limit']:
-            raise ProtocolError('research lifetime oracle budget rejects admission')
         for ticket in new:
             if ticket.get('kind') == 'baseline':
                 state['experiments'][ticket['ticket_id']] = {

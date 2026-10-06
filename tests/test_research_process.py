@@ -197,5 +197,17 @@ class ResearchProcessTest(unittest.TestCase):
             self.assertEqual(store.load()['goals']['g-main']['status'], 'open')
             self.assertEqual(store.load()['goals']['g-main']['revision'], 2)
             self.assertEqual(ResearchStore(Path(tmp), 'L01').load()['account']['admitted_actions'], 1)
-            with self.assertRaises(ProtocolError):
-                store.admit([{**ticket, 'ticket_id': 't2'}], oracle_per_ticket=300)
+            state = store.load()
+            state['account'].update(admitted_actions=97, oracle_spent=432001)
+            admitted = store.admit([{**ticket, 'ticket_id': 't2'}], oracle_per_ticket=300, state=state)
+            self.assertEqual(admitted['account']['admitted_actions'], 98)
+
+    def test_legacy_lifetime_settings_are_ignored(self):
+        from scripts.policy_core import catalog, write_json
+        with tempfile.TemporaryDirectory() as directory:
+            policy = Path(directory) / 'runs' / 'legacy' / 'policy'
+            write_json(policy / 'catalog/settings.json', {'research_action_limit': 96, 'research_oracle_limit': 432000})
+            loaded = catalog.settings(policy)
+            self.assertNotIn('research_action_limit', loaded)
+            self.assertNotIn('research_oracle_limit', loaded)
+            self.assertEqual(loaded['stagnation_review_actions'], 4)

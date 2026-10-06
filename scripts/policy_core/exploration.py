@@ -1,0 +1,247 @@
+"""Pure exploration-window accounting and paired formal-Anchor comparisons."""
+from __future__ import annotations
+
+import copy
+import math
+import statistics
+
+from . import ProtocolError, finite_float
+
+WINDOW_LIMIT = 20
+RECOVERY_LIMIT = 2
+COUNTED_KINDS = {'improve', 'ablation'}
+TERMINAL = {'completed', 'failed', 'cancelled'}
+
+
+def selected_lineage(snapshot):
+    identity = (snapshot.get('research_direction') or {}).get('selected_lineage')
+    return snapshot['lineages'].get(identity)
+
+
+def open_window(snapshot):
+    lineage = selected_lineage(snapshot)
+    if not lineage or snapshot['campaign_status'] != 'research_in_depth':
+        raise ProtocolError('exploration windows require Research in Depth')
+    previous = lineage.get('exploration_window')
+    if previous and previous['status'] != 'closed':
+        return previous
+    number = int((previous or {}).get('window_id', 0)) + 1
+    lineage['exploration_window'] = {
+        'window_id': number, 'opened_round': snapshot['round'], 'anchor': lineage['anchor'],
+        'profile_epoch': (snapshot.get('profile_epoch') or {}).get('epoch'), 'limit': WINDOW_LIMIT,
+        'registered_ticket_ids': [], 'tickets': {}, 'status': 'open', 'end_decision': None,
+        'ablation_required': False, 'ablation_mechanism_ids': [],
+    }
+    lineage['anchor_trial'] = None
+    return lineage['exploration_window']
+
+
+def sync_tickets(snapshot):
+    lineage = selected_lineage(snapshot)
+    window = (lineage or {}).get('exploration_window')
+    if not window or window['status'] == 'closed':
+        return
+    for identity, ticket in snapshot.get('tickets', {}).items():
+        if identity not in window['tickets']:
+            continue
+        entry = window['tickets'][identity]
+        for key in ('status', 'node_id', 'execution_started', 'execution_status', 'completed_seeds'):
+            if key in ticket:
+                entry[key] = copy.deepcopy(ticket[key])
+        entry['execution_started'] = bool(entry.get('execution_started') or
+            ticket.get('status') in {'completed', 'failed'} or ticket.get('completed_seeds'))
+
+
+def used(window):
+    return sum(entry['kind'] in COUNTED_KINDS and not (
+        entry['status'] == 'cancelled' and not entry.get('execution_started'))
+        for entry in window['tickets'].values())
+
+
+def context(snapshot, view, lineage_id):
+    state = copy.deepcopy(snapshot)
+    lineage = state['lineages'][lineage_id]
+    if not lineage.get('exploration_window'):
+        open_window(state)
+    sync_tickets(state)
+    window = copy.deepcopy(lineage['exploration_window'])
+    window['used'] = used(window)
+    window['remaining'] = max(0, WINDOW_LIMIT - window['used'])
+    window['node_ids'] = sorted({entry['node_id'] for entry in window['tickets'].values()
+                                if entry.get('node_id') and entry['kind'] in COUNTED_KINDS | {'recovery'}})
+    window['pending_ticket_ids'] = sorted(identity for identity, entry in window['tickets'].items()
+                                          if entry['status'] not in TERMINAL)
+    window['ablation_satisfied'] = ablation_satisfied(window, view)
+    return window
+
+
+def register(snapshot, tickets):
+    window = open_window(snapshot)
+    sync_tickets(snapshot)
+    if window['status'] != 'open':
+        raise ProtocolError('exploration window awaits reselect-anchor; no new tickets may be registered')
+    if len({ticket['ticket_id'] for ticket in tickets}) != len(tickets):
+        raise ProtocolError('duplicate ticket identities in window registration')
+    new = [ticket for ticket in tickets if ticket['ticket_id'] not in window['tickets']]
+    added = sum(ticket['kind'] in COUNTED_KINDS for ticket in new)
+    if used(window) + added > WINDOW_LIMIT:
+        raise ProtocolError(f'exploration window has {WINDOW_LIMIT - used(window)} remaining positions; requested {added}')
+    for ticket in new:
+        identity = ticket['ticket_id']
+        window['tickets'][identity] = copy.deepcopy(ticket)
+        if ticket['kind'] in COUNTED_KINDS:
+            window['registered_ticket_ids'].append(identity)
+    return window
+
+
+def check_continuation(position, anchor, view, epoch):
+    parent = view['nodes'][position['parent_node_id']]
+    if position['kind'] == 'replication':
+        return
+    if parent.get('profile_epoch') != epoch:
+        raise ProtocolError('research Parent must belong to the current profile epoch')
+    if position['kind'] == 'recovery':
+        if parent.get('execution_status') not in {'buggy', 'retryable', 'failed', 'timeout'}:
+            raise ProtocolError('recovery requires a failed result node')
+        if not parent.get('research_intent') or not parent['research_intent'].get('mechanism_signature'):
+            raise ProtocolError('recovery requires the original bound Research Intent and mechanism_signature')
+    elif (not (parent.get('aggregate_score') or {}).get('complete') or not parent.get('mechanism_result')):
+        raise ProtocolError('a descendant requires its Parent evaluation and analysis to be complete')
+    if parent['node_id'] == anchor:
+        return
+    continuation = position.get('continuation')
+    if not continuation:
+        raise ProtocolError('a non-Anchor Parent requires a structured continuation')
+    references = continuation['result_node_ids']
+    if parent['node_id'] not in references or set(references) - set(view['nodes']):
+        raise ProtocolError('continuation must cite its Parent result and known evidence nodes')
+    if parent.get('mechanism_result') in {'refuted', 'falsified'}:
+        raise ProtocolError('a refuted mechanism route must stop, not continue')
+    if continuation['hard_constraints_satisfied'] is not True or not continuation['testable_adjustment']:
+        raise ProtocolError('stop a route without a testable adjustment or satisfiable hard constraints')
+
+
+def recovery_origin(node_id, view):
+    visited = set()
+    while node_id not in visited:
+        visited.add(node_id)
+        node = view['nodes'].get(node_id) or {}
+        if node.get('role') != 'recovery' or not node.get('parent_id'):
+            return node_id
+        node_id = node['parent_id']
+    raise ProtocolError('cyclic recovery ancestry')
+
+
+def check_recoveries(portfolio, snapshot, view):
+    lineage = selected_lineage(snapshot)
+    prior = lineage.get('recovery_registrations', {})
+    additions = {}
+    for position in portfolio:
+        if position['kind'] == 'recovery':
+            origin = recovery_origin(position['parent_node_id'], view)
+            additions[origin] = additions.get(origin, 0) + 1
+    for origin, added in additions.items():
+        archived = {identity for identity, node in view['nodes'].items()
+                    if node.get('role') == 'recovery' and recovery_origin(identity, view) == origin}
+        existing = len(archived) + sum(entry['origin'] == origin and entry.get('node_id') not in archived
+                                      for entry in prior.values())
+        if existing + added > RECOVERY_LIMIT:
+            raise ProtocolError(f'failed node {origin}: recovery limit {RECOVERY_LIMIT}, existing={existing}, added={added}')
+
+
+def is_contribution_attempt(window, entry):
+    targets = set(window.get('ablation_mechanism_ids', []))
+    return ((entry['kind'] == 'ablation' or entry.get('intervention_direction') in {'remove', 'validate'})
+            and (not window.get('ablation_requires_target') or not targets or targets.intersection(entry.get('mechanism_ids', []))))
+
+
+def ablation_satisfied(window, view):
+    if not window.get('ablation_required'):
+        return True
+    for entry in window['tickets'].values():
+        node = view['nodes'].get(entry.get('node_id')) or {}
+        if (entry['status'] in {'completed', 'failed'} and node.get('mechanism_result')
+                and is_contribution_attempt(window, entry)):
+            return True
+    return False
+
+
+def require_settled(snapshot, view):
+    window = selected_lineage(snapshot)['exploration_window']
+    sync_tickets(snapshot)
+    for entry in window['tickets'].values():
+        if entry['status'] not in TERMINAL:
+            raise ProtocolError('window cannot end while registered tickets are unfinished')
+        if entry['status'] == 'completed' and entry['kind'] in COUNTED_KINDS | {'recovery'}:
+            node = view['nodes'].get(entry.get('node_id')) or {}
+            if (not node.get('mechanism_result') or not (node.get('aggregate_score') or {}).get('complete')
+                    or not set(snapshot['settings']['search_seeds']).issubset(node.get('evaluations', []))):
+                raise ProtocolError('window cannot end before all completed nodes are analyzed')
+        if entry['status'] == 'failed' and entry.get('node_id'):
+            if not (view['nodes'].get(entry['node_id']) or {}).get('mechanism_result'):
+                raise ProtocolError('failed node must be analyzed before window selection')
+    if not ablation_satisfied(window, view):
+        raise ProtocolError('window must include an analyzed ablation or contribution probe for stale evidence before ending')
+
+
+def check_end_decision(decision, view, research_state=None):
+    if not decision:
+        raise ProtocolError('empty portfolio requires an explicit window_end decision')
+    references = decision['evidence_node_ids']
+    if not references or set(references) - set(view['nodes']):
+        raise ProtocolError('window_end requires known result evidence')
+    for comparison in decision['candidate_comparisons']:
+        if comparison['node_id'] not in view['nodes']:
+            raise ProtocolError('window_end candidate comparison cites unknown evidence')
+    if decision['reason'] == 'no_supported_routes' and research_state:
+        active = {identity for identity, route in research_state.get('approaches', {}).items()
+                  if route['status'] == 'active'}
+        if active:
+            raise ProtocolError('no_supported_routes requires suspending, blocking or ending every active approach')
+
+
+def end_window(snapshot, view, decision=None, research_state=None):
+    window = open_window(snapshot)
+    require_settled(snapshot, view)
+    if used(window) < WINDOW_LIMIT:
+        check_end_decision(decision, view, research_state)
+    window['end_decision'] = copy.deepcopy(decision) if decision else {'reason': 'capacity_exhausted'}
+    window['status'] = 'awaiting_selection'
+
+
+def paired_comparison(snapshot, view, node_id, anchor_id):
+    seeds = [str(seed) for seed in snapshot['settings']['search_seeds']]
+    replicas = view.get('replicas', {})
+    candidate = replicas.get(node_id, {})
+    anchor = replicas.get(anchor_id, {})
+    tasks = {}
+    for task in snapshot['settings']['task_ids']:
+        differences = []
+        for seed in seeds:
+            value = finite_float((candidate.get(seed) or {}).get('per_task_scores', {}).get(task))
+            reference = finite_float((anchor.get(seed) or {}).get('per_task_scores', {}).get(task))
+            if value is None or reference is None:
+                return {'anchor': anchor_id, 'paired_complete': False, 'task_safe': False, 'tasks': tasks}
+            differences.append(value - reference)
+        mean = statistics.fmean(differences)
+        error = statistics.stdev(differences) / math.sqrt(len(differences)) if len(differences) > 1 else 0.0
+        margin = snapshot['settings']['task_regression_margins'][task]
+        regression = -mean > margin + 1e-12 and -mean > 2 * error + 1e-12
+        tasks[task] = {'by_seed': dict(zip(seeds, differences)), 'mean_delta': mean,
+                       'standard_error': error, 'margin': margin, 'material_regression': regression}
+    return {'anchor': anchor_id, 'paired_complete': True,
+            'task_safe': not any(task['material_regression'] for task in tasks.values()), 'tasks': tasks}
+
+
+def finish_window(snapshot, shortlist, outcome):
+    lineage = selected_lineage(snapshot)
+    window = lineage['exploration_window']
+    window.update(status='closed', closed_round=snapshot['round'], selected_anchor=lineage['anchor'])
+    lineage.setdefault('exploration_history', []).append(copy.deepcopy(window))
+    barren = lineage['anchor'] == window['anchor'] and not (set(shortlist['candidates']) - {window['anchor']})
+    count = lineage.get('unchanged_empty_windows', 0) + 1 if barren else 0
+    lineage['unchanged_empty_windows'] = count
+    if count >= 2:
+        snapshot['saturation_notice'] = {'reason': 'two consecutive windows retained the same Anchor with no other eligible candidate',
+            'round': snapshot['round'], 'window_id': window['window_id'], 'anchor': lineage['anchor']}
+    open_window(snapshot)

@@ -638,15 +638,15 @@ The default planning prior is:
 25% conservative evidence-backed improvement
 ```
 
-The percentages guide the initial portfolio; they are not hard quotas. With few slots, roles rotate across rounds. The agent may concentrate all available capacity on a well-supported question, replication need, or recovery task if it records the reason. A round may schedule a closing ablation after another position finishes, so the total sequential tickets in a round may exceed its instantaneous portfolio width.
+The percentages guide the initial portfolio; they are not hard quotas. With few slots, roles rotate across rounds. The agent may concentrate all available capacity on a well-supported question, replication need, or recovery task if it records the reason. A batch contains at most execution_slot_count tickets; a descendant waits for its evaluated and analyzed Parent and a later batch.
 
-Every new Child contains one coherent intervention and runs on all three Search Seeds. Research in Depth may replace the complete method, including necessary coordinated changes; this establishes a joint effect and preserves the selected lineage's ancestry and investment. Improve planning first records applicable external literature or justified reuse of a prior review. See [Candidate bundles](docs/candidate-bundles.md) for external models and node dependencies.
+Every new Child contains one coherent intervention and runs on all three Search Seeds. Research in Depth may replace the complete method, including necessary coordinated changes; this establishes a joint effect and preserves the selected lineage's ancestry and investment. Literature review is triggered by stagnation, a progress blocker, literature-based positions, method changes or new external assets/dependencies. A stagnating Search Policy first records a bottleneck review with source elements mapped to positions. Improve may reuse that frozen review and declares basis, adoptions and deviations. Iterative Review and structured continuation govern follow-ups inside the shared exploration window, without a literature-specific limit. See [Candidate bundles](docs/candidate-bundles.md) and the improve contract for exact fields.
 
 When opening the C-stage profile, the Agent selects one oracle suggestion batch from `[1, 2, 5, 10]`. Every Child inherits it, so feedback frequency changes without confounding sibling mechanism comparisons or changing the 300-call oracle budget. Before the first C round, the selected Development Anchor is re-evaluated on all three Search Seeds under that profile.
 
 ### 9.4 Round close and Anchor selection
 
-Every completed C-stage round follows:
+An ended C-stage exploration window follows (internal batch closes stop after Curate/accounting):
 
 ```text
 Analyze
@@ -657,21 +657,17 @@ Analyze
   -> next Anchor
 ```
 
-At every close, count the current Anchor's unique archived direct C-stage
-Children, including failed Children, and reconsider all earlier qualifying
-Children. Baseline/replication receipts and repeated seeds do not count. The
-selector can promote a high-scoring Child early when sourced headroom supports
-the next experiment. Once the count exceeds 12, a qualified comparable Child
-must replace the old Anchor. If none exists, record the rotation blocker rather
-than promote an incomplete, unsafe or profile-mismatched result.
+Research in Depth uses exploration windows of at most 20 registered improve/ablation
+nodes across all descendants. Batches obey only execution-slot capacity; there
+are no width, depth or route quotas. Read `exploration_window` and existing
+`research_state.approaches`. A non-Anchor Parent requires structured `continuation`
+with result citations, interpretation, obstacle, concrete change, expected
+observable and falsifier, plus true `testable_adjustment` and
+`hard_constraints_satisfied`. Stop refuted or unsupported routes. Read
+`docs/exploration-windows.md` for exact fields, counting and boundary handshakes.
 
-Two offered score-comparable candidates may enter a temporary Anchor trial.
-Each needs a measured-score rationale, sourced potential and a distinguishing
-next experiment. Each branch receives admitted research work within the
-existing portfolio width and shared lineage account; every Child still has one
-code Parent. After the first subsequent round the selector may resolve early or
-continue the same pair. After the second it must choose one offered root or
-Child. An active trial cannot restart or reset its completed-round counter.
+Batch close performs Curate/accounting only. Formal selection occurs at window end.
+There is no lifetime research admission ceiling; retain accounting and review triggers.
 
 The selector receives the global objective, optional Research Brief, active must-preserve constraints, current evidence, Curate view, and active Round Injection. It receives no Blueprint and no Selection Rationale.
 
@@ -821,7 +817,7 @@ The new Research Intent cites the old cluster and explains why the earlier resul
 
 ### 12.1 Deterministic shortlist
 
-The protocol, not the LLM, constructs the Eligible Shortlist. A node may enter only when it has:
+The protocol, not the LLM, constructs the Eligible Shortlist. The strict equivalence layer requires:
 
 - complete required replicas;
 - valid Code Hash and resource/oracle receipts;
@@ -829,7 +825,22 @@ The protocol, not the LLM, constructs the Eligible Shortlist. A node may enter o
 - completed Mechanism Result and Anchor Eligibility;
 - compliance with the active stage and scope.
 
-The protocol finds the scope's mean leader, then admits task-safe candidates whose three-seed means lie within a calibrated equivalence margin of that leader. Development uses the current wave and offers at most five nodes. Research in Depth uses the active Anchor roots and their cumulative direct Children, offers every qualifying comparable candidate, and checks the profile epoch and Search Seed panel. The current Anchor remains selectable only while it is not deterministically dominated and rotation is not required. Otherwise it remains comparison context. Lists are presented in stable identity order rather than score order.
+Development retains its wave leader and five-node strict equivalence shortlist.
+
+Research in Depth selects only at an ended exploration window, via
+`reselect-anchor`, not at each batch close. Candidates are the current formal
+Anchor and all window-produced research nodes, including intermediates and
+descendants. Require complete three-seed, valid-receipt, confirmed-mechanism,
+same-epoch evidence. Read `window_selection.anchor_comparisons`: task regression
+is material only when paired mean loss exceeds both the task margin and twice
+the paired standard error. Task safety cannot be waived; Parent-relative
+anchor_eligibility is not a separate gate. The comparison reference is the formal
+Anchor, not a new mean leader. Within 0.004 use the equivalence layer; within
+0.03, selecting a potential entry requires `potential_basis` with
+`potential_reason`, `next_experiment` and nonempty known `evidence_node_ids`.
+Every claim cites supplied evidence. Fallback uses mean, source complexity and
+node ID. New two-Anchor trials are disabled; only historical frozen decisions
+retain their old contract. See `docs/exploration-windows.md`.
 
 ### 12.2 Selector judgment
 
@@ -853,7 +864,7 @@ active_round_injection
 It returns:
 
 ```text
-action = select_anchor | keep_anchor | abstain | start_anchor_trial | continue_anchor_trial
+action = select_anchor | keep_anchor | abstain
 selected_anchor
 rationale
 retained_confirmed_mechanisms
@@ -866,18 +877,23 @@ enabled_next_questions
 rejected_candidates
 uncertainty
 injection_disposition
-trial_candidates  # start_anchor_trial only: exactly two offered nodes
+potential_basis  # required for an offered potential candidate
 ```
 
-Each trial candidate supplies `node_id`, `score_reason`, `potential_reason`,
-`next_experiment` and `evidence_node_ids`. The frozen shortlist's
-`depth_selection` carries Child counts, rotation status, active roots and trial
-deadline. `start_anchor_trial` requires at least two slots and cannot run during
-an active trial. `continue_anchor_trial` is valid only at the first trial close,
-with both roots still eligible. Trial abstention or invalid output falls back to
-one Anchor. Development continues to use the three original actions.
-
-The selector may choose a non-leading node only when its supplied evidence supports better attribution, lower complexity, compatibility with the next scope, or more concrete follow-up questions. It cannot invent a future-potential score.
+Research in Depth selects only at an ended exploration window, via
+`reselect-anchor`, not at each batch close. Candidates are the current formal
+Anchor and all window-produced research nodes, including intermediates and
+descendants. Require complete three-seed, valid-receipt, confirmed-mechanism,
+same-epoch evidence. Read `window_selection.anchor_comparisons`: task regression
+is material only when paired mean loss exceeds both the task margin and twice
+the paired standard error. Task safety cannot be waived; Parent-relative
+anchor_eligibility is not a separate gate. The comparison reference is the formal
+Anchor, not a new mean leader. Within 0.004 use the equivalence layer; within
+0.03, selecting a potential entry requires `potential_basis` with
+`potential_reason`, `next_experiment` and nonempty known `evidence_node_ids`.
+Every claim cites supplied evidence. Fallback uses mean, source complexity and
+node ID. New two-Anchor trials are disabled; only historical frozen decisions
+retain their old contract. See `docs/exploration-windows.md`.
 
 ### 12.3 Validation and fallback
 
@@ -892,13 +908,13 @@ The protocol rejects a selector result if:
 On valid abstention or invalid output:
 
 ```text
-fallback = eligible node with highest three-seed macro mean
+fallback = highest three-seed macro mean among formally eligible candidates
 ```
 
 Mean ties resolve by:
 
 1. lower source complexity;
-2. fewer retained mechanisms;
+2. fewer retained mechanisms (Development only);
 3. stable node identity.
 
 ## 13. Campaign state machine
@@ -1301,11 +1317,11 @@ Control: seeds, oracle budgets, score computation, stage profiles, shortlist eli
 
 ### Anchor Selector becomes a disguised score selector
 
-Control: shortlist candidates are statistically comparable; presentation is not score-ordered; the selector cites attribution, complexity, next-scope compatibility, and concrete follow-up questions.
+Control: the shortlist distinguishes strict equivalence from potential candidates and records waived gates; presentation is not score-ordered; the selector cites attribution, complexity, next-scope compatibility and concrete follow-up questions.
 
 ### Anchor Selector invents future potential
 
-Control: there is no potential score. Every rationale cites supplied nodes, findings, active Blueprint questions, the global objective, or optional Research Brief guidance.
+Control: potential selection requires a cited reason and a concrete next experiment. Every rationale cites supplied nodes, findings, active Blueprint questions, the global objective or optional Research Brief guidance.
 
 ### Development becomes unfair
 

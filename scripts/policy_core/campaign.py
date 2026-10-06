@@ -15,10 +15,11 @@ import copy
 from typing import Any, Mapping, Sequence
 
 from . import ProtocolError, canonical_hash, finite_float, utc_now, validate_payload
+from . import exploration
 
 SNAPSHOT_VERSION = 3
-DEPTH_ANCHOR_CHILD_LIMIT = 12
 DEPTH_ANCHOR_TRIAL_ROUNDS = 2
+DEPTH_POTENTIAL_MARGIN = 0.03
 
 STAGES = ("discovery", "development", "research_in_depth", "confirmation")
 #: Values the Campaign module computes; they are never supplied by a launcher.
@@ -350,6 +351,14 @@ def plan(
         raise CampaignError("the campaign is complete")
 
     stage = snapshot["stage"]
+    if (stage == 'research_in_depth' and status == 'research_in_depth'
+            and (snapshot.get('active_plan') or {}).get('round', 0) > snapshot['round']):
+        raise CampaignError('close-round before planning the next exploration batch')
+    if stage == 'research_in_depth' and status == 'research_in_depth' and (snapshot.get('profile_epoch') or {}).get('baselined'):
+        snapshot = open_exploration_window(snapshot, evidence_view)
+        window = snapshot['lineages'][snapshot['research_direction']['selected_lineage']]['exploration_window']
+        if window['status'] != 'open' or exploration.used(window) >= exploration.WINDOW_LIMIT:
+            raise CampaignError('exploration window is finished; run reselect-anchor before planning')
     round_number = int(snapshot["round"]) + 1
     if status == "confirmation_pending":
         tickets = _confirmation_tickets(snapshot, evidence_view, round_number)
@@ -386,6 +395,10 @@ def plan(
         "created_at": utc_now(),
         "plan_hash": "0" * 64,
     }
+    if stage == 'research_in_depth' and status == 'research_in_depth' and (snapshot.get('profile_epoch') or {}).get('baselined'):
+        work_plan['exploration_window_id'] = window['window_id']
+        work_plan['window_ablation_mechanisms'] = window['ablation_mechanism_ids']
+        work_plan['window_ablation_requires_target'] = window.get('ablation_requires_target', False)
     work_plan["plan_hash"] = canonical_hash(
         {key: value for key, value in work_plan.items() if key not in {"plan_hash", "created_at"}}
     )
@@ -954,8 +967,20 @@ def _depth_tickets(
     admitted = policy["portfolio"][:capacity]
     if not admitted:
         raise CampaignError("the Agent Search Policy admitted no research position")
-    _check_anchor_trial_portfolio(admitted, lineage, view)
-    _require_ablation(admitted, snapshot, view, lineage)
+    try:
+        window = lineage['exploration_window']
+        remaining = exploration.WINDOW_LIMIT - exploration.used(window)
+        if sum(position['kind'] in exploration.COUNTED_KINDS for position in admitted) > remaining:
+            raise CampaignError(f'exploration window has {remaining} remaining positions')
+        for position in admitted:
+            exploration.check_continuation(position, lineage['anchor'], view, epoch['epoch'])
+        exploration.check_recoveries(admitted, snapshot, view)
+        if (sum(position['kind'] in exploration.COUNTED_KINDS for position in admitted) == remaining
+                and not exploration.ablation_satisfied(window, view)
+                and not any(exploration.is_contribution_attempt(window, position) for position in admitted)):
+            raise CampaignError('last window positions must include the required contribution ablation')
+    except ProtocolError as exc:
+        raise CampaignError(str(exc)) from exc
 
     tickets: list[dict[str, Any]] = []
     for position in admitted:
@@ -981,41 +1006,16 @@ def _depth_tickets(
             )
         for key in ('goal_id', 'approach_id', 'question', 'rationale', 'mechanism_ids',
                     'source_node_ids', 'conditions', 'catalog_version', 'combination',
-                    'intervention_direction', 'parallel_rationale'):
+                    'intervention_direction', 'parallel_rationale', 'literature_basis', 'continuation'):
             if key in position:
                 ticket[key] = copy.deepcopy(position[key])
+        if policy.get('bottleneck_review'):
+            ticket['search_policy_review'] = copy.deepcopy(policy['bottleneck_review'])
+        if kind == 'recovery':
+            ticket['recovery_origin'] = exploration.recovery_origin(parent, view)
+            ticket['recovery_intent'] = copy.deepcopy(node['research_intent'])
         tickets.append(ticket)
     return tickets
-
-
-def _trial_root(node_id, roots, view):
-    visited = set()
-    while node_id and node_id not in visited:
-        if node_id in roots:
-            return node_id
-        visited.add(node_id)
-        node_id = (view['nodes'].get(node_id) or {}).get('parent_id')
-    return None
-
-
-def _check_anchor_trial_portfolio(portfolio, lineage, view):
-    """Both trial branches must receive actual work within admitted capacity."""
-    trial = lineage.get("anchor_trial")
-    if not trial:
-        return
-    roots = set(trial["anchors"])
-    covered = set()
-    for position in portfolio:
-        parent = position["parent_node_id"]
-        root = parent if parent in roots else None
-        if position["kind"] == "recovery" and root is None:
-            root = _trial_root(parent, roots, view)
-        if root not in roots:
-            raise CampaignError("an Anchor trial portfolio must target its two active branches")
-        if position["kind"] != "replication":
-            covered.add(root)
-    if covered != roots:
-        raise CampaignError("an Anchor trial requires an admitted investigation on each branch")
 
 
 def _reject_policy_overreach(
@@ -1046,47 +1046,6 @@ def _reject_policy_overreach(
             )
     if policy["injection_disposition"]["status"] not in {"used", "partially_used", "not_used", "none_active"}:
         raise CampaignError("Round Injection disposition must be recorded")
-
-
-def _require_ablation(
-    portfolio: Sequence[Mapping[str, Any]],
-    snapshot: Mapping[str, Any],
-    view: Mapping[str, Any],
-    lineage: Mapping[str, Any],
-) -> None:
-    """Enforce the round-level ablation discipline of the deep-research stage."""
-    trial = lineage.get('anchor_trial')
-    if trial:
-        for anchor_id in trial['anchors']:
-            branch = [p for p in portfolio if p['parent_node_id'] == anchor_id]
-            _require_ablation(branch, snapshot, view, {**lineage, 'anchor': anchor_id, 'anchor_trial': None})
-        return
-    release = view.get('catalog')
-    if release:
-        from .catalog import contribution_status
-        anchor_id = lineage.get('anchor')
-        retained = release.get('retained_compositions', {}).get(anchor_id, [])
-        missing = {mid for mid in retained if contribution_status(release, mid, anchor_id)['needs_evidence']}
-        if missing and not any((p['kind'] == 'ablation' or p.get('intervention_direction') in {'remove', 'validate'}) and
-                               p.get('parent_node_id') == anchor_id and
-                               missing.intersection(p.get('mechanism_ids', [])) for p in portfolio):
-            raise CampaignError('contribution probe must target a specific uncovered mechanism: ' + ', '.join(sorted(missing)))
-        return
-    anchor = _node(view, lineage.get("anchor"))
-    retained = list((anchor or {}).get("retained_mechanisms") or [])
-    if not retained:
-        return
-    current = set((view.get("mechanisms_with_current_evidence") or []))
-    stale = [name for name in retained if name not in current]
-    if not stale:
-        return
-    if any(position["kind"] == "ablation" for position in portfolio):
-        return
-    raise CampaignError(
-        "the Anchor retains mechanisms without current contribution evidence "
-        f"({', '.join(sorted(stale)[:4])}); this round must include a causal "
-        "ablation or contribution probe"
-    )
 
 
 def _confirmation_tickets(
@@ -1121,40 +1080,6 @@ def _confirmation_tickets(
 # --------------------------------------------------------------------------
 
 
-def _research_anchor_context(snapshot, view, lineage_id):
-    """Derive cumulative direct Children and the bounded two-Anchor trial.
-
-    Counts come from unique archived Algorithm Nodes, including failed Children;
-    baseline/replication receipts and repeated seeds never create Children.
-    Nothing here changes a ledger record or a frozen pending shortlist.
-    """
-    lineage = snapshot['lineages'][lineage_id]
-    anchor = lineage.get('anchor')
-    trial = copy.deepcopy(lineage.get('anchor_trial'))
-    roots = list(trial['anchors']) if trial else ([anchor] if anchor else [])
-    children = {root: sorted(nid for nid, node in view['nodes'].items()
-        if nid != root and node.get('parent_id') == root
-        and node.get('lineage_id') == lineage_id
-        and node.get('stage') == 'research_in_depth'
-        and node.get('role') in {'improve', 'ablation', 'recovery'}) for root in roots}
-    count = len(children.get(anchor, []))
-    completed = int(trial.get('completed_rounds', 0)) if trial else 0
-    return {
-        'active_anchors': roots,
-        'child_limit': DEPTH_ANCHOR_CHILD_LIMIT,
-        'child_count': count,
-        'children_by_anchor': children,
-        'rotation_due': not trial and count > DEPTH_ANCHOR_CHILD_LIMIT,
-        'must_rotate': False,
-        'rotation_blocker': None,
-        'trial': trial,
-        'trial_rounds_after_close': completed + 1 if trial else 0,
-        'trial_rounds_remaining': max(0, DEPTH_ANCHOR_TRIAL_ROUNDS - completed),
-        'trial_must_resolve': bool(trial and completed + 1 >= DEPTH_ANCHOR_TRIAL_ROUNDS),
-        'execution_slot_count': int(snapshot['settings']['execution_slot_count']),
-    }
-
-
 def _depth_comparison_reason(snapshot, node, lineage_id):
     if node.get('lineage_id') != lineage_id:
         return 'node belongs to another Method Lineage'
@@ -1167,8 +1092,107 @@ def _depth_comparison_reason(snapshot, node, lineage_id):
 
 
 def research_anchor_context(snapshot, view, lineage_id):
-    """Read-only projection of the current rotation and trial selection rules."""
-    return build_shortlist(snapshot, view, lineage_id=lineage_id, scope_node_ids=[])['depth_selection']
+    """Read-only exploration budget, registered results and pending work."""
+    return exploration.context(snapshot, view, lineage_id)
+
+
+def open_exploration_window(snapshot, view=None):
+    updated = copy.deepcopy(snapshot)
+    if updated.get('pending_anchor_selection'):
+        raise CampaignError('consume the frozen legacy Anchor decision before opening a window')
+    try:
+        window = exploration.open_window(updated)
+        exploration.sync_tickets(updated)
+        if view:
+            lineage = exploration.selected_lineage(updated)
+            stale = _stale_contributions(view, lineage)
+            window['ablation_mechanism_ids'] = sorted(set(window['ablation_mechanism_ids']) | set(stale))
+            window['ablation_required'] = bool(window['ablation_mechanism_ids'])
+            window['ablation_requires_target'] = window.get('ablation_requires_target', False) or bool(view.get('catalog'))
+        validate_payload('exploration_window', window, label='exploration window')
+    except ProtocolError as exc:
+        raise CampaignError(str(exc)) from exc
+    return updated
+
+
+def _stale_contributions(view, lineage):
+    release = view.get('catalog')
+    anchor = lineage.get('anchor')
+    if release:
+        from .catalog import contribution_status
+        return [identity for identity in release.get('retained_compositions', {}).get(anchor, [])
+                if contribution_status(release, identity, anchor)['needs_evidence']]
+    retained = (view['nodes'].get(anchor) or {}).get('retained_mechanisms', [])
+    return sorted(set(retained) - set(view.get('mechanisms_with_current_evidence', [])))
+
+
+def end_exploration_window(snapshot, view, decision=None, research_state=None):
+    if not round_complete(snapshot) or (snapshot.get('active_plan') or {}).get('round', 0) > snapshot['round']:
+        raise CampaignError('end the window only at a closed batch boundary')
+    updated = open_exploration_window(snapshot, view)
+    try:
+        exploration.end_window(updated, view, decision, research_state)
+    except ProtocolError as exc:
+        raise CampaignError(str(exc)) from exc
+    return advance(updated)
+
+
+def _build_window_shortlist(snapshot, view, lineage_id):
+    window = exploration.context(snapshot, view, lineage_id)
+    anchor = snapshot['lineages'][lineage_id]['anchor']
+    reference = finite_float((view['nodes'].get(anchor, {}).get('aggregate_score') or {}).get('macro_mean'))
+    margin = float(snapshot['settings']['anchor_equivalence_margin'])
+    candidates, potential, excluded, comparisons = [], [], [], {}
+    for identity in sorted(set(window['node_ids']) | {anchor}):
+        node = view['nodes'].get(identity)
+        reason = _depth_basic_reason(snapshot, node, lineage_id) if node else 'missing result evidence'
+        if not reason:
+            comparison = exploration.paired_comparison(snapshot, view, identity, anchor)
+            comparisons[identity] = comparison
+            if not comparison['paired_complete']:
+                reason = 'incomplete same-seed task comparison with the formal Anchor'
+            elif not comparison['task_safe']:
+                reason = 'material paired task regression versus the formal Anchor'
+            elif reference is None:
+                reason = 'formal Anchor has no complete comparison mean'
+            else:
+                gap = reference - float(node['aggregate_score']['macro_mean'])
+                if gap > DEPTH_POTENTIAL_MARGIN + 1e-12:
+                    reason = 'score is outside the 0.03 band relative to the formal Anchor'
+                else:
+                    candidates.append(identity)
+                    if gap > margin + 1e-12:
+                        potential.append({'node_id': identity, 'gap_to_leader': gap, 'waived_gates': ['equivalence_margin']})
+        if reason:
+            excluded.append({'node_id': identity, 'reason': reason})
+    leader = max(candidates, key=lambda identity: (view['nodes'][identity]['aggregate_score']['macro_mean'], identity), default=None)
+    for entry in potential:
+        entry['gap_to_anchor'] = entry['gap_to_leader']
+        entry['gap_to_leader'] = (view['nodes'][leader]['aggregate_score']['macro_mean'] -
+                                  view['nodes'][entry['node_id']]['aggregate_score']['macro_mean'])
+    return validate_payload('eligible_shortlist', {
+        'round': snapshot['round'], 'stage': snapshot['stage'], 'lineage_id': lineage_id,
+        'current_anchor': anchor, 'current_anchor_selectable': anchor in candidates,
+        'mean_leader': leader,
+        'equivalence_margin': margin, 'potential_margin': DEPTH_POTENTIAL_MARGIN,
+        'candidates': candidates, 'excluded': excluded, 'potential_candidates': potential,
+        'window_selection': {'window_id': window['window_id'], 'anchor_comparisons': comparisons},
+    }, label='window shortlist')
+
+
+def _depth_basic_reason(snapshot, node, lineage_id, *, require_mechanism=True):
+    reason = _depth_comparison_reason(snapshot, node, lineage_id)
+    if reason:
+        return reason
+    if not (node.get('aggregate_score') or {}).get('complete'):
+        return 'required Evaluation Replicas are incomplete'
+    if not node.get('receipts_valid'):
+        return 'oracle or resource receipt does not prove budget compliance'
+    if require_mechanism and node.get('mechanism_result') != 'confirmed':
+        return 'mechanism_result is not confirmed'
+    if finite_float((node.get('aggregate_score') or {}).get('macro_mean')) is None:
+        return 'no finite three-seed mean'
+    return None
 
 
 # --------------------------------------------------------------------------
@@ -1184,19 +1208,11 @@ def build_shortlist(
     scope_node_ids: Sequence[str],
 ) -> dict[str, Any]:
     """Construct the deterministic Eligible Shortlist for one Anchor decision."""
+    if snapshot['stage'] == 'research_in_depth' and lineage_id:
+        return _build_window_shortlist(snapshot, view, lineage_id)
     margin = float(snapshot["settings"]["anchor_equivalence_margin"])
     lineage = snapshot["lineages"].get(lineage_id or "") or {}
     anchor_id = lineage.get("anchor")
-    depth = None
-    if snapshot['stage'] == 'research_in_depth' and lineage_id:
-        depth = _research_anchor_context(snapshot, view, lineage_id)
-        # Reconsider earlier good Children at every boundary, not just this wave.
-        scope_node_ids = list(scope_node_ids) + list(depth['active_anchors']) + [nid
-            for children in depth['children_by_anchor'].values() for nid in children]
-        if depth['trial']:
-            scope_node_ids += [nid for nid in view['nodes']
-                if _trial_root(nid, set(depth['active_anchors']), view) is not None]
-
     eligible: list[tuple[str, float]] = []
     excluded: list[dict[str, str]] = []
     for node_id in sorted(set(scope_node_ids) | ({anchor_id} if anchor_id else set())):
@@ -1205,8 +1221,6 @@ def build_shortlist(
             excluded.append({"node_id": node_id, "reason": "no evidence record"})
             continue
         reason = _ineligibility_reason(node)
-        if reason is None and depth:
-            reason = _depth_comparison_reason(snapshot, node, lineage_id)
         if reason:
             excluded.append({"node_id": node_id, "reason": reason})
             continue
@@ -1228,16 +1242,16 @@ def build_shortlist(
                     {
                         "node_id": node_id,
                         "reason": f"three-seed mean is more than {margin} below the "
-                                  f"{'Anchor comparison' if depth else 'wave'} leader",
+                                  "wave leader",
                     }
                 )
     ranked = sorted(
         (item for item in eligible if item[0] in candidates),
         key=lambda item: (-item[1], *_simplicity_key(view, item[0])),
     )
-    offered = {node_id for node_id, _mean in (ranked if depth else ranked[:5])}
+    offered = {node_id for node_id, _mean in ranked[:5]}
     already_excluded = {item["node_id"] for item in excluded}
-    for node_id, _mean in ([] if depth else ranked[5:]):
+    for node_id, _mean in ranked[5:]:
         # The list is capped at five, and every exclusion is explained.
         if node_id not in already_excluded:
             excluded.append(
@@ -1246,16 +1260,6 @@ def build_shortlist(
                     "reason": "outside the five statistically comparable nodes the protocol offers",
                 }
             )
-    if depth and depth['rotation_due']:
-        alternatives = offered.intersection(depth['children_by_anchor'].get(anchor_id, []))
-        depth['must_rotate'] = bool(alternatives)
-        if alternatives:
-            for node_id in sorted(offered - alternatives):
-                excluded.append({'node_id': node_id,
-                    'reason': 'current Anchor has more than 12 direct Children; select a qualified direct Child'})
-            offered = alternatives
-        else:
-            depth['rotation_blocker'] = 'no comparable, task-safe Child is within the score equivalence margin'
     # Selectability follows the list actually offered, not the pre-cap set.
     anchor_selectable = anchor_id in offered
     if anchor_id and not anchor_selectable and anchor_id not in {
@@ -1278,8 +1282,6 @@ def build_shortlist(
         "candidates": sorted(offered),
         "excluded": sorted(excluded, key=lambda item: item["node_id"]),
     }
-    if depth:
-        shortlist['depth_selection'] = depth
     return validate_payload("eligible_shortlist", shortlist, label="eligible shortlist")
 
 
@@ -1319,7 +1321,8 @@ def resolve_anchor(
     rejection: str | None = None
 
     if decision is None:
-        rejection = "no Anchor Selector decision was supplied"
+        rejection = ((shortlist.get('depth_selection') or {}).get('rotation_blocker')
+                     or "no Anchor Selector decision was supplied")
     else:
         try:
             payload = validate_anchor_decision(decision, shortlist, view)
@@ -1351,6 +1354,8 @@ def _anchor_rejection(
     candidates: Sequence[str],
 ) -> str | None:
     action = payload["action"]
+    if shortlist.get('window_selection') and action in {'start_anchor_trial', 'continue_anchor_trial'}:
+        return 'Anchor trials are retired; select or keep one formal Anchor at the window boundary'
     selected = payload["selected_anchor"]
     if action in {"select_anchor", "start_anchor_trial"}:
         if selected is None:
@@ -1359,7 +1364,7 @@ def _anchor_rejection(
             return f"selected node {selected} is outside the Eligible Shortlist"
     elif action == "keep_anchor":
         if not shortlist["current_anchor_selectable"]:
-            return "the current Anchor is dominated beyond the equivalence margin and cannot be kept"
+            return "the current Anchor is dominated, full, or outside the offered shortlist and cannot be kept"
         if selected not in (None, shortlist["current_anchor"]):
             return "keep_anchor cannot name a different node"
     elif selected is not None:
@@ -1389,12 +1394,22 @@ def _anchor_rejection(
     if action == 'continue_anchor_trial':
         if not trial:
             return 'there is no active Anchor trial to continue'
+        if any(len(children) >= depth['child_limit'] for children in depth['children_by_anchor'].values()):
+            return 'an Anchor trial root has reached the 12-Child limit; select_anchor must resolve the trial'
         if depth['trial_must_resolve']:
             return 'the two-round Anchor trial must now resolve to one Anchor'
         if not set(trial['anchors']).issubset(candidates):
             return 'both trial roots must remain eligible to continue'
     if action == 'keep_anchor' and trial:
         return 'resolve an Anchor trial with select_anchor, or explicitly continue it within its deadline'
+
+    target = shortlist['current_anchor'] if action == 'keep_anchor' else selected
+    potential_ids = {entry['node_id'] for entry in shortlist.get('potential_candidates', [])}
+    basis = payload.get('potential_basis')
+    if action in {'select_anchor', 'keep_anchor'} and target in potential_ids and not basis:
+        return 'selecting a potential candidate requires potential_basis'
+    if basis and not set(basis['evidence_node_ids']).issubset(view['nodes']):
+        return 'potential_basis cites unknown evidence nodes'
 
     allowed = set(candidates) | {shortlist["current_anchor"], shortlist["mean_leader"]}
     for entry in payload["rejected_candidates"]:
@@ -1410,13 +1425,17 @@ def _anchor_rejection(
 
 
 def _fallback_anchor(view: Mapping[str, Any], shortlist: Mapping[str, Any]) -> str | None:
-    ranked = sorted(
-        shortlist["candidates"],
-        key=lambda node_id: (
-            -(finite_float((view["nodes"][node_id].get("aggregate_score") or {}).get("macro_mean")) or float("-inf")),
-            *_simplicity_key(view, node_id),
-        ),
-    )
+    relaxed = {entry['node_id'] for entry in shortlist.get('potential_candidates', [])
+               if set(entry['waived_gates']) & {'task_safe', 'anchor_eligibility'}}
+    def ranking_key(node_id):
+        complexity, retained_count, identity = _simplicity_key(view, node_id)
+        simplicity = (complexity, identity) if shortlist.get('depth_selection') or shortlist.get('window_selection') else (complexity, retained_count, identity)
+        return (
+            node_id in relaxed,
+            -float(view['nodes'][node_id]['aggregate_score']['macro_mean']),
+            *simplicity,
+        )
+    ranked = sorted(shortlist['candidates'], key=ranking_key)
     if ranked:
         return ranked[0]
     return shortlist["current_anchor"]
@@ -1474,6 +1493,9 @@ def close_round(
     Called again with that decision it validates the result, applies it or the
     fallback, and advances Layer, wave, and stage state.
     """
+    if (snapshot['stage'] == 'research_in_depth' and not snapshot.get('pending_anchor_selection')
+            and snapshot.get('active_plan') and snapshot['active_plan']['round'] <= snapshot['round']):
+        return copy.deepcopy(snapshot)
     updated = advance(snapshot)
     if updated.get("locked"):
         raise CampaignError("the campaign is locked after hidden confirmation")
@@ -1487,6 +1509,27 @@ def close_round(
         # Discovery is a shallow screen. Its Top-8 and Top-4 gates are
         # deterministic, so no Anchor Selector is consulted here.
         return _advance_stage(_close_tickets(updated), view)
+
+    if updated['stage'] == 'research_in_depth' and not updated.get('pending_anchor_selection'):
+        if not round_complete(updated):
+            raise CampaignError('close-round cannot cancel unfinished window tickets')
+        updated = open_exploration_window(updated, view)
+        exploration.sync_tickets(updated)
+        lineage_id = updated['research_direction']['selected_lineage']
+        lineage = updated['lineages'][lineage_id]
+        counted = set(lineage['counted_children'])
+        children = [identity for identity in scope.get(lineage_id, []) if identity not in counted
+                    and view['nodes'].get(identity, {}).get('role') in {'improve', 'ablation'}]
+        lineage['counted_children'].extend(children)
+        lineage['children_used'] += len(children)
+        updated = _advance_stage(_close_tickets(updated), view)
+        window = exploration.selected_lineage(updated)['exploration_window']
+        if exploration.used(window) >= exploration.WINDOW_LIMIT:
+            try:
+                exploration.end_window(updated, view)
+            except ProtocolError as exc:
+                raise CampaignError(str(exc)) from exc
+        return updated
 
     if agent_decision is None:
         if updated.get('pending_anchor_selection'):
@@ -1684,7 +1727,7 @@ def _close_confirmation(
 
 
 def apply_human_action(
-    snapshot: Mapping[str, Any], action: Mapping[str, Any]
+    snapshot: Mapping[str, Any], action: Mapping[str, Any], *, evidence_view: Mapping[str, Any] | None = None
 ) -> dict[str, Any]:
     """Apply one human-only transition to the campaign.
 
@@ -1698,6 +1741,7 @@ def apply_human_action(
         raise CampaignError("the campaign is locked after hidden confirmation")
     name = payload["action"]
     handler = {
+        "select_anchor": lambda state, request: _human_select_anchor(state, request, evidence_view),
         "select_lineage": _human_select_lineage,
         "revise_research_brief": _human_revise_brief,
         "round_injection": _human_inject,
@@ -1716,6 +1760,91 @@ def apply_human_action(
         }
     )
     return updated
+
+
+def require_anchor_reselection(snapshot, view, *, allow_trial=False):
+    """Check a settled window boundary; human selection can close an open window."""
+    if snapshot.get('locked'):
+        raise CampaignError('the campaign is locked after hidden confirmation')
+    if snapshot['stage'] != 'research_in_depth' or snapshot['campaign_status'] != 'research_in_depth':
+        raise CampaignError('Anchor reselection is available only in Research in Depth')
+    if (not round_complete(snapshot) or snapshot.get('pending_anchor_selection')
+            or (snapshot.get('active_plan') or {}).get('round', 0) > snapshot['round']):
+        raise CampaignError('Anchor reselection requires a frozen round boundary')
+    lineage_id = snapshot['research_direction']['selected_lineage']
+    lineage = snapshot['lineages'][lineage_id]
+    window = lineage.get('exploration_window')
+    if not allow_trial and (not window or window['status'] != 'awaiting_selection'):
+        raise CampaignError('reselect-anchor requires an ended exploration window')
+    if window:
+        try:
+            exploration.require_settled(copy.deepcopy(snapshot), view)
+        except ProtocolError as exc:
+            raise CampaignError(str(exc)) from exc
+    return lineage_id
+
+
+def reselect_anchor(snapshot, view, shortlist, decision):
+    lineage_id = require_anchor_reselection(snapshot, view, allow_trial=not shortlist.get('window_selection'))
+    if (shortlist.get('window_selection') and shortlist['window_selection']['window_id'] !=
+            snapshot['lineages'][lineage_id]['exploration_window']['window_id']):
+        raise CampaignError('frozen shortlist belongs to another exploration window')
+    if not shortlist['candidates']:
+        raise CampaignError('no eligible window candidate; use human select_anchor or stop_research_in_depth')
+    if shortlist['current_anchor'] != snapshot['lineages'][lineage_id]['anchor']:
+        raise CampaignError('frozen reselection shortlist belongs to a different Anchor')
+    outcome = resolve_anchor(snapshot, view, shortlist, decision)
+    if outcome['anchor_trial']:
+        outcome['anchor_trial']['opened_round'] = int(snapshot['round']) + 1
+    updated = advance(snapshot)
+    _apply_anchor(updated, view, lineage_id, outcome, [])
+    entry = updated['lineages'][lineage_id]['anchor_history'][-1]
+    entry.update(source='selector', boundary_reselection=True, resolution_source=outcome['source'])
+    if shortlist.get('window_selection'):
+        entry['window_id'] = shortlist['window_selection']['window_id']
+        updated['lineages'][lineage_id]['anchor_trial'] = None
+        exploration.finish_window(updated, shortlist, outcome)
+    else:
+        exploration.open_window(updated)
+    return updated
+
+
+def _human_select_anchor(snapshot, action, view):
+    if view is None:
+        raise CampaignError('human select_anchor requires an evidence view')
+    lineage_id = require_anchor_reselection(snapshot, view, allow_trial=True)
+    selected = action.get('selected_anchor')
+    node = view['nodes'].get(selected)
+    if node is None:
+        raise CampaignError('human select_anchor requires a known selected_anchor')
+    reason = _depth_basic_reason(snapshot, node, lineage_id)
+    if reason:
+        raise CampaignError(f'human selected_anchor {selected}: {reason}')
+    if not snapshot['lineages'][lineage_id].get('exploration_window'):
+        exploration.open_window(snapshot)
+    exploration.require_settled(snapshot, view)
+    lineage = snapshot['lineages'][lineage_id]
+    previous = lineage['anchor']
+    comparison = exploration.paired_comparison(snapshot, view, selected, previous)
+    if not comparison['paired_complete'] or not comparison['task_safe']:
+        raise CampaignError('human selected_anchor must pass paired task safety against the formal Anchor')
+    reference = finite_float((view['nodes'].get(previous, {}).get('aggregate_score') or {}).get('macro_mean'))
+    if reference is None or reference - node['aggregate_score']['macro_mean'] > DEPTH_POTENTIAL_MARGIN + 1e-12:
+        raise CampaignError('human selected_anchor is outside the formal Anchor 0.03 band')
+    basis = action.get('potential_basis')
+    if reference - node['aggregate_score']['macro_mean'] > snapshot['settings']['anchor_equivalence_margin'] + 1e-12 and not basis:
+        raise CampaignError('human potential selection requires potential_basis')
+    if basis and set(basis['evidence_node_ids']) - set(view['nodes']):
+        raise CampaignError('human potential_basis cites unknown evidence')
+    shortlist = _build_window_shortlist(snapshot, view, lineage_id)
+    lineage['anchor'] = selected
+    lineage['anchor_trial'] = None
+    lineage['anchor_history'].append({'round': int(snapshot['round']), 'anchor': selected,
+        'promoted': selected != previous, 'source': 'human', 'reason': action.get('selection_rationale'),
+        'selector_action': 'select_anchor', 'active_anchors': [selected], 'anchor_trial': None,
+        'boundary_reselection': True, 'potential_basis': copy.deepcopy(basis),
+        'window_id': lineage['exploration_window']['window_id']})
+    exploration.finish_window(snapshot, shortlist, {})
 
 
 def _human_select_lineage(snapshot: dict[str, Any], action: Mapping[str, Any]) -> None:
@@ -1863,9 +1992,35 @@ def _human_nominate(snapshot: dict[str, Any], action: Mapping[str, Any]) -> None
 
 
 def register_plan(snapshot: Mapping[str, Any], work_plan: Mapping[str, Any]) -> dict[str, Any]:
+    active = snapshot.get('active_plan') or {}
+    if active.get('round') == work_plan['round']:
+        if active.get('plan_hash') != work_plan['plan_hash']:
+            raise CampaignError('cannot replace an already registered plan')
+        return copy.deepcopy(snapshot)
+    if active.get('round', 0) > snapshot['round']:
+        raise CampaignError('close the active batch before registering descendants')
+    if work_plan['round'] != snapshot['round'] + 1:
+        raise CampaignError('plan round does not match the current frozen boundary')
     updated = advance(snapshot)
     if updated.get("pending_anchor_selection"):
         raise CampaignError("close the open Anchor decision before starting a new round")
+    if updated['campaign_status'] == 'research_in_depth' and (updated.get('profile_epoch') or {}).get('baselined'):
+        try:
+            window = exploration.open_window(updated)
+            if work_plan.get('exploration_window_id') not in (None, window['window_id']):
+                raise CampaignError('plan targets a different exploration window')
+            exploration.register(updated, work_plan['tickets'])
+            window['ablation_mechanism_ids'] = sorted(set(window['ablation_mechanism_ids']) |
+                                                     set(work_plan.get('window_ablation_mechanisms', [])))
+            window['ablation_required'] = bool(window['ablation_mechanism_ids'])
+            window['ablation_requires_target'] = work_plan.get('window_ablation_requires_target', False)
+            lineage = exploration.selected_lineage(updated)
+            for ticket in work_plan['tickets']:
+                if ticket['kind'] == 'recovery':
+                    lineage.setdefault('recovery_registrations', {})[ticket['ticket_id']] = {
+                        'origin': ticket['recovery_origin'], 'node_id': None}
+        except ProtocolError as exc:
+            raise CampaignError(str(exc)) from exc
     updated["tickets"] = {ticket["ticket_id"]: dict(ticket) for ticket in work_plan["tickets"]}
     updated["slot_reservations"] = {}
     updated["active_plan"] = {
@@ -1915,12 +2070,16 @@ def complete_ticket(
     ticket["completed_seeds"] = sorted(
         int(seed) for seed in (completed_seeds if completed_seeds is not None else [])
     )
+    ticket['execution_started'] = True
+    exploration.sync_tickets(updated)
     if ticket.get("slot") is not None:
         updated["slot_reservations"].pop(str(ticket["slot"]), None)
 
     lineage = updated["lineages"].get(str(ticket["lineage_id"]))
     if lineage is None:
         return updated
+    if ticket_id in lineage.get('recovery_registrations', {}):
+        lineage['recovery_registrations'][ticket_id]['node_id'] = node_id
     if execution_status == "ok":
         lineage["recovery_target"] = None
         if updated["stage"] == "discovery" and ticket["kind"] == "recovery":

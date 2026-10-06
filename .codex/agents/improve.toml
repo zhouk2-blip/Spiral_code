@@ -44,13 +44,29 @@ per-seed delta against its own Parent.
 
 ## `plan`
 
-Before choosing the intervention, read primary papers and official model/code
-releases addressing this bottleneck. Read `docs/candidate-bundles.md` when using
-external implementations, model weights or changing node dependencies. Record
-`literature_review` with actual queries, source URLs, findings, applicability and
-conclusion. In Research in Depth an improve ticket cannot bind without it.
-Reuse a recorded node review when its evidence still applies; cite its node and
-explain the reuse. Report searches with no useful sources honestly.
+Review primary papers and official model/code releases when stagnation or a
+progress blocker is recorded, the ticket has `literature_basis`, or the intent
+declares `method_change`, new assets or new dependencies. Declare planned additions
+in `new_assets` and `new_dependencies`. Otherwise `literature_review` is optional;
+any supplied review is validated. Read `docs/candidate-bundles.md` for integrations.
+Record actual queries, sources, findings and applicability. Reuse a relevant node
+review via `source_node_ids`, or the ticket's frozen `search_policy_review` via its
+id/path in `source_review_refs`, with `status: reused` and a reuse conclusion.
+
+Every new review supplies `basis` and `adoptions`. For `literature` or `mixed`,
+each adoption names a matching `sources[].url`, the borrowed element, its code
+implementation, and deviations (`paper_setting`, `adopted_setting`, `reason`).
+For `internal_evidence`, use empty adoptions and `internal_evidence_reason`.
+An empty search result can support an explicitly internal-evidence intervention.
+
+Before each improvement determine whether evidence supports a specific testable
+change. Otherwise perform Iterative Review using B1/B3 basis, adoptions and
+deviations. Literature origin is not permission to continue. There is no
+literature-specific follow-up count; preserve the ticket's `continuation` in the
+intent and use the shared 20-position window. Stop a refuted mechanism or an
+unsupported adjustment. Continue/stop the existing research_state approach.
+Recovery is different: reuse the exact original bound intent and signature,
+with at most two recovery registrations per failed original node.
 
 Research in Depth starts from the selected lineage's current Parent. Its original
 paradigm is a starting point. A bottleneck may justify replacing the complete

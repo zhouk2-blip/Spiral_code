@@ -65,3 +65,24 @@
 这次是框架开发，没有运行真实 campaign、选择 lineage 或消耗真实 oracle 预算，也没有安装 TabPFN、TabICL 或宣称模型带来了分数提升。节点目前仍使用 Python 3.10；编译依赖需要兼容 wheel，依赖更高 Python 版本或不同硬件的模型仍需另行解决。
 
 训练数据来源和文献查询属于可审阅的记录。哈希保证使用的是哪些字节，不能证明不透明模型从未见过 benchmark 答案；查询记录也不等于协议自动重做过检索。本次保留 cooperative-Candidate 信任模型，并要求来源不清的模型不能被当作已证明无污染。
+
+## Dashboard 展示补充
+
+节点详情新增 Literature review 区块，沿用现有信息区块、来源列表和文本样式。展示已观察到的瓶颈、检索结论、论文或模型来源，以及各来源的发现和适用条件；查询词默认折叠。复用调查会标注 Reused literature review，并提供已有来源节点的跳转。没有找到有用来源的检索会如实显示空结果；卡片中的 recorded 表示 intent 中提交的记录。
+
+声明方法变化的节点还会显示原方法、拟采用的方法和原因；完整替换标为 Method replacement。旧节点没有对应记录时隐藏这些区块，切换节点会清除上一条内容。`dashboard/server.py` 的节点投影向实时视图和静态导出提供同一组字段，展示逻辑位于 `dashboard/static/app.js`，结构位于 `dashboard/static/index.html`。
+
+Dashboard 的专项验证如下，使用临时合成 campaign 和本地静态导出，没有推进真实实验：
+
+| 验证 | 结果 |
+| --- | --- |
+| `tests.test_dashboard`、`tests.test_export_site` | 29 项通过，1.141 秒 |
+| Firefox 无头浏览器检查 | 18 项断言通过，包含检索卡片、折叠查询、复用节点跳转、方法替换、旧节点清理、空结果和安全文本及链接展示 |
+| 实际页面截图检查 | 新区块与现有 inspector 样式一致 |
+| Python 编译、`git diff --check` | 通过 |
+
+复现后端及导出检查：
+
+```bash
+.evaluator-venv/bin/python -m unittest tests.test_dashboard tests.test_export_site -q
+```

@@ -96,7 +96,16 @@ const elements = {
   candidateMethod: document.getElementById("candidate-method"),
   candidatePair: document.getElementById("candidate-pair"),
   candidateReferences: document.getElementById("candidate-references"),
+  candidateLiteratureWrap: document.getElementById("candidate-literature-wrap"),
+  candidateLiteratureStatus: document.getElementById("candidate-literature-status"),
+  candidateLiterature: document.getElementById("candidate-literature"),
+  candidateLiteratureSources: document.getElementById("candidate-literature-sources"),
+  candidateLiteratureQueriesWrap: document.getElementById("candidate-literature-queries-wrap"),
+  candidateLiteratureQueries: document.getElementById("candidate-literature-queries"),
   candidateApproach: document.getElementById("candidate-approach"),
+  candidateMethodChangeWrap: document.getElementById("candidate-method-change-wrap"),
+  candidateMethodChangeTitle: document.getElementById("candidate-method-change-title"),
+  candidateMethodChange: document.getElementById("candidate-method-change"),
   candidateHypothesis: document.getElementById("candidate-hypothesis"),
   candidateHypothesisWrap: document.getElementById("candidate-hypothesis-wrap"),
   candidateFinding: document.getElementById("candidate-finding"),
@@ -169,6 +178,92 @@ function labelledBlocks(target, pairs) {
     block.append(lead, document.createTextNode(String(text)));
     target.append(block);
   });
+}
+
+function renderLiteratureReview(node) {
+  const review = node.literature_review;
+  elements.candidateLiteratureWrap.hidden = !review;
+  elements.candidateLiterature.replaceChildren();
+  elements.candidateLiteratureSources.replaceChildren();
+  elements.candidateLiteratureStatus.textContent = "";
+  elements.candidateLiteratureQueries.textContent = "";
+  elements.candidateLiteratureQueriesWrap.hidden = true;
+  if (!review) return;
+
+  const reused = review.status === "reused";
+  elements.candidateLiteratureStatus.textContent = reused
+    ? "Reused literature review"
+    : "Literature search recorded";
+  labelledBlocks(elements.candidateLiterature, [
+    ["Observed bottleneck", node.observed_bottleneck],
+    ["Conclusion", review.conclusion],
+  ]);
+  if (reused && Array.isArray(review.source_node_ids) && review.source_node_ids.length) {
+    const sources = document.createElement("p");
+    sources.className = "inspector-note";
+    sources.append(document.createTextNode("Reviews from "));
+    review.source_node_ids.forEach((nodeId, index) => {
+      if (index) sources.append(document.createTextNode(" · "));
+      if (state.snapshot?.nodes.some((candidate) => candidate.id === nodeId)) {
+        const button = document.createElement("button");
+        button.className = "text-button";
+        button.type = "button";
+        button.textContent = compactId(nodeId);
+        button.title = nodeId;
+        button.addEventListener("click", () => selectNode(nodeId));
+        sources.append(button);
+      } else {
+        sources.append(document.createTextNode(String(nodeId)));
+      }
+    });
+    elements.candidateLiterature.append(sources);
+  }
+
+  const references = Array.isArray(review.sources) ? review.sources : [];
+  references.forEach((reference) => {
+    const item = document.createElement("li");
+    const link = document.createElement("a");
+    const url = String(reference.url || "");
+    link.textContent = reference.title || url || "Untitled source";
+    if (/^https?:\/\//i.test(url)) {
+      link.href = url;
+      link.target = "_blank";
+      link.rel = "noreferrer";
+    }
+    item.append(link);
+    const body = document.createElement("div");
+    body.className = "finding-body";
+    labelledBlocks(body, [
+      ["Finding", reference.finding],
+      ["Applicability", reference.applicability],
+    ]);
+    item.append(body);
+    elements.candidateLiteratureSources.append(item);
+  });
+  if (!references.length && !reused) {
+    const note = document.createElement("li");
+    note.className = "reference-empty";
+    note.textContent = "No useful sources recorded for this search.";
+    elements.candidateLiteratureSources.append(note);
+  }
+
+  const queries = Array.isArray(review.queries) ? review.queries : [];
+  elements.candidateLiteratureQueriesWrap.hidden = !queries.length;
+  elements.candidateLiteratureQueries.textContent = queries.join("\n");
+}
+
+function renderMethodChange(node) {
+  const change = node.method_change;
+  elements.candidateMethodChangeWrap.hidden = !change;
+  elements.candidateMethodChange.replaceChildren();
+  if (!change) return;
+  elements.candidateMethodChangeTitle.textContent =
+    change.scope === "method_replacement" ? "Method replacement" : "Method change";
+  labelledBlocks(elements.candidateMethodChange, [
+    ["Previous method", change.previous_method],
+    ["Proposed method", change.proposed_method],
+    ["Reason", change.rationale],
+  ]);
 }
 
 //: The plan, before the run: the method this node builds on, and what it does
@@ -873,7 +968,9 @@ async function renderInspector() {
     ? `mechanism signature ${node.pair}`
     : "No mechanism signature recorded.";
   renderMethodReferences(node.method_references);
+  renderLiteratureReview(node);
   renderApproach(node);
+  renderMethodChange(node);
   renderFinding(node);
   renderMolecular(node.molecular);
   renderCandidateChecks(node.checks || []);

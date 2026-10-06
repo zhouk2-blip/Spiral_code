@@ -137,9 +137,8 @@ def node_checks(record: Mapping[str, Any]) -> list[Check]:
 def method_provenance(proposal: Mapping[str, Any]) -> list[dict[str, Any]]:
     """The Idea role's citations for the Method Lineage this node belongs to.
 
-    The protocol records them once, on the lineage, because every node in a
-    lineage inherits the same bound method. The viewer therefore reads them from
-    the lineage rather than expecting each node to repeat them.
+    The protocol records the starting method once on the lineage. Later C-stage
+    method changes and their research sources are shown separately on the node.
     """
     method_name = str(proposal.get("method_name") or "the bound method")
     references = []
@@ -226,6 +225,9 @@ def project_node(
         # new here. A node pre-registered before the field existed has only its
         # mechanism prose, which is carried separately rather than relabelled.
         "approach": intent.get("approach") or None,
+        "observed_bottleneck": str(intent.get("observed_bottleneck") or ""),
+        "literature_review": intent.get("literature_review") or None,
+        "method_change": intent.get("method_change") or None,
         "hypothesis": str(intent.get("mechanism") or ""),
         # The finding a person reads, and the audit trail behind it, kept apart.
         "finding_summary": activation.get("finding_summary") or None,

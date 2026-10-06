@@ -1,0 +1,113 @@
+# Research in Depth exploration windows
+
+An exploration window lies between two formal Anchor selections. Its lineage
+stores `exploration_window`: `window_id`, `opened_round`, `anchor`, `profile_epoch`,
+`limit: 20`, `registered_ticket_ids`, a ticket ledger, `status`, contribution
+obligations and the closing decision. Closed windows are retained in
+`exploration_history`. Existing runs open their first empty window at the next
+closed batch boundary; historical nodes are not retroactively charged or offered.
+
+## Planning and accounting
+
+Search Policy receives `exploration_window` with remaining positions, registered
+results and pending work, plus existing `research_state.approaches`. It chooses
+width, depth, routes and stopping; there are no per-Parent or per-route quotas.
+Twenty nodes is a ceiling, not a target. Each batch is an ordinary round with at
+most `execution_slot_count` admitted tickets. A later batch can use an evaluated,
+analyzed Parent; it cannot plan speculative descendants of unfinished work.
+
+`register_plan` reserves one position per distinct improve/ablation ticket ID,
+across all descendants. Replaying the same plan neither charges again nor resets
+running tickets. Failures count. Only cancellation before execution starts
+refunds a position; `slot_run.sh` durably marks the first execution attempt,
+including smoke. Repeated smoke/debug attempts on that ticket add no positions.
+Replication, baseline, replicas within a node, historical reuse, and in-ticket
+debugging do not spend positions. Oracle use continues to be accounted separately.
+
+Recovery nodes do not spend the twenty positions. At most two may be registered
+against an original failed node, across windows and recovery chains. They must
+reuse its exact bound Research Intent and mechanism signature; a new mechanism
+must be registered as a counted improve. Cancelled recovery reservations remain
+in the two-attempt audit allowance.
+
+## Continuation and Iterative Review
+
+A position whose Parent is not the formal Anchor requires `continuation`:
+`result_node_ids` (including that Parent), `interpretation`, `unresolved_obstacle`,
+`change`, `expected_observable`, `falsifier`, `testable_adjustment: true` and
+`hard_constraints_satisfied: true`. The falsifier must say what would refute the
+adjustment or stop the route. A refuted mechanism, no new testable adjustment,
+or unsatisfiable hard constraint ends the route. Update the existing approaches;
+do not invent a parallel route registry. Continuing an experiment does not confer
+formal Anchor eligibility.
+
+Before improving, ask whether evidence supports a concrete change. If not,
+perform Iterative Review before proposing the next experiment. Retain B1/B3:
+bottleneck-triggered reviews, exact basis/adoptions/deviations and frozen planning
+review reuse. A paper is not automatic permission to continue. There is no
+literature-specific two-follow-up allowance; continuation and the shared window
+budget govern bounded iteration. Legacy follow-up fields remain readable.
+
+## Closing and selection
+
+`close-round` still analyzes, curates and accounts for a batch, but neither selects
+an Anchor nor replenishes the window. Stale contribution evidence requires at
+least one relevant analyzed ablation/contribution attempt in the window, not in
+every batch. The agent chooses its batch; the last available positions cannot
+omit an outstanding obligation. An analyzed failed attempt counts as an attempt,
+not as evidence of contribution; its scientific uncertainty remains explicit.
+
+At a closed batch boundary Search Policy can return an empty portfolio with
+`window_end`: `reason` (`evidence_sufficient` or `no_supported_routes`),
+`evidence_node_ids`, `candidate_comparisons` (node_id/comparison),
+`evidence_sufficiency`, `deferred_questions`, and `remaining_uncertainty`.
+Explain sufficient paired evidence, not one unusually high score. For
+`no_supported_routes`, end, suspend or block every active approach. Running work
+cannot be cancelled to end a window. At twenty registered positions, selection
+becomes due after all work and analysis settle.
+
+Run `python3 scripts/graph_policy.py reselect-anchor --run-tag TAG` when the window
+is `awaiting_selection`. It freezes the shortlist and request context, exits 3
+until the named anchor_selector response exists, validates or falls back, and
+opens the next empty window without advancing the round. Retries reuse the frozen
+files and an already applied selection is a no-op. Human `select_anchor` remains
+available at a settled boundary without any full-Parent precondition. Human selection
+may recover a historical same-lineage node, but uses the same confirmed-mechanism,
+paired-safety and score-band gates; potential selection also requires
+`potential_basis`. Only human
+`stop_research_in_depth` stops the stage.
+
+The shortlist covers the formal Anchor and every research node produced in the
+window, including descendants and intermediates. Require complete three-seed
+results, valid receipts, confirmed mechanism and the same epoch. Derive task
+safety against the formal Anchor using same-seed task deltas: a material
+regression requires both a mean loss greater than the task margin and greater
+than twice the sample standard error of the paired differences. Missing pairs
+are ineligible. Historical Parent-relative fields are never rewritten.
+
+Compare means against the formal Anchor: within the configured equivalence
+margin (production 0.004), or within 0.03 with cited `potential_basis`
+(`potential_reason`, `next_experiment`, nonempty `evidence_node_ids`). Task safety
+cannot be waived. Parent-relative `anchor_eligibility` is not a separate gate.
+Potential entries expose `gap_to_anchor` for this gate; the legacy
+`gap_to_leader` and `mean_leader` remain descriptive, not admission thresholds.
+Fallback is highest mean, then lower source complexity, then node ID. New trials
+are disabled; existing frozen shortlists/decisions keep their old validator.
+Two consecutive windows retaining the same Anchor with no other eligible
+candidate emit `saturation_notice`, without stopping automatically.
+
+## Persistent account and migration
+
+There is no lifetime action or oracle admission ceiling. Old
+`research_action_limit` and `research_oracle_limit` settings are ignored on read.
+`admitted_actions`, `oracle_reserved`, `oracle_spent` and completed-action counts
+remain for reporting. Scheduled and stagnation progress reviews and the existing
+soft round warning remain unchanged. No account or route rename resets history.
+
+For SPIRAL2 at closed round 32, run `plan` to open window 1 on
+`n-1744a1494180`; the historical 23 Children spend zero positions. Answer the new
+search_policy request, including the already-due stagnation/bottleneck review,
+then repeat plan. The old `search_policy-06e8431eee4f` request is not reused because
+the context has changed. Do not run reselect-anchor until this window ends.
+Additional finalist replicas are not implemented; selection retains the frozen
+three-seed panel and reports residual multiple-candidate selection uncertainty.

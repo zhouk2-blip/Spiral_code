@@ -89,10 +89,15 @@ class ManagedCampaignTest(unittest.TestCase):
         action = h.repo / 'human.json'
         write_json(action, {'action': 'select_lineage', 'selected_lineage': lineage, 'selection_rationale': 'Temporary fixture only.'})
         graph_policy.human_command(h.paths, action); h.run_rounds(1)
+        real_commit = graph_policy.commit
+        def interrupted(paths, snapshot, event, detail):
+            if event == 'round_planned':
+                raise RuntimeError('interrupted commit')
+            return real_commit(paths, snapshot, event, detail)
         # Create and answer policy/review requests before injecting a commit crash.
         while True:
             try:
-                with mock.patch.object(graph_policy, 'commit', side_effect=RuntimeError('interrupted commit')):
+                with mock.patch.object(graph_policy, 'commit', side_effect=interrupted):
                     graph_policy.plan_command(h.paths)
             except agents.PendingAgentDecision:
                 self.answer_requests(); continue
@@ -168,7 +173,7 @@ class ManagedCampaignTest(unittest.TestCase):
         h.run_rounds(1)
         real_commit = graph_policy.commit
         def interrupted(paths, snapshot, event, detail):
-            if event == 'round_closed':
+            if event == 'round_evidence_closed':
                 raise RuntimeError('interrupted before close commit')
             return real_commit(paths, snapshot, event, detail)
         with mock.patch.object(graph_policy, 'commit', side_effect=interrupted):
@@ -211,8 +216,9 @@ class ManagedCampaignTest(unittest.TestCase):
                     'progress': [{'kind': 'counterexample', 'source_nodes': [rejected],
                                   'finding': 'Execution did not establish the predicted intermediate benefit.'}],
                     'review': {'decision': 'combine', 'reason': 'Test the joint route under the declared compatibility conditions.'}}
-                for item in payload['portfolio']:
+                for index, item in enumerate(payload['portfolio']):
                     item['approach_id'] = 'a-alternative'
+                    item['mechanism_ids'] = [f'm-alternative-{index}']
                 item = payload['portfolio'][0]
                 item.update(mechanism_ids=['m-fixture-combination'], source_node_ids=[rejected, other],
                     combination={'source_node_ids': [rejected, other], 'compatibility': 'Fixture interfaces match.',

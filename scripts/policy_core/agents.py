@@ -14,6 +14,8 @@ import re
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
+from . import literature
+
 from . import (
     ProtocolError,
     canonical_hash,
@@ -173,6 +175,10 @@ _BUNDLED_SIGNATURE = re.compile(r"[+,&]|\band\b|\bplus\b", re.IGNORECASE)
 
 
 def _check_intent(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:
+    if context.get('recovery_intent'):
+        if dict(payload) != context['recovery_intent']:
+            raise AgentContractError('recovery must reuse the exact bound Research Intent and mechanism_signature')
+        return
     stage = context.get('stage') or (context.get('evaluation_conditions') or {}).get('stage')
     replacement = (payload.get('method_change') or {}).get('scope') == 'method_replacement'
     if replacement:
@@ -182,20 +188,15 @@ def _check_intent(payload: Mapping[str, Any], context: Mapping[str, Any]) -> Non
         if parent and parent not in payload['used_evidence_node_ids']:
             raise AgentContractError('method replacement must cite its actual code Parent and bottleneck evidence')
     review = payload.get('literature_review')
-    if context.get('require_literature_review') and not review:
+    if literature.review_required(payload, context) and not review:
         raise AgentContractError('Research-in-Depth improve requires a literature_review before intent binding')
-    if review:
-        if review['status'] == 'searched' and not review['queries']:
-            raise AgentContractError('a searched literature review must record its actual queries')
-        if review['status'] == 'reused':
-            ids = set(review['source_node_ids'])
-            if not ids or ids - _known_nodes(context):
-                raise AgentContractError('a reused literature review must cite known source nodes')
-            for nid in ids:
-                node = (context.get('evidence_view') or {}).get('nodes', {}).get(nid)
-                if node is not None and not (node.get('literature_review') or
-                                             (node.get('research_intent') or {}).get('literature_review')):
-                    raise AgentContractError('reused source node has no recorded literature review: ' + nid)
+    try:
+        if review:
+            literature.check_review(review, context, _known_nodes(context))
+        if context.get('continuation') and payload.get('continuation') != context['continuation']:
+            raise AgentContractError('intent must preserve the frozen continuation')
+    except ProtocolError as exc:
+        raise AgentContractError(str(exc)) from exc
     signature = str(payload.get("mechanism_signature") or "").strip()
     if not signature:
         raise AgentContractError(
@@ -408,6 +409,10 @@ def _check_blueprint(payload: Mapping[str, Any], context: Mapping[str, Any]) -> 
 
 
 def _check_curate(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:
+    for source in (payload.get('catalog_review') or {}).get('source_hashes', {}):
+        if re.search(r'(?:^|/)policy/research/[^/]+/CURRENT\.json$', Path(source).as_posix()):
+            raise AgentContractError(
+                'Curate source_hashes must cite an immutable research revision, not CURRENT.json')
     forbidden = {"selected_anchor", "anchor", "promote", "layer_status", "score"}
     intruders = sorted(forbidden & set(payload))
     if intruders:
@@ -438,6 +443,17 @@ def _check_curate(payload: Mapping[str, Any], context: Mapping[str, Any]) -> Non
 
 def _check_search_policy(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:
     known = _known_nodes(context)
+    if payload.get('window_end'):
+        from .exploration import check_end_decision
+        if payload['portfolio']:
+            raise AgentContractError('window_end requires an empty portfolio at a batch boundary')
+        check_end_decision(payload['window_end'], {'nodes': dict.fromkeys(known, {})})
+    elif context.get('exploration_window') and not payload['portfolio']:
+        raise AgentContractError('empty portfolio requires window_end, not just a blocker')
+    try:
+        literature.check_bottleneck_review(payload, context, known)
+    except ProtocolError as exc:
+        raise AgentContractError(str(exc)) from exc
     if known:
         invented = sorted(set(payload["cited_evidence_node_ids"]) - known)
         if invented:
@@ -459,7 +475,7 @@ def _check_search_policy(payload: Mapping[str, Any], context: Mapping[str, Any])
 def _check_anchor_decision(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:
     shortlist = context.get("eligible_shortlist") or {}
     candidates = set(shortlist.get("candidates") or [])
-    if shortlist.get('depth_selection') or payload['action'] in {'start_anchor_trial', 'continue_anchor_trial'}:
+    if shortlist.get('depth_selection') or shortlist.get('window_selection') or payload['action'] in {'start_anchor_trial', 'continue_anchor_trial'}:
         from .campaign import validate_anchor_decision
         try:
             validate_anchor_decision(payload, shortlist, {

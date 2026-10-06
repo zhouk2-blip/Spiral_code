@@ -39,12 +39,11 @@ B. Development
 C. Research in Depth
    no Blueprint; the agent regenerates its search policy every round
    portfolio width follows the assigned GPUs
-   reconsider earlier good Children; rotate after more than 12 direct Children
-   optional two-Anchor exploration, resolved within two rounds
-   a human stops the stage and nominates one Algorithm Node
-                  |
-   hidden confirmation on three withheld seeds, then the campaign locks
-```
+   explore at most 20 new research nodes per window, with agent-chosen width/depth
+   close batches without Anchor selection; select once at the window boundary
+   no lifetime research ceiling; only a human stops the stage
+
+
 
 ## Design documents
 

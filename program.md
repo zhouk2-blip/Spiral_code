@@ -180,22 +180,30 @@ branch; upload retries use the archive without evaluation.
 
 `python3 scripts/graph_policy.py close-round --run-tag RUN_TAG`
 
-This dispatches `curate`, freezes the Eligible Shortlist, dispatches
+In Development this dispatches `curate`, freezes the Eligible Shortlist, dispatches
 `anchor_selector`, applies the decision or the deterministic fallback, advances
 Layer and stage state, and writes the round report under
 `runs/RUN_TAG/policy/reports/`. Both dispatches use the same exit-3
 request-and-response handshake as `plan`. The selector also receives the current
-Curate report while retaining the round's catalog pin. The close result reports
+Curate report while retaining the round's catalog pin. Research-in-Depth batch
+close dispatches Curate but not the Anchor Selector. The close result reports
 any pending catalog review; a subsequent plan resumes it before new work.
 
-In Research in Depth the frozen shortlist also includes prior qualifying direct
-Children of the current Anchor. More than 12 unique direct Children requires
-rotation when a comparable, task-safe Child exists. A selector may start a
-two-Anchor trial with explicit score, potential and next-experiment evidence.
-The next Search Policy receives both roots and must admit work on each inside
-the existing capacity. At the first trial close the selector may continue the
-same roots or resolve early; the second close must retain one root or Child.
-Read `status` and the round report's `anchor_exploration` for persisted counters.
+Research in Depth uses exploration windows of at most 20 registered improve/ablation
+nodes across all descendants. Batches obey only execution-slot capacity; there
+are no width, depth or route quotas. Read `exploration_window` and existing
+`research_state.approaches`. A non-Anchor Parent requires structured `continuation`
+with result citations, interpretation, obstacle, concrete change, expected
+observable and falsifier, plus true `testable_adjustment` and
+`hard_constraints_satisfied`. Stop refuted or unsupported routes. Read
+`docs/exploration-windows.md` for exact fields, counting and boundary handshakes.
+
+close-round curates and records a batch without selecting or resetting the window.
+At an ended window, run `python3 scripts/graph_policy.py reselect-anchor --run-tag RUN_TAG`.
+Answer its exit-3 request, repeat the command, then run plan for the new window.
+Selection is frozen and idempotent, without advancing round. Human select_anchor
+requires a settled boundary but no full-Parent condition. For a migrated run at
+closed round 32, plan opens the first empty window; do not reselect prematurely.
 
 Already frozen pending shortlists and their responses keep their original
 contract. These additions take effect when the next shortlist is constructed;
@@ -211,7 +219,7 @@ dossiers with `graph_policy.py dossiers --run-tag RUN_TAG` and wait.
 
 Apply a decision with
 `graph_policy.py human --run-tag RUN_TAG --input action.json`. The actions are
-`select_lineage`, `revise_research_brief`, `round_injection`, `adjust_budget`,
+`select_lineage`, `select_anchor`, `revise_research_brief`, `round_injection`, `adjust_budget`,
 `acknowledge_saturation`, `stop_research_in_depth`, and `nominate_final_node`.
 Nothing else may enter or leave Research in Depth, and no automatic rule stops
 it.
@@ -263,7 +271,11 @@ formal replicas.
 
 In Research in Depth, the selected lineage is the starting algorithm and ancestry.
 The Agent may change or replace its method from observed bottlenecks, retaining
-single-Parent history and lifetime investment. Every new improve intent records
-external literature searches or justified reuse of recorded node reviews before
-binding. Whole-method replacements record their scope, previous/proposed methods
-and reason; measured effects belong to that joint intervention.
+single-Parent history and lifetime investment. Literature review is triggered by
+stagnation, a progress blocker, a literature-based portfolio position, method
+change or new external assets/dependencies. Stagnation requires a planning
+`bottleneck_review` first; mapped positions inherit it and improve can reuse its
+id/path. New reviews record basis, exact adoptions and deviations. Iterative Review and structured continuation bound multi-step research
+inside the shared window; there is no literature-specific follow-up count. See the improve/search_policy
+contracts for field definitions. Whole-method replacements record their scope,
+previous/proposed methods and reason; effects belong to that joint intervention.

@@ -187,6 +187,9 @@ class Ledger:
         return {
             "scope": scope,
             "nodes": nodes,
+            "replicas": {node_id: {str(seed): replica for seed in snapshot['settings']['search_seeds']
+                if (replica := self._load_replica(node_id, seed)) is not None} for node_id in nodes}
+                if snapshot['stage'] == 'research_in_depth' else {},
             "by_lineage": {key: sorted(value) for key, value in by_lineage.items()},
             "observations": self._load_all(self.observations_dir, "n-*.json", "node_id"),
             "clusters": self._load_all(self.clusters_dir, "c-*.json", "cluster_id"),

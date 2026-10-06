@@ -22,7 +22,7 @@ The request's `context` holds:
 | `global_objective` | what the campaign is for and how a node is ranked. When there is no Research Brief, this and the lineage's evidence are your direction |
 | `selected_lineage` | the lineage a human opened; every `parent_node_id` must belong to it |
 | `current_anchor` | the node this round builds on |
-| `anchor_exploration` | active Anchor roots, cumulative Child counts and any two-round trial with its remaining rounds |
+| `exploration_window` | window identity, remaining positions, registered nodes, pending work and contribution obligation |
 | `optional_research_brief` | the human's persistent guidance, or absent when they supplied none |
 | `must_preserve` | validated hard constraints the human set, or an empty list |
 | `evidence_view.nodes` | relevant compact nodes; all legal source IDs and full artifact paths are in `evidence_index` |
@@ -44,15 +44,14 @@ state files for it: the task and the legal history index are in this request, an
 snapshot holds human audit records that are deliberately not planning input.
 Every `parent_node_id` you name must belong to `selected_lineage`.
 
-During `anchor_exploration.trial`, allocate at least one admitted investigation
-to each of its two `active_anchors`. Work inside the existing slot capacity:
-positions beyond that capacity are not admitted and cannot cover a branch.
-Use either trial root as the code Parent; a recovery may instead repair a direct
-Child of that root. Replication alone does not explore a branch. Inspect both
-root dossiers and `catalog.contribution_gaps_by_anchor`, and satisfy each
-branch's applicable contribution probes. The roots stay fixed until round-close
-selection; the trial ends after at most two rounds. Keep one code Parent per
-Child and account for all positions under the same lineage budget.
+Research in Depth uses exploration windows of at most 20 registered improve/ablation
+nodes across all descendants. Batches obey only execution-slot capacity; there
+are no width, depth or route quotas. Read `exploration_window` and existing
+`research_state.approaches`. A non-Anchor Parent requires structured `continuation`
+with result citations, interpretation, obstacle, concrete change, expected
+observable and falsifier, plus true `testable_adjustment` and
+`hard_constraints_satisfied`. Stop refuted or unsupported routes. Read
+`docs/exploration-windows.md` for exact fields, counting and boundary handshakes.
 
 Most campaigns run with no Research Brief. That is not a gap to fill. Derive your
 direction from `global_objective` and the lineage's accumulated evidence, and
@@ -68,9 +67,31 @@ records past campaign evidence; it is not the complete research search space.
 Use applicable sources to propose a component change, joint intervention or
 whole-method replacement. In Research in Depth the selected lineage supplies the
 starting algorithm and ancestry; its initial paradigm does not bind future methods.
-Method replacement preserves the selected lineage's history and lifetime budget.
+Method replacement preserves the selected lineage's history and persistent account.
 Read `docs/candidate-bundles.md` for external assets and node dependency operations.
-Each new improve plan records its literature review before binding.
+When `require_bottleneck_review` is true (stagnation or a recorded progress
+blocker), first produce `bottleneck_review`: `review_id`, optional artifact
+`path`, `observed_bottleneck` (summary, evidence_node_ids and measured metrics),
+actual `queries`, and `sources` (title, HTTPS url, finding, applicability).
+For each `candidate_methods` entry give `method`, matching `source_urls`, the
+paper's specific bottleneck-solving `required_elements`, and one-based
+`portfolio_positions` (empty for a method deferred this round). Mapped positions
+carry `literature_basis: {review_ref, method}`. The frozen review reaches improve
+tickets and can be reused there. See the existing r31 literature-review.json and
+r32 external-method-review.md pattern: source finding, bounded applicability and
+explicit adaptations, without treating a paper's score as campaign evidence.
+
+Literature is otherwise required for an improve intent introducing a method
+change, external asset or dependency; routine internal refinements may omit it.
+Record exact adopted elements and deviations as specified in the improve contract.
+Before each improvement determine whether evidence supports a specific testable
+change. Otherwise perform Iterative Review using B1/B3 basis, adoptions and
+deviations. Literature origin is not permission to continue. There is no
+literature-specific follow-up count; preserve the ticket's `continuation` in the
+intent and use the shared 20-position window. Stop a refuted mechanism or an
+unsupported adjustment. Continue/stop the existing research_state approach.
+Recovery is different: reuse the exact original bound intent and signature,
+with at most two recovery registrations per failed original node.
 
 ## What to do
 
@@ -80,18 +101,24 @@ Each new improve plan records its literature review before binding.
    evidence actually supports.
 2. Write `policy_summary`: what you are investigating this round and why the
    evidence points there. Cite nodes and clusters.
-3. Fill one portfolio position per available slot. The prior is half structural
+3. Fill up to one portfolio position per available slot; fewer or none can be appropriate. The prior is half structural
    methodology research, a quarter probe or ablation, a quarter conservative
    evidence-backed improvement. Depart from it freely when the evidence says so,
    and record the reason in `allocation_rationale`.
-4. Where `catalog.contribution_gaps` requests a probe, target that specific
+4. When stale contribution evidence exists, schedule at least one probe within the window, on that specific
    mechanism or interaction, on the appropriate Parent and profile. An unrelated
    ablation does not fill the gap. Positive, negative and no-material-effect
    conclusions can all be informative. Do not infer validity from a ticket label.
 5. Record the Round Injection disposition with a reason. An injection is
    advisory for one round and never reserves a position by itself.
 
-Return one `search_policy` JSON object.
+Return one `search_policy` JSON object. To end a window at a settled batch
+boundary, return an empty portfolio with `window_end`: reason
+(`evidence_sufficient` or `no_supported_routes`), result evidence_node_ids,
+candidate_comparisons, evidence_sufficiency, deferred_questions and
+remaining_uncertainty. Do not end on one high score. For no_supported_routes,
+transition all active approaches to ended/suspended/blocked. No lifetime action
+or oracle ceiling exists; accounts and due progress reviews remain.
 
 ## Oracle feedback frequency
 
@@ -146,7 +173,7 @@ one code Parent. Distinguish reusable findings from a new implementation requiri
 formal evaluation. Cross-lineage evidence retains source conditions and target
 Parent differences; success counts are not transferability proof.
 
-Read `account` and `review_due`; configuration supplies limits and review cadence.
+Read `account` and `review_due`; configuration supplies review cadence, not lifetime ceilings.
 At a review point return a reasoned `research_updates.review`: continue, validate,
 alternative, prerequisite, combine, suspend, redirect or blocked. Progress can be
 performance or sourced learning: counterexample, condition, measurement or control.
@@ -155,6 +182,7 @@ If contribution_gaps contains a composition_review task, the Anchor's retained
 mechanisms are not established. Request catalog inspection and preserve that
 obstacle; an empty list of known components does not clear contribution coverage.
 Catalog inspection and experimental contribution tests have separate evidence.
-A recommendation to continue does not authorize budget admission. If no valid
-route fits, return an empty portfolio with a blocked review requesting a human
-decision. Never choose a lineage, change global constraints or stop the campaign.
+A recommendation to continue does not authorize window admission. If no valid
+route remains, return an empty portfolio with the sourced no_supported_routes
+window_end and close the active approaches. Never choose a lineage, change global
+constraints or stop the campaign; only a human stops Research in Depth.

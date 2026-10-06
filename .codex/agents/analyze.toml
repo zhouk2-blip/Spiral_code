@@ -61,6 +61,14 @@ has no Parent; report that comparison as unavailable. `context.node_id` is the n
 
 Return one `analysis_report` JSON object.
 
+When the intent's literature review has `basis: literature` or `mixed`, inspect
+every adoption separately: cite implementation and measured evidence showing
+whether its borrowed element actually operated, and explain how recorded
+deviations limit the inference. Put this audit in `implementation_receipt` and
+the outcome in `finding_summary`. Audit the registered continuation's change,
+observable and falsifier; distinguish mechanism activation from score success.
+Identify any justified remaining iteration, or explain why the route must stop.
+
 ## The two findings
 
 Your report carries two accounts of the same result, for two different readers.

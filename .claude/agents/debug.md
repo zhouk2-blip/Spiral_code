@@ -50,11 +50,19 @@ Write your JSON to the `response_path` the brief names.
 2. Make the smallest change that resolves it.
 3. Preserve the method identity and the bound mechanism exactly.
 
-In `plan`, return one `research_intent` whose `mechanism` is the repair.
+In Research in Depth, if `context.recovery_intent` is supplied, return that exact
+original bound Research Intent, including its mechanism signature and provenance.
+Do not rewrite its mechanism or approach to describe the repair. Explain the
+minimal repair in the implementation acknowledgement and subsequent analysis.
+Each failed original node permits at most two recovery nodes across all windows;
+recovery chains cannot reset that allowance. Recovery does not spend window
+research positions, but a new mechanism must be a counted improve ticket.
+
+Otherwise, in `plan`, return one `research_intent` whose `mechanism` is the repair.
 After binding, use the returned `apply` brief to edit
 the entrypoint and any required files in `focus.artifacts.candidate_directory`; finish with `implemented_intent: ...`.
 
-Its `approach` describes the repair honestly. `method_basis` is the node being
+For that non-window repair intent, `approach` describes the repair honestly. `method_basis` is the node being
 repaired, and how its algorithm works, unchanged by you. `novelty` is the repair
 itself, and it should say plainly that this is a recovery rather than a new
 mechanism, because that is what a reader of the dashboard needs to know.

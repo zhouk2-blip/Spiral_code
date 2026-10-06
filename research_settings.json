@@ -3,8 +3,6 @@
   "catalog_review_interval_rounds": 3,
   "stage_boundary_review": true,
   "require_semantic_review": true,
-  "research_action_limit": 96,
-  "research_oracle_limit": 432000,
   "progress_review_interval_actions": 8,
   "stagnation_review_actions": 4,
   "max_goal_dependency_depth": 4,
