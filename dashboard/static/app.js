@@ -533,19 +533,29 @@ async function loadSnapshot(runTag) {
   return loadJson(`${staticDataRoot()}/${encodeURIComponent(tag)}/state.json`);
 }
 
+// An export never changes under the page, so each node file is fetched once.
+const staticDetails = new Map();
+
+function cachedNodeDetail(runTag, nodeId) {
+  return staticDetails.get(`${runTag}/${nodeId}`) || null;
+}
+
 async function loadNodeDetail(runTag, nodeId) {
   if (!STATIC_SITE) {
     return loadJson(
       `/api/node?run_tag=${encodeURIComponent(runTag)}&node_id=${encodeURIComponent(nodeId)}`,
     );
   }
-  if (STATIC_SITE.inline) {
-    const detail = window.HACO_STATIC_DATA?.runs?.[runTag]?.nodes?.[nodeId];
-    if (detail) return detail;
+  const cached = cachedNodeDetail(runTag, nodeId);
+  if (cached) return cached;
+  let detail = STATIC_SITE.inline ? window.HACO_STATIC_DATA?.runs?.[runTag]?.nodes?.[nodeId] : null;
+  if (!detail) {
+    detail = await loadJson(
+      `${staticDataRoot()}/${encodeURIComponent(runTag)}/nodes/${encodeURIComponent(nodeId)}.json`,
+    );
   }
-  return loadJson(
-    `${staticDataRoot()}/${encodeURIComponent(runTag)}/nodes/${encodeURIComponent(nodeId)}.json`,
-  );
+  staticDetails.set(`${runTag}/${nodeId}`, detail);
+  return detail;
 }
 
 async function fetchSnapshot({ preserveSelection = true } = {}) {
@@ -977,6 +987,15 @@ function selectNode(nodeId) {
   renderInspector();
 }
 
+function renderNodeSections(node) {
+  renderMethodReferences(node.method_references);
+  renderLiteratureReview(node);
+  renderApproach(node);
+  renderMethodChange(node);
+  renderFinding(node);
+  renderMolecular(node.molecular);
+}
+
 async function renderInspector() {
   const node = state.snapshot?.nodes.find(
     (candidate) => candidate.id === state.selectedNodeId,
@@ -1005,6 +1024,7 @@ async function renderInspector() {
   elements.candidateRound.textContent = laterTickets.length
     ? `${provenanceText(node)} (re-evaluated by ${laterTickets.join(", ")})`
     : provenanceText(node);
+  elements.candidateRound.title = elements.candidateRound.textContent;
   elements.candidateBranch.textContent = node.branches?.join(" · ") || "—";
   elements.candidateArtifact.textContent = node.artifact_dir || "not finalized";
   elements.candidateTrust.textContent = node.research_trust || "not recorded";
@@ -1013,12 +1033,15 @@ async function renderInspector() {
   elements.candidatePair.textContent = node.pair
     ? `mechanism signature ${node.pair}`
     : "No mechanism signature recorded.";
-  renderMethodReferences(node.method_references);
-  renderLiteratureReview(node);
-  renderApproach(node);
-  renderMethodChange(node);
-  renderFinding(node);
-  renderMolecular(node.molecular);
+  // A static export keeps these sections in the node's own file, so they are
+  // drawn again, complete, once that file has loaded.
+  const runTag = state.snapshot?.run_tag;
+  const cached = runTag ? cachedNodeDetail(runTag, node.id) : null;
+  renderNodeSections({ ...node, ...(cached || {}) });
+  if (STATIC_SITE && !cached) {
+    elements.candidateFindingHeadline.textContent = "Loading…";
+    elements.molecularHeadline.textContent = "Loading…";
+  }
   renderCandidateChecks(node.checks || []);
 
   // A live refresh re-reads the detail every few seconds. Only a genuine change
@@ -1030,7 +1053,6 @@ async function renderInspector() {
     elements.candidateLog.textContent = "Loading bounded log tail…";
   }
 
-  const runTag = state.snapshot?.run_tag;
   if (!runTag) {
     state.detailNodeId = null;
     setSeedTableMessage("No campaign is selected.");
@@ -1041,6 +1063,7 @@ async function renderInspector() {
     const detail = await loadNodeDetail(runTag, node.id);
     if (state.selectedNodeId !== node.id) return;
     state.detailNodeId = node.id;
+    renderNodeSections({ ...node, ...detail, checks: node.checks });
     renderSeedScores(detail.replicas || []);
     renderTaskRows(detail.tasks || []);
     elements.candidateLog.textContent = formatLogTail(detail.logs);
@@ -1049,6 +1072,10 @@ async function renderInspector() {
       setSeedTableMessage(`Could not load seed results: ${error.message}`);
       setTaskTableMessage(`Could not load the per-task result: ${error.message}`);
       elements.candidateLog.textContent = `Could not load logs: ${error.message}`;
+      if (STATIC_SITE) {
+        elements.candidateFindingHeadline.textContent = `Could not load this node: ${error.message}`;
+        elements.molecularHeadline.textContent = "";
+      }
     }
   }
 }

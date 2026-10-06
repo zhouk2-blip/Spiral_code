@@ -46,6 +46,7 @@ from scripts.policy_core import (  # noqa: E402
     catalog_maintenance,
     literature,
     close_recovery,
+    site_publication,
 )
 
 
@@ -1217,6 +1218,13 @@ def _injection_disposition(
     return {**dict(disposition), "injection_id": injection["injection_id"]}
 
 
+def _publish_site_after_close(paths: Paths, payload: dict[str, Any]) -> dict[str, Any]:
+    """A closed round republishes the research site, outside the campaign lock."""
+    if not payload.get('already_closed'):
+        payload['site_publication'] = site_publication.launch(paths.repo)
+    return payload
+
+
 def close_round_command(paths: Paths) -> dict[str, Any]:
     """Close the wave or round: Curate, shortlist, Anchor Selector, next Anchor.
 
@@ -1980,7 +1988,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "bind-intent": lambda: bind_intent_command(paths, args.ticket, args.input),
             "bind-blueprint": lambda: bind_blueprint_command(paths, args.ticket, args.input),
             "record": lambda: record_command(paths, args.ticket, args.input),
-            "close-round": lambda: close_round_command(paths),
+            "close-round": lambda: _publish_site_after_close(paths, close_round_command(paths)),
             'repair-close-review': lambda: repair_close_review_command(paths, args.round, args.reason),
             "reselect-anchor": lambda: reselect_anchor_command(paths),
             "human": lambda: human_command(paths, args.input),

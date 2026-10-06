@@ -3,10 +3,13 @@
 # Usage: publish_site.sh [--dry-run] [export_site.sh options...]
 #
 # The site checkout (SPIRAL_SITE_DIR, default ./site) is a clone of
-# SPIRAL_SITE_REMOTE; it is cloned on first use. An export that changes nothing
-# but the generation timestamp is discarded, so a daily schedule only commits
-# when the research record actually moved. A commit whose push failed is pushed
-# on the next run. --dry-run exports and prints the change without committing.
+# SPIRAL_SITE_REMOTE; it is cloned on first use. `graph_policy.py close-round`
+# runs this after every closed round, and the daily schedule catches up on
+# anything a failed run missed. An export that changes nothing but the
+# generation timestamp is discarded, so only a moved research record commits.
+# A commit whose push failed is pushed on the next run. --dry-run exports and
+# prints the change without committing. The record is published per node;
+# --inline (one site-data.js) is refused because it outgrows GitHub's file limit.
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -21,6 +24,9 @@ export_args=()
 for arg in "$@"; do
   case "$arg" in
     --dry-run) dry_run=1 ;;
+    --inline)
+      echo "publish_site: --inline writes one site-data.js over GitHub's 100 MB file limit; publish the per-node export" >&2
+      exit 2 ;;
     --title|--title=*) site_title="" ; export_args+=("$arg") ;;
     *) export_args+=("$arg") ;;
   esac
@@ -34,9 +40,10 @@ if [ ! -d "$site_dir/.git" ]; then
   git clone --quiet --branch "$site_branch" "$site_remote" "$site_dir"
 fi
 
-# One publisher at a time: a scheduled run must not race a manual one.
+# One publisher at a time. A round close waits for a running publish rather than
+# skipping, so the newest round is exported after the older one finishes.
 exec 9>"$site_dir/.git/publish_site.lock"
-flock -n 9 || { log "another publish is running; skipping"; exit 0; }
+flock -w "${SPIRAL_SITE_LOCK_WAIT:-1500}" 9 || { log "another publish held the lock too long; skipping"; exit 0; }
 
 site_git() { git -C "$site_dir" "$@"; }
 
@@ -50,6 +57,13 @@ if ! site_git merge --ff-only --quiet "origin/$site_branch" 2>/dev/null; then
 fi
 
 bash "$script_dir/export_site.sh" --out "$site_dir" ${export_args[@]+"${export_args[@]}"}
+
+# GitHub rejects any file over 100 MB, and once committed it blocks every push.
+oversized="$(find "$site_dir" -path "$site_dir/.git" -prune -o -type f -size +95M -print)"
+if [ -n "$oversized" ]; then
+  log "refusing to commit files over 95 MB: $oversized" >&2
+  exit 1
+fi
 
 # Every export restamps generated_at (site-config.js and each state.json) and
 # index.html pins its assets to a digest over that stamp; none of that alone is

@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from dashboard import export_site, server
+from scripts.policy_core import site_publication
 from tests import fixtures
 from tests.test_dashboard import publish_evaluator_summary
 
@@ -65,6 +68,21 @@ class ExportSiteTest(unittest.TestCase):
         self.assertEqual(detail["replicas"], live["replicas"])
         self.assertEqual(detail["molecular"], live["molecular"])
 
+    def test_inspector_fields_live_in_the_node_file_not_the_tree_index(self) -> None:
+        node_id = self._finalize_one_node()
+        export_site.export_site(self.repo, self.out)
+        state = json.loads((self.out / "data" / "view" / "state.json").read_text("utf-8"))
+        detail = json.loads(
+            (self.out / "data" / "view" / "nodes" / f"{node_id}.json").read_text("utf-8")
+        )
+        live = server.collect_node_detail(self.repo, "view", node_id)
+        for node in state["nodes"]:
+            self.assertFalse(set(export_site.INSPECTOR_NODE_KEYS) & set(node), node["id"])
+            self.assertIn("round", node)
+        for key in set(export_site.INSPECTOR_NODE_KEYS) - set(export_site.OPERATIONAL_DETAIL_KEYS):
+            self.assertEqual(detail[key], live[key], key)
+        self.assertFalse(set(export_site.RAW_DETAIL_KEYS) & set(detail))
+
     def test_keep_logs_retains_the_bounded_tail(self) -> None:
         node_id = self._finalize_one_node()
         export_site.export_site(self.repo, self.out, keep_logs=True)
@@ -115,6 +133,43 @@ class ExportSiteTest(unittest.TestCase):
             export_site.export_site(self.repo, self.out, run_tags=["missing"])
         with self.assertRaises(SystemExit):
             export_site.export_site(self.repo, self.out, default_run="missing")
+
+
+class SitePublicationTest(unittest.TestCase):
+    def setUp(self) -> None:
+        handle = tempfile.TemporaryDirectory()
+        self.addCleanup(handle.cleanup)
+        self.repo = Path(handle.name)
+        patcher = mock.patch.dict(os.environ, {"SPIRAL_SITE_PUBLISH": "1"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop("SPIRAL_SITE_DIR", None)
+
+    def _publisher(self, body: str) -> None:
+        script = self.repo / "scripts" / "publish_site.sh"
+        script.parent.mkdir(parents=True)
+        script.write_text(body, encoding="utf-8")
+
+    def test_a_repository_without_a_site_checkout_publishes_nothing(self) -> None:
+        self._publisher("touch published\n")
+        outcome = site_publication.launch(self.repo)
+        self.assertFalse(outcome["launched"])
+        self.assertFalse((self.repo / "published").exists())
+
+    def test_publication_can_be_disabled(self) -> None:
+        self._publisher("touch published\n")
+        (self.repo / "site" / ".git").mkdir(parents=True)
+        with mock.patch.dict(os.environ, {"SPIRAL_SITE_PUBLISH": "0"}):
+            self.assertFalse(site_publication.launch(self.repo)["launched"])
+        self.assertFalse((self.repo / "published").exists())
+
+    def test_a_closed_round_runs_the_publisher_and_reports_its_exit(self) -> None:
+        self._publisher("touch published\necho pushed\nexit 3\n")
+        (self.repo / "site" / ".git").mkdir(parents=True)
+        outcome = site_publication.launch(self.repo)
+        self.assertEqual(outcome, {"launched": True, "exit_code": 3, "log": ".scratch/publish_site.log"})
+        self.assertTrue((self.repo / "published").exists())
+        self.assertIn("pushed", (self.repo / ".scratch" / "publish_site.log").read_text("utf-8"))
 
 
 if __name__ == "__main__":

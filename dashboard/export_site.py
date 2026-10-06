@@ -13,6 +13,10 @@ Build slots, resource pools, event streams, integrity findings, run logs, and
 implementation receipts are stripped here so the published page centres on the
 discovery tree, the best lineage, each node's method, and its molecular result.
 
+Like the experiment archive, the record is split per node. ``state.json`` holds
+only what draws, searches and labels the tree; everything the inspector shows
+for one node lives in ``nodes/NODE.json`` and loads when that node is opened.
+
 Usage::
 
     python3 dashboard/export_site.py --out site                 # every campaign
@@ -58,6 +62,24 @@ OPERATIONAL_DETAIL_KEYS = {
     "implementation_receipt": None,
     "checks": [],
 }
+# Read only by the inspector, so they travel in the node's own file.
+INSPECTOR_NODE_KEYS = (
+    "molecular",
+    "implementation_receipt",
+    "finding_summary",
+    "observed_bottleneck",
+    "literature_review",
+    "method_change",
+    "approach",
+    "method_references",
+    "method_thesis",
+    "method_tags",
+    "retained_mechanisms",
+    "per_task",
+    "seed_scores",
+)
+# Raw protocol records the page never reads; the experiment branches keep them.
+RAW_DETAIL_KEYS = ("research_intent", "activation_evidence", "observation")
 
 
 def sanitize_snapshot(snapshot: dict[str, Any], run_tags: list[str]) -> dict[str, Any]:
@@ -69,14 +91,17 @@ def sanitize_snapshot(snapshot: dict[str, Any], run_tags: list[str]) -> dict[str
     overview = dict(published.get("overview") or {})
     overview.update(OPERATIONAL_OVERVIEW_KEYS)
     published["overview"] = overview
-    for node in published.get("nodes") or []:
-        if isinstance(node, dict) and "checks" in node:
-            node["checks"] = []
+    published["nodes"] = [
+        {key: value for key, value in node.items() if key not in INSPECTOR_NODE_KEYS}
+        | ({"checks": []} if "checks" in node else {})
+        if isinstance(node, dict) else node
+        for node in published.get("nodes") or []
+    ]
     return published
 
 
 def sanitize_detail(detail: dict[str, Any], *, keep_logs: bool = False) -> dict[str, Any]:
-    published = dict(detail)
+    published = {key: value for key, value in detail.items() if key not in RAW_DETAIL_KEYS}
     for key, blank in OPERATIONAL_DETAIL_KEYS.items():
         if key == "logs" and keep_logs:
             continue

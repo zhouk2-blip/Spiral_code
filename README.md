@@ -154,7 +154,7 @@ bash scripts/dashboard.sh --run-tag NAME --port 8765
 # Static export of the research record, ready for GitHub Pages or a zip file.
 bash scripts/export_site.sh --out site                      # every campaign
 bash scripts/export_site.sh --out site --run-tag NAME --title "How SPIRAL found X"
-bash scripts/export_site.sh --out site --inline             # also opens from file://
+bash scripts/export_site.sh --out site --inline             # local file:// only
 ```
 
 The export runs the same projections as the live server once and writes them as
@@ -162,9 +162,13 @@ JSON next to a copy of the frontend, so the two never diverge. It keeps the
 discovery tree, the best lineage, each node's method and provenance, the finding,
 the molecular feature, and the five-task result. It strips the operations plane:
 build slots, resource pools, events, integrity findings, run logs, and
-implementation receipts (`--keep-logs` retains the bounded log tails). The `site/`
-directory is git-ignored; publish it from a separate repository, or serve it
-locally with `python3 -m http.server --directory site`.
+implementation receipts (`--keep-logs` retains the bounded log tails). Like the
+experiment archive, the record is split per node: `data/RUN_TAG/state.json` holds
+only what draws and searches the tree, including each node's round, ticket and
+exploration window, and `data/RUN_TAG/nodes/NODE.json` holds what the inspector shows,
+loaded when that node is opened. The `site/` directory is git-ignored; publish
+it from a separate repository, or serve it locally with
+`python3 -m http.server --directory site`.
 
 ```bash
 # Export, commit and push to the Pages repository (cloned into site/ on first use).
@@ -175,8 +179,14 @@ bash scripts/publish_site.sh --dry-run       # export and show the change, no co
 scrontab scripts/publish_site.scrontab       # log: .scratch/publish_site.log
 ```
 
-An export that only restamps `generated_at` is discarded, so the schedule commits
-only when the record moved; a commit whose push failed is pushed on the next run.
+Once the `site/` checkout exists, every successful `graph_policy.py close-round`
+also runs `publish_site.sh`, so the page follows the campaign round by round as
+the experiment branches do; its outcome is reported as `site_publication` and
+logged to `.scratch/publish_site.log`. A failed publish never fails the close.
+`SPIRAL_SITE_PUBLISH=0` disables it. An export that only restamps `generated_at`
+is discarded, so nothing commits unless the record moved; a commit whose push
+failed is pushed on the next run. `--inline` is refused for publication: one
+`site-data.js` outgrows GitHub's 100 MB file limit.
 `SPIRAL_SITE_DIR`, `SPIRAL_SITE_REMOTE`, `SPIRAL_SITE_BRANCH` and `SPIRAL_SITE_TITLE`
 override the checkout, the repository, the branch and the masthead title.
 
