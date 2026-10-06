@@ -108,6 +108,7 @@
                 <span id="node-search-status" class="visually-hidden" aria-live="polite"></span>
               </div>
               <div class="tree-actions">
+                <button id="order-button" class="text-button" type="button">Order: round</button>
                 <button id="expand-button" class="text-button" type="button">Expand all</button>
                 <button id="fit-button" class="text-button" type="button">Fit view</button>
               </div>
@@ -119,6 +120,7 @@
             <span><i class="legend-dot status-buggy"></i>Buggy</span>
             <span><i class="legend-dot status-retryable"></i>Retryable</span>
             <span><i class="legend-line"></i>Best lineage</span>
+            <span>R· round produced · W· exploration window</span>
             <span><i class="legend-ring device-cuda"></i>CUDA</span>
             <span><i class="legend-ring device-cpu"></i>CPU</span>
           </div>
@@ -170,6 +172,7 @@
             <dl class="candidate-facts">
               <div><dt>Device</dt><dd id="candidate-device">—</dd></div>
               <div><dt>Parent</dt><dd id="candidate-parent">—</dd></div>
+              <div><dt>Round</dt><dd id="candidate-round">—</dd></div>
               <div><dt>Lineage</dt><dd id="candidate-branch">—</dd></div>
               <div class="fact-ops"><dt>Artifacts</dt><dd id="candidate-artifact">—</dd></div>
               <div><dt>Research use</dt><dd id="candidate-trust">—</dd></div>

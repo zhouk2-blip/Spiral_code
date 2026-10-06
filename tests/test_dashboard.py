@@ -237,6 +237,37 @@ class DashboardTest(unittest.TestCase):
                 node["status"], server.STATUS_LABEL.get(node["status_key"], "UNKNOWN")
             )
 
+    def test_a_node_carries_the_round_of_its_ticket_and_none_without_one(self) -> None:
+        held = {ticket["node_id"]: ticket["ticket_id"]
+                for ticket in self.campaign.snapshot["tickets"].values() if ticket.get("node_id")}
+        snapshot = server.collect_snapshot(self.repo, "view")
+        self.assertTrue(held)
+        for node in snapshot["nodes"]:
+            if node["id"] in held:
+                self.assertEqual(node["ticket_id"], held[node["id"]])
+                self.assertEqual(node["round"], int(held[node["id"]][1:5]))
+            else:
+                self.assertIsNone(node["round"])
+                self.assertEqual(node["tickets"], [])
+
+    def test_provenance_keeps_the_creating_ticket_and_the_exploration_window(self) -> None:
+        root = server.policy_root(self.repo, "view")
+        events = root / "events.jsonl"
+        with events.open("a", encoding="utf-8") as handle:
+            for ticket in ("r0033-00-improve-L01", "r0035-00-replication-L01"):
+                handle.write(json.dumps({"event": "ticket_recorded", "round": 34,
+                    "detail": {"node_id": "n-0000000000aa", "ticket_id": ticket}}) + "\n")
+        lineages = {"L01": {
+            "exploration_history": [{"window_id": 1, "tickets": {
+                "r0033-00-improve-L01": {"node_id": "n-0000000000aa"}}}],
+            "exploration_window": {"window_id": 2, "tickets": {}},
+        }}
+        origin = server.node_provenance(root, {"lineages": lineages})["n-0000000000aa"]
+        self.assertEqual(origin["ticket_id"], "r0033-00-improve-L01")
+        self.assertEqual(origin["tickets"], ["r0033-00-improve-L01", "r0035-00-replication-L01"])
+        self.assertEqual(origin["round"], 33)
+        self.assertEqual(origin["window_id"], 1)
+
     def test_an_unknown_node_is_absent_rather_than_invented(self) -> None:
         self.assertIsNone(server.collect_node_detail(self.repo, "view", "n-000000000000"))
 

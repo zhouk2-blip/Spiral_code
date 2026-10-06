@@ -36,6 +36,17 @@ const { rankNodes } = window.HacoNodeSearch;
 // page then reads pre-rendered JSON instead of the live server; with `inline`
 // the same data arrives as window.HACO_STATIC_DATA so file:// works too.
 const STATIC_SITE = window.HACO_STATIC || null;
+const TREE_ORDER_KEY = "haco.treeOrder";
+const TREE_ORDERS = ["round", "score"];
+
+function storedTreeOrder() {
+  try {
+    const value = window.localStorage.getItem(TREE_ORDER_KEY);
+    return TREE_ORDERS.includes(value) ? value : "round";
+  } catch {
+    return "round";
+  }
+}
 
 const state = {
   snapshot: null,
@@ -50,6 +61,7 @@ const state = {
   searchResults: [],
   activeSearchIndex: 0,
   searchOpen: false,
+  treeOrder: storedTreeOrder(),
 };
 
 const elements = {
@@ -77,6 +89,7 @@ const elements = {
   tooltip: document.getElementById("tree-tooltip"),
   fitButton: document.getElementById("fit-button"),
   expandButton: document.getElementById("expand-button"),
+  orderButton: document.getElementById("order-button"),
   nodeSearch: document.querySelector(".node-search"),
   nodeSearchInput: document.getElementById("node-search-input"),
   nodeSearchClear: document.getElementById("node-search-clear"),
@@ -90,6 +103,7 @@ const elements = {
   candidateScore: document.getElementById("candidate-score"),
   candidateDevice: document.getElementById("candidate-device"),
   candidateParent: document.getElementById("candidate-parent"),
+  candidateRound: document.getElementById("candidate-round"),
   candidateBranch: document.getElementById("candidate-branch"),
   candidateArtifact: document.getElementById("candidate-artifact"),
   candidateTrust: document.getElementById("candidate-trust"),
@@ -167,6 +181,19 @@ function formatScore(value, digits = 4) {
 function compactId(value) {
   if (!value || value === "root") return value || "—";
   return String(value).slice(0, 10);
+}
+
+function roundTag(node) {
+  return Number.isInteger(node.round) ? `R${node.round}` : "R?";
+}
+
+// Where a node came from: its round, the ticket that produced it, and the
+// exploration window that ticket was registered in.
+function provenanceText(node) {
+  const parts = [Number.isInteger(node.round) ? `round ${node.round}` : "round not recorded"];
+  if (node.ticket_id) parts.push(node.ticket_id);
+  parts.push(node.window_id ? `window ${node.window_id}` : "no exploration window");
+  return parts.join(" · ");
 }
 
 function labelledBlocks(target, pairs) {
@@ -725,11 +752,20 @@ function buildVisibleTree(nodes) {
     if (copy !== parent) parent.children.push(copy);
   });
 
+  function byScore(left, right) {
+    return (finiteNumber(right.score) ?? -1) - (finiteNumber(left.score) ?? -1);
+  }
+  function byRound(left, right) {
+    return (
+      (left.round ?? Infinity) - (right.round ?? Infinity) ||
+      String(left.ticket_id || "").localeCompare(String(right.ticket_id || ""))
+    );
+  }
+  const primary = state.treeOrder === "score" ? byScore : byRound;
   function sortChildren(node) {
-    node.children.sort((left, right) => {
-      const scoreDelta = (finiteNumber(right.score) ?? -1) - (finiteNumber(left.score) ?? -1);
-      return scoreDelta || left.short_id.localeCompare(right.short_id);
-    });
+    node.children.sort(
+      (left, right) => primary(left, right) || left.short_id.localeCompare(right.short_id),
+    );
     node.children.forEach(sortChildren);
   }
   sortChildren(root);
@@ -807,16 +843,21 @@ function renderTree(nodes) {
       y: -2,
     });
     label.textContent =
-      node.id === "root" ? "campaign root" : `${node.operator} · ${compactId(node.id)}`;
+      node.id === "root"
+        ? "campaign root"
+        : `${roundTag(node)} · ${node.operator} · ${compactId(node.id)}`;
     const scoreLabel = createSvg("text", {
       class: "node-score",
       x: radius + 9,
       y: 11,
     });
+    const tags = [];
+    if (node.window_id) tags.push(`W${node.window_id}`);
+    if (node.is_anchor) tags.push("ANCHOR");
     scoreLabel.textContent =
       node.id === "root"
         ? `${nodes.length} candidates`
-        : `${node.status} / ${formatScore(node.score)}`;
+        : [`${node.status} / ${formatScore(node.score)}`, ...tags].join(" · ");
     group.append(label, scoreLabel);
 
     if (node.children.length) {
@@ -879,6 +920,7 @@ function horizontalCurve(x1, y1, x2, y2) {
 function showTooltip(event, node) {
   elements.tooltip.innerHTML = `
     <strong>${escapeHtml(node.operator)} / ${escapeHtml(compactId(node.id))}</strong>
+    <span>${escapeHtml(provenanceText(node))}</span>
     <span>Status: ${escapeHtml(node.status)} · Score: ${escapeHtml(
       formatScore(node.score),
     )}</span>
@@ -959,6 +1001,10 @@ async function renderInspector() {
   elements.candidateScore.textContent = formatScore(node.score);
   elements.candidateDevice.textContent = node.device || "not recorded";
   elements.candidateParent.textContent = compactId(node.parent);
+  const laterTickets = (node.tickets || []).filter((ticket) => ticket !== node.ticket_id);
+  elements.candidateRound.textContent = laterTickets.length
+    ? `${provenanceText(node)} (re-evaluated by ${laterTickets.join(", ")})`
+    : provenanceText(node);
   elements.candidateBranch.textContent = node.branches?.join(" · ") || "—";
   elements.candidateArtifact.textContent = node.artifact_dir || "not finalized";
   elements.candidateTrust.textContent = node.research_trust || "not recorded";
@@ -1382,6 +1428,24 @@ document.addEventListener("keydown", (event) => {
   }
 });
 elements.fitButton.addEventListener("click", fitTree);
+function renderOrderButton() {
+  elements.orderButton.textContent = `Order: ${state.treeOrder}`;
+  elements.orderButton.setAttribute(
+    "aria-label",
+    `Children ordered by ${state.treeOrder}; switch ordering`,
+  );
+}
+elements.orderButton.addEventListener("click", () => {
+  state.treeOrder = state.treeOrder === "round" ? "score" : "round";
+  try {
+    window.localStorage.setItem(TREE_ORDER_KEY, state.treeOrder);
+  } catch {
+    // Ordering then lasts only for this page view.
+  }
+  renderOrderButton();
+  renderTree(state.snapshot?.nodes || []);
+});
+renderOrderButton();
 elements.expandButton.addEventListener("click", () => {
   state.collapsed.clear();
   renderTree(state.snapshot?.nodes || []);

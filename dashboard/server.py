@@ -94,6 +94,53 @@ def load_nodes(root: Path) -> dict[str, dict[str, Any]]:
     return nodes
 
 
+TICKET_ROUND_PATTERN = re.compile(r"r(\d+)-")
+
+
+def node_provenance(root: Path, snapshot: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """Which ticket produced each node, in which round and exploration window.
+
+    The first ``ticket_recorded`` event for a node is the ticket that created it;
+    later ones (replication, baseline) re-evaluate the same implementation. The
+    round is the planned round encoded in that ticket ID, not the closed round
+    stamped on the event.
+    """
+    provenance: dict[str, dict[str, Any]] = {}
+    path = root / "events.jsonl"
+    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        detail = event.get("detail") or {}
+        if event.get("event") != "ticket_recorded" or not detail.get("node_id"):
+            continue
+        ticket_id = str(detail.get("ticket_id") or "")
+        entry = provenance.setdefault(str(detail["node_id"]), {"ticket_id": ticket_id, "tickets": []})
+        if ticket_id and ticket_id not in entry["tickets"]:
+            entry["tickets"].append(ticket_id)
+    # Tickets the snapshot still holds cover a node whose record event is absent.
+    pending = sorted((snapshot.get("tickets") or {}).values(), key=lambda ticket: str(ticket.get("ticket_id") or ""))
+    for ticket in pending:
+        node_id, ticket_id = str(ticket.get("node_id") or ""), str(ticket.get("ticket_id") or "")
+        if node_id and ticket_id:
+            entry = provenance.setdefault(node_id, {"ticket_id": ticket_id, "tickets": []})
+            if ticket_id not in entry["tickets"]:
+                entry["tickets"].append(ticket_id)
+    for entry in provenance.values():
+        match = TICKET_ROUND_PATTERN.match(entry["ticket_id"])
+        entry["round"] = int(match.group(1)) if match else None
+    for lineage in (snapshot.get("lineages") or {}).values():
+        windows = [*(lineage.get("exploration_history") or []), lineage.get("exploration_window") or {}]
+        for window in windows:
+            for ticket in (window.get("tickets") or {}).values():
+                entry = provenance.get(str(ticket.get("node_id") or ""))
+                if entry is not None and entry.get("window_id") is None:
+                    entry["window_id"] = window.get("window_id")
+    return provenance
+
+
 def load_replicas(root: Path, node_id: str) -> list[dict[str, Any]]:
     replicas = []
     for path in sorted((root / "replicas" / node_id).glob("seed-*.json")):
@@ -187,8 +234,10 @@ def project_node(
     root: Path,
     anchors: Mapping[str, str],
     lineages: Mapping[str, Any] | None = None,
+    provenance: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     node_id = str(record["node_id"])
+    origin = (provenance or {}).get(node_id) or {}
     aggregate = record.get("aggregate_score") or {}
     intent = record.get("research_intent") or {}
     activation = record.get("activation_evidence") or {}
@@ -205,6 +254,10 @@ def project_node(
         "parent": record.get("parent_id"),
         "lineage_id": lineage_id,
         "stage": record.get("stage"),
+        "round": origin.get("round"),
+        "ticket_id": origin.get("ticket_id"),
+        "tickets": origin.get("tickets") or [],
+        "window_id": origin.get("window_id"),
         "operator": record.get("role"),
         "layer_id": record.get("layer_id"),
         "profile_epoch": record.get("profile_epoch"),
@@ -501,7 +554,8 @@ def collect_snapshot(repo: Path, requested: str | None) -> dict[str, Any]:
         if lineage.get("anchor")
     }
     lineages = snapshot.get("lineages") or {}
-    nodes = [project_node(record, root, anchors, lineages) for record in records.values()]
+    provenance = node_provenance(root, snapshot)
+    nodes = [project_node(record, root, anchors, lineages, provenance) for record in records.values()]
     layout(nodes)
     on_path = anchor_path(snapshot, {node["id"]: node for node in nodes})
     for node in nodes:
@@ -576,7 +630,7 @@ def collect_node_detail(repo: Path, run_tag: str, node_id: str) -> dict[str, Any
         for lineage_id, lineage in (snapshot.get("lineages") or {}).items()
         if lineage.get("anchor")
     }
-    detail = project_node(record, root, anchors, snapshot.get("lineages") or {})
+    detail = project_node(record, root, anchors, snapshot.get("lineages") or {}, node_provenance(root, snapshot))
     task_ids = [str(task) for task in ((snapshot.get("settings") or {}).get("task_ids") or [])]
     replicas = load_replicas(root, node_id)
     counted_seeds = {
