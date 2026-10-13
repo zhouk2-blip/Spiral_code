@@ -32,6 +32,7 @@ def inspect_slot(repo, run_tag, slot, *, seed=None, exit_code=None, ticket_id=No
             # The last check before sealing: actual Candidate files, same rule as binding.
             gp.check_candidate_changes(paths, snapshot, ticket, ticket.get('research_intent'))
             gp.check_implementation_ready(paths, ticket)
+            gp.check_preparation_inputs(paths, ticket)
         if exit_code is None:
             return reserved
         if seed is None or not 0 <= exit_code <= 255:

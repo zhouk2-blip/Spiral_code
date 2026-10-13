@@ -92,6 +92,15 @@ replicas. Models and dependencies introduced relative to the code Parent are
 registered in the intent's `new_assets` and `new_dependencies`; the same check
 runs at binding and before the Candidate is sealed.
 
+## Preparation inputs
+
+An optional `preparation_inputs.json` asks for a controlled, sandboxed
+preparation whose artifact can later be inherited; see `docs/candidate-bundles.md`.
+Its `inputs` may name upstream checkpoints only by fixed artifact identity and
+content hash. Checkpoint inheritance is not enabled yet: a Candidate that names
+an upstream checkpoint is refused before it is sealed. Never declare a checkpoint
+unlabeled yourself; eligibility comes only from the trusted preparation record.
+
 ## Catalog identity selection in plan
 
 When the request has a catalog version, inspect its global family navigation and

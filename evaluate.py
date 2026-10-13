@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import hashlib
 import json
 import math
@@ -25,6 +26,7 @@ from candidate_execution import (
     LocalSubprocessAdapter,
     ObjectiveSessionRequest,
     PrepareRequest,
+    preparation_plan,
     validate_candidate_program,
 )
 from prepared_artifact import (
@@ -515,9 +517,19 @@ def main() -> int:
             budget,
             started,
         )
+    try:
+        preparation_audit = preparation_plan(candidate_identity["preparation_inputs"], args.artifact_cache.resolve())
+    except PreparedArtifactError as exc:
+        write_json(output_dir / "candidate_execution.json",
+                   {**execution.audit_record(), "candidate_identity": candidate_identity})
+        return write_preflight_failure(output_dir, config, "buggy", "preparation_inputs", str(exc),
+                                       args.seed, budget, started)
+    controlled = preparation_audit["controlled"]
+    program = dataclasses.replace(program, controlled=controlled)
     execution_audit = execution.audit_record()
     execution_audit["candidate_identity"] = candidate_identity
     execution_audit["device"] = args.device
+    execution_audit["preparation"] = preparation_audit
     write_json(output_dir / "candidate_execution.json", execution_audit)
 
     prepare_timeout = float(config["prepare_timeout_seconds"])
@@ -546,10 +558,11 @@ def main() -> int:
             },
         },
         seed=args.seed,
+        controlled=controlled,
     )
 
-    def produce_prepared_artifact(staging: Path) -> None:
-        execution.prepare(
+    def produce_prepared_artifact(staging: Path) -> dict[str, Any] | None:
+        record = execution.prepare(
             PrepareRequest(
                 program=program,
                 corpus=corpus,
@@ -560,6 +573,16 @@ def main() -> int:
                 seed=args.seed,
             )
         )
+        if not controlled:
+            return None
+        # Trusted code, not the Candidate, writes what the preparation was
+        # built from and whether its output may be inherited.
+        return {**record, "seed": args.seed, "device": args.device,
+                "inputs": {"data_manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
+                           "dependency_lock_sha256": candidate_identity["dependency_lock_sha256"],
+                           "upstream": []},
+                "eligibility": {"inheritable": True,
+                                "reason": "controlled preparation from fixed inputs and no upstream checkpoint"}}
 
     try:
         prepared_artifact: PreparedArtifact = artifact_store.materialize(
@@ -603,6 +626,7 @@ def main() -> int:
     execution_audit["candidate_identity"] = candidate_identity
     execution_audit["device"] = args.device
     execution_audit["prepared_artifact"] = prepared_artifact.audit_record()
+    execution_audit["preparation"] = preparation_audit
     write_json(output_dir / "candidate_execution.json", execution_audit)
     common = {
         "seed": args.seed,
@@ -636,6 +660,7 @@ def main() -> int:
     execution_audit["candidate_identity"] = candidate_identity
     execution_audit["device"] = args.device
     execution_audit["prepared_artifact"] = prepared_artifact.audit_record()
+    execution_audit["preparation"] = preparation_audit
     write_json(output_dir / "candidate_execution.json", execution_audit)
     write_json(
         output_dir / "resource_usage.json",

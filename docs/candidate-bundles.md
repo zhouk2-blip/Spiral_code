@@ -82,6 +82,7 @@ use the same projected fields.
   external/                  # vendored implementation, adapters, configuration
   assets.json                # pinned model-asset provenance and hashes
   requirements.in            # declared dependencies
+  preparation_inputs.json    # optional: controlled preparation and upstream checkpoints
   runs/staging/
     requirements.lock        # complete resolved versions
     .venv/                   # rebuilt execution environment
@@ -245,6 +246,52 @@ flags are set, and credentials are removed. Shared weights are read-only; fitted
 state lives in the current Session or its allowed unlabeled preparation artifact.
 Training and inference remain within the frozen compute limits and grant no
 additional oracle calls.
+
+## Controlled preparation and preparation inputs
+
+`preparation_inputs.json` is optional. Its presence asks for a controlled
+preparation; its `inputs` name the upstream checkpoints that preparation starts
+from:
+
+```json
+{"schema_version": 1, "inputs": [
+  {"name": "encoder", "source_node_id": "n-…", "artifact_id": "<64 hex>",
+   "content_sha256": "<64 hex>",
+   "files": [{"path": "model/encoder.pt", "sha256": "<64 hex>"}],
+   "purpose": "initialize the encoder before unlabeled pretraining"}]}
+```
+
+References are fixed Prepared Artifact identities and content hashes, with safe
+relative file paths; there is no `latest`, no machine path and no field that
+declares a checkpoint unlabeled or eligible. Like every owned file the
+declaration enters the Code Hash, the snapshot, the Parent diff
+(`parent_changes.preparation_inputs`), the seal, the archive and the preparation
+cache identity: replacing an upstream checkpoint creates another node even when
+the source is unchanged, and nothing can change once formal evaluation starts.
+`assets.json` still lists only registered public assets; a local checkpoint never
+gets a download URL.
+
+A controlled preparation runs the Candidate's `prepare` in a bubblewrap
+namespace sandbox: no network, a cleared environment, the system and the
+Candidate's interpreter read-only, a private read-only copy of exactly its owned
+files, the unlabeled corpus and its verified model assets. Only its private
+staging and scratch are writable. Scoring records, run logs, trajectories,
+hidden confirmation data and every other host path are absent. Its Objective
+Sessions run in the same sandbox and read their Prepared Artifact through a
+read-only mount, so nothing learned from an objective can be written back.
+Trusted code records what the sandbox mounted (by kind and content identity) in
+the artifact's manifest; that record, not the Candidate, decides whether the
+artifact may ever be inherited. A controlled Candidate's configuration files
+also receive the source review.
+
+Changing the working directory, setting offline variables or `chmod` would not
+prove isolation. If the sandbox cannot run, a Candidate without upstream inputs
+runs under the cooperative protocol and its artifact is not inheritable, while a
+Candidate with upstream inputs does not start. Artifacts prepared before this
+contract carry no record and are never inheritable; prepare again from fixed
+inputs instead. Upstream inputs are resolved and checked before sealing and
+before preparation, but checkpoint inheritance itself is not enabled yet: a
+Candidate that declares one is refused with an explicit reason.
 
 ## Freeze and verify an evaluation
 

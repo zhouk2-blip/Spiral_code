@@ -19,11 +19,13 @@ import signal
 import stat
 import subprocess
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Protocol, Sequence
 
 import candidate_bundle
+import prepared_artifact
 
 
 class CandidateExecutionError(RuntimeError):
@@ -36,12 +38,17 @@ class CandidatePolicyViolation(CandidateExecutionError):
 
 @dataclass(frozen=True)
 class CandidateProgram:
-    """Immutable entrypoint and interpreter for one Candidate."""
+    """Immutable entrypoint and interpreter for one Candidate.
+
+    ``controlled`` runs preparation and Objective Sessions inside a namespace
+    sandbox that sees only the declared inputs; see ``sandbox_available``.
+    """
 
     entrypoint: Path
     python_executable: Path
     asset_cache: Path | None = None
     allow_external_models: bool = False
+    controlled: bool = False
 
 
 @dataclass(frozen=True)
@@ -97,7 +104,9 @@ class CandidateSession:
         public_device: str,
         objective: str,
         summary_sink: Callable[[dict[str, Any]], None],
+        on_close: Callable[[], None] | None = None,
     ) -> None:
+        self._on_close = on_close
         self._process = process
         self._stderr_file = stderr_file
         self._scratch_dir = scratch_dir
@@ -179,6 +188,8 @@ class CandidateSession:
         self._stderr_file.close()
         self._summary_sink(_scratch_summary(self._scratch_dir, self._objective))
         shutil.rmtree(self._scratch_dir, ignore_errors=True)
+        if self._on_close:
+            self._on_close()
 
 
 class LocalSubprocessAdapter:
@@ -188,7 +199,10 @@ class LocalSubprocessAdapter:
     and Evaluator environments prevent dependency contamination, ``srun``
     limits the resources one Execution Slot may consume, and the evaluator
     keeps the oracle, the seeds, and every private artifact on its own side of
-    the JSONL protocol. It is not a hostile-code filesystem or network sandbox.
+    the JSONL protocol. It is not a hostile-code filesystem or network sandbox,
+    except for a ``controlled`` program: its preparation and sessions run in a
+    bubblewrap namespace sandbox with no network, a cleared environment and only
+    the declared inputs mounted, read-only except its private outputs.
 
     A run is ``formal`` only inside an allocated ``srun`` step, so the real
     oracle can never be reached from an unbounded shell.
@@ -205,13 +219,21 @@ class LocalSubprocessAdapter:
     def formal(self) -> bool:
         return bool(os.environ.get("SLURM_STEP_ID"))
 
-    def prepare(self, request: PrepareRequest) -> None:
+    def prepare(self, request: PrepareRequest) -> dict[str, Any] | None:
+        """Run the Candidate's preparation; a controlled one returns its sandbox record."""
         scratch_dir = self._new_scratch("prepare")
         request.artifact_dir.mkdir(parents=True, exist_ok=True)
         request.stderr_path.parent.mkdir(parents=True, exist_ok=True)
+        sandbox = None
+        entrypoint = request.program.entrypoint
+        if request.program.controlled:
+            sandbox = _Sandbox(request.program, scratch_dir, self._scratch_root, request.device)
+            entrypoint = sandbox.entrypoint
+            sandbox.read_only(request.corpus, "corpus", name=request.corpus.name)
+            sandbox.writable(request.artifact_dir, "artifact")
         command = [
             str(request.program.python_executable),
-            str(request.program.entrypoint),
+            str(entrypoint),
             "prepare",
             "--corpus",
             str(request.corpus),
@@ -222,13 +244,14 @@ class LocalSubprocessAdapter:
             "--device",
             _public_device(request.device),
         ]
+        started = time.time()
         try:
             with request.stderr_path.open("w", encoding="utf-8") as log:
                 try:
                     process = subprocess.Popen(
-                        command,
+                        sandbox.argv(command) if sandbox else command,
                         cwd=scratch_dir,
-                        env=_candidate_environment(request.device, scratch_dir, request.program),
+                        env={} if sandbox else _candidate_environment(request.device, scratch_dir, request.program),
                         stdout=log,
                         stderr=subprocess.STDOUT,
                         start_new_session=True,
@@ -247,16 +270,28 @@ class LocalSubprocessAdapter:
                 raise CandidateExecutionError(
                     "candidate prepare failed; see candidate_prepare.log"
                 )
+            return sandbox.record(started=started, exit_code=return_code) if sandbox else None
         finally:
             shutil.rmtree(scratch_dir, ignore_errors=True)
+            if sandbox:
+                sandbox.discard()
 
     def start_objective(self, request: ObjectiveSessionRequest) -> CandidateSession:
         scratch_dir = self._new_scratch(request.objective)
         request.stderr_path.parent.mkdir(parents=True, exist_ok=True)
+        sandbox = None
+        entrypoint = request.program.entrypoint
+        if request.program.controlled:
+            # The session reads its Prepared Artifact through a read-only mount;
+            # what it learns from this objective stays in its own scratch.
+            sandbox = _Sandbox(request.program, scratch_dir, self._scratch_root, request.device)
+            entrypoint = sandbox.entrypoint
+            sandbox.read_only(request.corpus, "corpus", name=request.corpus.name)
+            sandbox.read_only(request.artifact_dir, "prepared_artifact")
         stderr_file = request.stderr_path.open("w", encoding="utf-8")
         command = [
             str(request.program.python_executable),
-            str(request.program.entrypoint),
+            str(entrypoint),
             "run",
             "--artifact-dir",
             str(request.artifact_dir),
@@ -265,9 +300,9 @@ class LocalSubprocessAdapter:
         ]
         try:
             process = subprocess.Popen(
-                command,
+                sandbox.argv(command) if sandbox else command,
                 cwd=scratch_dir,
-                env=_candidate_environment(request.device, scratch_dir, request.program),
+                env={} if sandbox else _candidate_environment(request.device, scratch_dir, request.program),
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=stderr_file,
@@ -278,6 +313,8 @@ class LocalSubprocessAdapter:
         except Exception:
             stderr_file.close()
             shutil.rmtree(scratch_dir, ignore_errors=True)
+            if sandbox:
+                sandbox.discard()
             raise
         return CandidateSession(
             process,
@@ -288,6 +325,7 @@ class LocalSubprocessAdapter:
             _public_device(request.device),
             request.objective,
             self._objective_sessions.append,
+            on_close=sandbox.discard if sandbox else None,
         )
 
     def audit_record(self) -> dict[str, Any]:
@@ -326,6 +364,7 @@ def validate_candidate_program(
         bundle = candidate_bundle.manifest(program.entrypoint)
         assets = candidate_bundle.verify_assets(program.entrypoint, program.asset_cache,
                                                 allowed=program.allow_external_models)
+        preparation_inputs = candidate_bundle.read_preparation_inputs(program.entrypoint)
         source = entrypoint.read_text(encoding="utf-8")
     except (candidate_bundle.CandidateBundleError, OSError, UnicodeDecodeError) as exc:
         raise CandidatePolicyViolation(str(exc)) from exc
@@ -363,7 +402,21 @@ def validate_candidate_program(
         "median_2",
         "sitagliptin_mpo",
     }
-    mentioned_tasks = sorted(slug for slug in task_slugs if any(slug in text for text, _ in sources))
+    texts = [text for text, _ in sources]
+    if program.controlled:
+        # A controlled preparation may become an inheritable checkpoint, so its
+        # configuration and data files are reviewed like its source.
+        for path in files:
+            if path.suffix == ".py":
+                continue
+            try:
+                text = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            if re.search(r"benchmark_tasks\.json|evaluate\.py|evaluation_contract\.py", text):
+                raise CandidatePolicyViolation("Candidate configuration may not reference evaluator internals")
+            texts.append(text)
+    mentioned_tasks = sorted(slug for slug in task_slugs if any(slug in text for text in texts))
     if mentioned_tasks:
         raise CandidatePolicyViolation(
             "Candidate source mentions hidden Objective slugs: "
@@ -405,7 +458,161 @@ def validate_candidate_program(
         "python_abi": _candidate_python_abi(program),
         "candidate_bundle": bundle,
         "external_assets": assets,
+        "preparation_inputs": preparation_inputs,
     }
+
+
+def preparation_plan(declaration: dict[str, Any] | None, cache_root: Path) -> dict[str, Any]:
+    """How a Candidate prepares: controlled in the sandbox, or under the cooperative protocol.
+
+    ``preparation_inputs.json`` asks for a controlled preparation. Upstream
+    checkpoints it names must resolve, and need the sandbox, before anything
+    runs; otherwise the refusal is raised here. Without a working sandbox a
+    Candidate that names none still runs as before, and nothing it prepares is
+    inheritable.
+    """
+    sandbox = sandbox_available() if declaration is not None else None
+    plan = {"declared": declaration is not None, "controlled": bool(sandbox and sandbox["available"]),
+            "sandbox": sandbox}
+    if declaration is not None and declaration["inputs"]:
+        prepared_artifact.require_inputs(declaration, cache_root)
+        if not plan["controlled"]:
+            raise prepared_artifact.PreparedArtifactError(
+                "upstream checkpoints need a controlled preparation: " + sandbox["reason"])
+    return plan
+
+
+def sandbox_available() -> dict[str, Any]:
+    """Whether a controlled preparation can run here, decided by running a sandbox.
+
+    The tool being installed is not enough: unprivileged namespaces can be
+    disabled. Without a working sandbox a Candidate still runs under the
+    cooperative protocol, but nothing it prepares can be inherited.
+    """
+    tool = shutil.which("bwrap")
+    if tool is None:
+        return {"available": False, "mechanism": "bubblewrap", "reason": "bwrap is not installed"}
+    try:
+        version = subprocess.run([tool, "--version"], capture_output=True, text=True, timeout=30).stdout.strip()
+        probe = subprocess.run([*_system_binds(tool, "cpu"), "--", "/usr/bin/true"],
+                               env={}, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"available": False, "mechanism": "bubblewrap", "reason": f"sandbox probe failed: {exc}"}
+    if probe.returncode != 0:
+        return {"available": False, "mechanism": "bubblewrap", "version": version,
+                "reason": "sandbox probe failed: " + (probe.stderr.strip() or f"exit {probe.returncode}")}
+    return {"available": True, "mechanism": "bubblewrap", "version": version}
+
+
+def _system_binds(tool: str, device: str) -> list[str]:
+    """A fresh namespace with no network, the system read-only, and nothing of the campaign."""
+    argv = [tool, "--unshare-all", "--die-with-parent", "--new-session",
+            "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
+    for name in ("/usr", "/etc", "/sys"):
+        argv += ["--ro-bind", name, name]
+    for name in ("/bin", "/sbin", "/lib", "/lib64"):
+        path = Path(name)
+        if path.is_symlink():
+            argv += ["--symlink", os.readlink(path), name]
+        elif path.is_dir():
+            argv += ["--ro-bind", name, name]
+    if device == "cuda":
+        for node in sorted(Path("/dev").glob("nvidia*")):
+            argv += ["--dev-bind", str(node), str(node)]
+    return argv
+
+
+def _interpreter_paths(python_executable: Path) -> list[Path]:
+    """The Candidate environment and the base interpreter it was created from."""
+    executable = Path(python_executable).absolute()
+    environment = executable.parent.parent
+    paths = [environment]
+    config = environment / "pyvenv.cfg"
+    if config.is_file():
+        for line in config.read_text(encoding="utf-8").splitlines():
+            key, _, value = line.partition("=")
+            if key.strip() == "home" and value.strip():
+                paths.append(Path(value.strip()).parent)
+    target = executable
+    while target.is_symlink():
+        link = Path(os.readlink(target))
+        target = link if link.is_absolute() else target.parent / link
+        paths.append(target.parent.parent)
+    unique: list[Path] = []
+    for path in paths:
+        if path not in unique and not any(path.is_relative_to(other) for other in unique):
+            unique.append(path)
+    return unique
+
+
+class _Sandbox:
+    """The namespace one controlled preparation or Objective Session runs in.
+
+    It mounts, read-only, the system, the Candidate's interpreter and
+    environment, a private copy of exactly its owned bundle files and its
+    verified model assets; then the inputs the caller adds. Only its scratch and
+    the outputs the caller names are writable. The record lists what was
+    mounted by kind and content identity, never by machine path.
+    """
+
+    def __init__(self, program: CandidateProgram, scratch_dir: Path, scratch_root: Path, device: str) -> None:
+        availability = sandbox_available()
+        if not availability["available"]:
+            raise CandidateExecutionError("controlled preparation needs a sandbox: " + availability["reason"])
+        self._tool = shutil.which("bwrap")
+        self._availability = availability
+        self._device = device
+        self._scratch = scratch_dir
+        self._bundle = Path(tempfile.mkdtemp(prefix="bundle-", dir=scratch_root)).resolve()
+        try:
+            candidate_bundle.snapshot(program.entrypoint, self._bundle)
+            assets = candidate_bundle.verify_assets(program.entrypoint, program.asset_cache,
+                                                    allowed=program.allow_external_models)
+            bundle = candidate_bundle.manifest(program.entrypoint)
+        except (candidate_bundle.CandidateBundleError, OSError) as exc:
+            self.discard()
+            raise CandidatePolicyViolation(str(exc)) from exc
+        self.entrypoint = self._bundle / program.entrypoint.name
+        self._read_only: list[tuple[Path, dict[str, Any]]] = [
+            (path, {"kind": "interpreter"}) for path in _interpreter_paths(program.python_executable)]
+        self._read_only.append((self._bundle, {
+            "kind": "candidate_bundle", "source_sha256": _sha256_file(program.entrypoint),
+            "bundle_sha256": hashlib.sha256(candidate_bundle.canonical_bytes(bundle)).hexdigest()}))
+        records = {asset["name"]: asset["sha256"] for asset in candidate_bundle.read_assets(program.entrypoint)}
+        for name, path in sorted(assets.items()):
+            self._read_only.append((Path(path), {"kind": "model_asset", "name": name, "sha256": records[name]}))
+        self._writable: list[tuple[Path, dict[str, Any]]] = [(scratch_dir, {"kind": "scratch"})]
+        settings = _candidate_settings(device, scratch_dir, assets)
+        interpreter = Path(program.python_executable).absolute().parent
+        self._environment = {"PATH": f"{interpreter}:/usr/bin:/bin", "LANG": "C.UTF-8", **settings}
+        if device == "cuda" and os.environ.get("CUDA_VISIBLE_DEVICES") is not None:
+            self._environment["CUDA_VISIBLE_DEVICES"] = os.environ["CUDA_VISIBLE_DEVICES"]
+
+    def read_only(self, path: Path, kind: str, **identity: Any) -> None:
+        self._read_only.append((Path(path).resolve(), {"kind": kind, **identity}))
+
+    def writable(self, path: Path, kind: str) -> None:
+        self._writable.append((Path(path).resolve(), {"kind": kind}))
+
+    def argv(self, command: Sequence[str]) -> list[str]:
+        argv = _system_binds(self._tool, self._device)
+        for path, _ in self._read_only:
+            argv += ["--ro-bind", str(path), str(path)]
+        for path, _ in self._writable:
+            argv += ["--bind", str(path), str(path)]
+        for key, value in sorted(self._environment.items()):
+            argv += ["--setenv", key, value]
+        return [*argv, "--chdir", str(self._scratch), "--", *command]
+
+    def record(self, *, started: float, exit_code: int) -> dict[str, Any]:
+        return {"mechanism": self._availability["mechanism"], "version": self._availability.get("version"),
+                "network": "none", "namespaces": "all unshared", "environment": sorted(self._environment),
+                "read_only": [identity for _, identity in self._read_only],
+                "writable": [identity["kind"] for _, identity in self._writable],
+                "exit_code": exit_code, "started_unix": started, "finished_unix": time.time()}
+
+    def discard(self) -> None:
+        shutil.rmtree(self._bundle, ignore_errors=True)
 
 
 def _public_device(device: str) -> str:
@@ -425,30 +632,34 @@ def _candidate_environment(device: str, scratch_dir: Path, program: CandidatePro
             or upper in {"PYTHONHOME", "PYTHONPATH"}
         ):
             env.pop(key, None)
-    cpu_cores = env.get("HACO_CPU_CORES", "1")
-    if not cpu_cores.isdigit() or int(cpu_cores) < 1:
-        cpu_cores = "1"
-    env.update(
-        {
-            "HOME": str(scratch_dir),
-            "TMPDIR": str(scratch_dir),
-            "XDG_CACHE_HOME": str(scratch_dir / ".cache"),
-            "HTTP_PROXY": "http://127.0.0.1:9",
-            "HTTPS_PROXY": "http://127.0.0.1:9",
-            "ALL_PROXY": "socks5://127.0.0.1:9",
-            "NO_PROXY": "",
-            "HF_HUB_OFFLINE": "1",
-            "TRANSFORMERS_OFFLINE": "1",
-            "HF_HUB_DISABLE_TELEMETRY": "1",
-            "DO_NOT_TRACK": "1",
-            "OMP_NUM_THREADS": cpu_cores,
-            "MKL_NUM_THREADS": cpu_cores,
-            "OPENBLAS_NUM_THREADS": cpu_cores,
-            "PYTHONUNBUFFERED": "1",
-        }
-    )
     assets = candidate_bundle.verify_assets(program.entrypoint, program.asset_cache,
                                            allowed=program.allow_external_models) if program else {}
+    env.update(_candidate_settings(device, scratch_dir, assets))
+    return env
+
+
+def _candidate_settings(device: str, scratch_dir: Path, assets: dict[str, str]) -> dict[str, str]:
+    """What every Candidate process is told, inside a sandbox or not."""
+    cpu_cores = os.environ.get("HACO_CPU_CORES", "1")
+    if not cpu_cores.isdigit() or int(cpu_cores) < 1:
+        cpu_cores = "1"
+    env = {
+        "HOME": str(scratch_dir),
+        "TMPDIR": str(scratch_dir),
+        "XDG_CACHE_HOME": str(scratch_dir / ".cache"),
+        "HTTP_PROXY": "http://127.0.0.1:9",
+        "HTTPS_PROXY": "http://127.0.0.1:9",
+        "ALL_PROXY": "socks5://127.0.0.1:9",
+        "NO_PROXY": "",
+        "HF_HUB_OFFLINE": "1",
+        "TRANSFORMERS_OFFLINE": "1",
+        "HF_HUB_DISABLE_TELEMETRY": "1",
+        "DO_NOT_TRACK": "1",
+        "OMP_NUM_THREADS": cpu_cores,
+        "MKL_NUM_THREADS": cpu_cores,
+        "OPENBLAS_NUM_THREADS": cpu_cores,
+        "PYTHONUNBUFFERED": "1",
+    }
     env["SPIRAL_EXTERNAL_ASSETS"] = json.dumps(assets, sort_keys=True)
     if device == "cpu":
         env["CUDA_VISIBLE_DEVICES"] = ""

@@ -3,6 +3,11 @@
 The runtime remains offline. Model blobs are fetched by the trusted build tool;
 the Candidate owns the manifest, source and dependency declarations, never the
 shared blob store. Legacy single-file Candidates retain their existing hash.
+
+An optional ``preparation_inputs.json`` asks for a controlled preparation and
+names, by fixed Prepared Artifact identity and content, the upstream
+checkpoints that preparation starts from. Like every owned file it is part of
+the Candidate's identity; it carries references, never weights or paths.
 """
 from __future__ import annotations
 
@@ -15,7 +20,8 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 
-ROOT_FILES = ("optimize.py", "assets.json", "requirements.in")
+PREPARATION_INPUTS = "preparation_inputs.json"
+ROOT_FILES = ("optimize.py", "assets.json", "requirements.in", PREPARATION_INPUTS)
 IGNORED_DIRS = {"__pycache__", ".git", ".venv"}
 MODEL_SUFFIXES = {".pt", ".pth", ".ckpt", ".safetensors", ".onnx", ".pkl", ".pickle", ".bin"}
 
@@ -102,7 +108,7 @@ def snapshot(entrypoint: Path, destination: Path) -> None:
     """Copy exactly the owned package; environments and model blobs are rebuilt."""
     root = entrypoint.absolute().parent
     files = candidate_files(entrypoint)
-    for name in ("external", "assets.json", "requirements.in"):
+    for name in ("external", *ROOT_FILES[1:]):
         target = destination / name
         if target.is_symlink() or target.is_file():
             target.unlink()
@@ -164,6 +170,64 @@ def read_assets(entrypoint: Path) -> list[dict]:
         if asset["benchmark_labels"] is not False:
             raise CandidateBundleError("external assets must not contain benchmark labels or answers")
     return payload["assets"]
+
+
+_SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+_HEX64 = re.compile(r"[a-f0-9]{64}")
+_INPUT_KEYS = {"name", "source_node_id", "artifact_id", "content_sha256", "files", "purpose"}
+
+
+def _safe_relative(path: object) -> bool:
+    if not isinstance(path, str) or not path or path.startswith("/") or "\\" in path:
+        return False
+    parts = path.split("/")
+    return all(part not in {"", ".", ".."} and _SAFE_NAME.fullmatch(part) for part in parts)
+
+
+def read_preparation_inputs(entrypoint: Path) -> dict | None:
+    """The Candidate's preparation declaration, or None when it requests none.
+
+    Each upstream input names a logical ``name``, its ``source_node_id``, the
+    fixed Prepared Artifact ``artifact_id`` and ``content_sha256``, the
+    ``files`` it uses (safe relative path and SHA-256) and the ``purpose`` it
+    serves in preparation. There is no moving reference such as latest, no
+    machine path, and no self-declared eligibility: whether an upstream artifact
+    may be inherited comes only from its trusted preparation record.
+    """
+    path = entrypoint.absolute().parent / PREPARATION_INPUTS
+    if path.is_symlink():
+        raise CandidateBundleError(PREPARATION_INPUTS + " must be a regular file")
+    if not path.exists():
+        return None
+    try:
+        payload = json.loads(path.read_text())
+    except (OSError, ValueError) as exc:
+        raise CandidateBundleError("invalid " + PREPARATION_INPUTS) from exc
+    if not isinstance(payload, dict) or set(payload) != {"schema_version", "inputs"} or payload["schema_version"] != 1:
+        raise CandidateBundleError(PREPARATION_INPUTS + " requires schema_version=1 and inputs")
+    if not isinstance(payload["inputs"], list):
+        raise CandidateBundleError("preparation inputs must be a list")
+    names = set()
+    for item in payload["inputs"]:
+        if not isinstance(item, dict) or set(item) != _INPUT_KEYS:
+            raise CandidateBundleError("each preparation input names exactly " + ", ".join(sorted(_INPUT_KEYS)))
+        if not isinstance(item["name"], str) or not _SAFE_NAME.fullmatch(item["name"]) or item["name"] in names:
+            raise CandidateBundleError("preparation input names must be safe and unique")
+        names.add(item["name"])
+        if not isinstance(item["source_node_id"], str) or not re.fullmatch(r"n-[0-9a-f]{12}", item["source_node_id"]):
+            raise CandidateBundleError("preparation input source_node_id must name an Algorithm Node")
+        for key in ("artifact_id", "content_sha256"):
+            if not isinstance(item[key], str) or not _HEX64.fullmatch(item[key]):
+                raise CandidateBundleError(f"preparation input {key} must be a fixed SHA-256 identity")
+        if not isinstance(item["files"], list) or not item["files"]:
+            raise CandidateBundleError("preparation input files must name the files it uses")
+        for entry in item["files"]:
+            if (not isinstance(entry, dict) or set(entry) != {"path", "sha256"} or not _safe_relative(entry["path"])
+                    or not isinstance(entry["sha256"], str) or not _HEX64.fullmatch(entry["sha256"])):
+                raise CandidateBundleError("preparation input files need a safe relative path and SHA-256")
+        if not isinstance(item["purpose"], str) or not item["purpose"].strip():
+            raise CandidateBundleError("preparation input purpose is required")
+    return payload
 
 
 def asset_path(cache: Path, asset: dict) -> Path:

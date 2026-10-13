@@ -83,7 +83,12 @@ seed panel, or any evaluator internal.
 - This is a cooperative-Candidate trust model. Separate Candidate and Evaluator
   environments prevent dependency contamination, and `srun` bounds resources. It
   is not a sandbox for hostile code. Untrusted third-party code would require a
-  real sandbox and a renewed isolation audit.
+  real sandbox and a renewed isolation audit. The exception is a controlled
+  preparation (requested by `preparation_inputs.json`): its preparation and
+  Objective Sessions run in a bubblewrap namespace sandbox with only declared
+  inputs mounted, and only such a preparation's recorded artifact may become an
+  inheritable checkpoint. A hash still proves which bytes were used, not that
+  they never saw benchmark answers.
 - Smoke uses the deterministic fake oracle and a minimal derived budget, and is
   never a research score. A failed smoke is an execution failure, not an
   isolation certificate.

@@ -673,6 +673,20 @@ def check_candidate_changes(paths, snapshot, ticket, intent, view=None):
     return changes
 
 
+def check_preparation_inputs(paths, ticket):
+    """Before sealing: refuse a Candidate whose declared upstream checkpoints cannot be used."""
+    import candidate_bundle
+    import prepared_artifact
+    slot = ticket.get('slot')
+    if slot is None:
+        return []
+    try:
+        declaration = candidate_bundle.read_preparation_inputs(paths.repo / '.worktrees' / f'slot-{int(slot)}' / 'optimize.py')
+        return prepared_artifact.require_inputs(declaration, paths.repo / '.candidate-cache')
+    except (candidate_bundle.CandidateBundleError, prepared_artifact.PreparedArtifactError) as exc:
+        raise ProtocolError(str(exc)) from exc
+
+
 def molecular_digest(
     paths: Paths, ticket: Mapping[str, Any], settings: Mapping[str, Any]
 ) -> dict[str, Any]:

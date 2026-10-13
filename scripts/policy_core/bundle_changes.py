@@ -84,8 +84,21 @@ def lock_path(directory):
     return None
 
 
+def preparation_changes(candidate_dir, parent_dir):
+    """Upstream preparation checkpoints the Candidate declares, against its code Parent."""
+    def declared(directory):
+        payload = read_json(Path(directory) / 'preparation_inputs.json') if directory else None
+        return payload if isinstance(payload, dict) else None
+    mine, theirs = declared(candidate_dir), declared(parent_dir)
+    current = {item.get('name'): item for item in (mine or {}).get('inputs') or [] if isinstance(item, dict)}
+    previous = {item.get('name'): item for item in (theirs or {}).get('inputs') or [] if isinstance(item, dict)}
+    return {'declared': mine is not None, 'parent_declared': theirs is not None,
+            'added': sorted(set(current) - set(previous)), 'removed': sorted(set(previous) - set(current)),
+            'changed': sorted(name for name in set(current) & set(previous) if current[name] != previous[name])}
+
+
 def parent_changes(candidate_dir, parent_dir):
-    """Compare a Candidate with its code Parent: assets, declarations, locks."""
+    """Compare a Candidate with its code Parent: assets, declarations, locks, preparation inputs."""
     return {
         'parent_bundle': str(parent_dir) if parent_dir else None,
         'assets': asset_changes(assets(candidate_dir), assets(parent_dir)),
@@ -93,6 +106,7 @@ def parent_changes(candidate_dir, parent_dir):
             requirements(Path(candidate_dir) / 'requirements.in'),
             requirements(Path(parent_dir) / 'requirements.in' if parent_dir else None)),
         'locked_dependencies': dependency_changes(requirements(lock_path(candidate_dir)), requirements(lock_path(parent_dir))),
+        'preparation_inputs': preparation_changes(candidate_dir, parent_dir),
     }
 
 

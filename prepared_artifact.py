@@ -4,6 +4,11 @@ The public interface is intentionally narrow: callers describe the preparation
 identity and provide one producer that writes a private staging directory.  The
 store hides cache identity, concurrent publication, integrity manifests, and
 the atomic transition to a read-only Prepared Artifact.
+
+A controlled preparation runs in a sandbox; its producer returns the trusted
+record of what the sandbox could read, and the store keeps that record in the
+artifact's manifest. Only such an artifact may ever be inherited as an upstream
+checkpoint, and ``resolve_inputs`` is the one place that decides it.
 """
 from __future__ import annotations
 
@@ -27,6 +32,13 @@ import candidate_bundle
 PREPARED_ARTIFACT_SCHEMA_VERSION = 1
 PREPARATION_CONTRACT_VERSION = 1
 MANIFEST_NAME = "prepared-artifact.json"
+#: The identity mark of a preparation that ran in the controlled sandbox.
+CONTROLLED_PREPARATION = "controlled-v1"
+#: What a controlled preparation may read besides the system.
+CONTROLLED_INPUT_KINDS = frozenset({"interpreter", "candidate_bundle", "model_asset", "corpus", "upstream_checkpoint"})
+#: Upstream checkpoints are resolved and checked, but a Candidate that declares
+#: one cannot start until inheritance itself is enabled.
+INHERITANCE_ENABLED = False
 
 
 class PreparedArtifactError(RuntimeError):
@@ -52,6 +64,7 @@ class PreparedArtifactSpec:
     device: str
     runtime_identity: Mapping[str, object] | None = None
     seed: int = 0
+    controlled: bool = False
 
 
 @dataclass(frozen=True)
@@ -63,15 +76,22 @@ class PreparedArtifact:
     content_sha256: str
     file_count: int
     byte_count: int
+    preparation: Mapping[str, object] | None = None
+    controlled: bool = False
 
     def audit_record(self) -> dict[str, object]:
-        return {
+        record: dict[str, object] = {
             "schema_version": PREPARED_ARTIFACT_SCHEMA_VERSION,
             "artifact_id": self.artifact_id,
             "content_sha256": self.content_sha256,
             "file_count": self.file_count,
             "byte_count": self.byte_count,
         }
+        if self.preparation is not None:
+            inheritable, reason = inheritance_status(self)
+            record["preparation"] = {"record_sha256": _canonical_sha256(self.preparation),
+                                     "inheritable": inheritable, "reason": reason}
+        return record
 
 
 class PreparedArtifactStore:
@@ -121,7 +141,9 @@ class PreparedArtifactStore:
             staging = self._cache_root / ".staging" / f"{artifact_id}.{uuid.uuid4().hex}"
             staging.mkdir(mode=0o700)
             try:
-                producer(staging)
+                preparation = producer(staging)
+                if spec.controlled and not isinstance(preparation, Mapping):
+                    raise PreparedArtifactError("a controlled preparation must return its sandbox record")
                 if (staging / MANIFEST_NAME).exists():
                     raise PreparedArtifactPolicyViolation(
                         f"Candidate preparation may not create reserved {MANIFEST_NAME}"
@@ -140,6 +162,8 @@ class PreparedArtifactStore:
                     "content_sha256": content_sha256,
                     "files": files,
                 }
+                if spec.controlled:
+                    manifest["preparation"] = dict(preparation)
                 _write_json(staging / MANIFEST_NAME, manifest)
                 lease.require_owned()
                 # macOS refuses to rename a mode-0555 source directory.  Its
@@ -332,6 +356,10 @@ def _identity_record(spec: PreparedArtifactSpec) -> dict[str, object]:
         "runtime_identity": dict(spec.runtime_identity or {}),
         "seed": spec.seed,
     }
+    if spec.controlled:
+        # A controlled artifact never shares a cache identity with an earlier,
+        # uncontrolled preparation of the same Candidate.
+        record["preparation"] = CONTROLLED_PREPARATION
     try:
         extensions = candidate_bundle.extension_identity(spec.candidate_source)
     except (OSError, candidate_bundle.CandidateBundleError) as exc:
@@ -455,7 +483,83 @@ def _load_published(
         content_sha256=content_sha256,
         file_count=len(files),
         byte_count=sum(int(item["size"]) for item in files),
+        preparation=manifest.get("preparation"),
+        controlled=identity.get("preparation") == CONTROLLED_PREPARATION,
     )
+
+
+def load(cache_root: Path, artifact_id: str) -> PreparedArtifact:
+    """A published artifact by its fixed identity, verified like any reuse."""
+    path = Path(cache_root).resolve() / artifact_id
+    try:
+        manifest = json.loads((path / MANIFEST_NAME).read_text(encoding="utf-8"))
+    except (FileNotFoundError, NotADirectoryError):
+        raise PreparedArtifactError(f"Prepared Artifact {artifact_id} is not published") from None
+    except (json.JSONDecodeError, OSError) as exc:
+        raise PreparedArtifactIntegrityError(f"Prepared Artifact manifest is missing or invalid: {artifact_id}") from exc
+    identity = manifest.get("identity") if isinstance(manifest, dict) else None
+    if not isinstance(identity, dict) or _canonical_sha256(identity) != artifact_id:
+        raise PreparedArtifactIntegrityError(f"Prepared Artifact identity does not match its ID: {artifact_id}")
+    return _load_published(path, artifact_id, identity)
+
+
+def inheritance_status(artifact: PreparedArtifact) -> tuple[bool, str]:
+    """Whether an artifact may be inherited, from its trusted preparation record alone.
+
+    A file the Candidate wrote, a claim of being unlabeled, or an older
+    artifact without a controlled record never qualifies.
+    """
+    record = artifact.preparation
+    if not artifact.controlled or not isinstance(record, Mapping):
+        return False, "no controlled preparation record (an uncontrolled or legacy artifact)"
+    if record.get("mechanism") != "bubblewrap" or record.get("network") != "none" or record.get("exit_code") != 0:
+        return False, "the preparation record does not show a completed sandboxed run without network"
+    if sorted(record.get("writable") or []) != ["artifact", "scratch"]:
+        return False, "the preparation could write outside its artifact and scratch"
+    kinds = {item.get("kind") for item in record.get("read_only") or [] if isinstance(item, Mapping)}
+    if not kinds or kinds - CONTROLLED_INPUT_KINDS:
+        return False, "the preparation read inputs outside the allowed kinds"
+    eligibility = record.get("eligibility") or {}
+    if eligibility.get("inheritable") is not True:
+        return False, str(eligibility.get("reason") or "the preparation record does not grant inheritance")
+    return True, str(eligibility.get("reason") or "controlled preparation")
+
+
+def resolve_inputs(declaration: Mapping[str, object] | None, cache_root: Path) -> list[dict[str, object]]:
+    """Resolve a Candidate's declared upstream checkpoints, or explain the refusal.
+
+    Each reference must name a published, intact artifact whose content and
+    files match exactly and whose trusted record allows inheritance.
+    """
+    resolved = []
+    for item in (declaration or {}).get("inputs") or []:
+        label = f"preparation input {item['name']}"
+        try:
+            artifact = load(cache_root, item["artifact_id"])
+        except PreparedArtifactError as exc:
+            raise PreparedArtifactError(f"{label}: {exc}") from exc
+        if artifact.content_sha256 != item["content_sha256"]:
+            raise PreparedArtifactError(f"{label}: content differs from the declared content hash")
+        files = {entry["path"]: entry["sha256"] for entry in
+                 json.loads((artifact.path / MANIFEST_NAME).read_text(encoding="utf-8"))["files"]}
+        for entry in item["files"]:
+            if files.get(entry["path"]) != entry["sha256"]:
+                raise PreparedArtifactError(f"{label}: {entry['path']} is not in the artifact with the declared hash")
+        inheritable, reason = inheritance_status(artifact)
+        if not inheritable:
+            raise PreparedArtifactError(f"{label}: not inheritable: {reason}")
+        resolved.append({"name": item["name"], "source_node_id": item["source_node_id"],
+                         "artifact_id": artifact.artifact_id, "path": str(artifact.path)})
+    return resolved
+
+
+def require_inputs(declaration: Mapping[str, object] | None, cache_root: Path) -> list[dict[str, object]]:
+    """Refuse to start a Candidate whose upstream checkpoints cannot be used."""
+    resolved = resolve_inputs(declaration, cache_root)
+    if resolved and not INHERITANCE_ENABLED:
+        raise PreparedArtifactError("checkpoint inheritance is not enabled yet; a Candidate that declares "
+                                    "upstream preparation inputs cannot start")
+    return resolved
 
 
 def _require_read_only_tree(path: Path, artifact_id: str) -> None:
