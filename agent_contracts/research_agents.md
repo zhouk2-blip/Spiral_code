@@ -62,7 +62,7 @@ will make once the root succeeds. It is a direction, not a promise of score.
 benchmark contract.
 
 **Returns** a `research_intent` in `plan` mode; writes the worktree Candidate bundle in `apply`
-mode and returns one line, `implemented_intent: <mechanism>`.
+mode and returns a verified `implementation_record` (see `agent_contracts/ticket_roles.md`).
 
 The intent's `mechanism` describes what the root does that the paradigm
 requires. `observed_bottleneck` describes the benchmark difficulty the method
@@ -88,8 +88,8 @@ Blueprint and usually no Research Brief; there the direction comes from the
 global objective and the lineage's accumulated evidence.
 
 **Returns** a `research_intent` in `plan` mode; edits the worktree Candidate bundle in `apply`
-mode and returns one line, `implemented_intent: <mechanism>` or
-`implementation_blocked: <reason>`.
+mode and returns a verified `implementation_record`, with `status: blocked` and an
+`obstacle` when the bound intervention cannot be implemented.
 
 **May** repair external-model integration and modify its source and internal
 architecture across the owned Candidate bundle. Follow the authorization and

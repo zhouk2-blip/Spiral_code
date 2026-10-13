@@ -16,6 +16,7 @@ Three agent responses become campaign state through one service,
 | `method_proposal` | `idea` | `draft` | `lineages[L].method_proposal` | draft `plan` brief | `policy/idea_bindings/T.json` |
 | `research_intent` | `draft`/`improve`/`debug` | `draft`, `improve`, `ablation`, `recovery` | `tickets[T].research_intent`, status `running` | role `apply` brief | `policy/intent_bindings/T.json` |
 | `layer_blueprint` | `blueprint` | `blueprint` | Blueprint version, Layer state; ticket `completed`, slot released | none (the next `plan`) | `policy/blueprint_bindings/T.json` |
+| `implementation_record` | intent role `apply` | an intent ticket with a bound intent | `tickets[T].implementation_record` (status, record hash, file digest); verified envelope at `runs/staging/implementation.json`, archived with the node | none (evaluation may start once `implemented` matches the files) | `policy/implementation_bindings/T.json` |
 | `plan_obstacle` | `improve`/`debug` plan in Research in Depth | `improve`, `ablation`, `recovery` before an intent is bound | ticket `cancelled` with its obstacle, slot released, window position refunded | none (the next `plan` must dispose of it) | `policy/obstacle_bindings/T.json` |
 
 Every binding follows the same steps:

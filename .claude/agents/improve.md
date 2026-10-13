@@ -121,17 +121,9 @@ scientific intervention. If it changes the method, mechanism, observables or
 applicability conditions, return to planning and bind the revised intent before
 evaluation. Searching remains available throughout construction.
 
-Return exactly one line:
-
-```
-implemented_intent: <the exact bound mechanism>
-```
-
-or
-
-```
-implementation_blocked: <concise mismatch reason>
-```
+Write the `implementation_record` described in `agent_contracts/ticket_roles.md` to the apply
+brief's `response_path`. If the bound intervention cannot be implemented, set `status` to
+`blocked` with the `obstacle`; evaluation will not start.
 
 ## Invariants you may not break
 

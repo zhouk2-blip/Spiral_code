@@ -93,10 +93,10 @@ Dispatch by ticket kind.
 
 | kind | subagent | binding command |
 | --- | --- | --- |
-| `draft` | `idea`, then `draft plan`, then `draft apply` | `bind-idea`, then `bind-intent` |
-| `improve` | `improve plan`, then `improve apply` | `bind-intent` |
-| `ablation` | `improve plan` scoped to removal, then `improve apply` | `bind-intent` |
-| `recovery` | `debug plan`, then `debug apply` | `bind-intent` |
+| `draft` | `idea`, then `draft plan`, then `draft apply` | `bind-idea`, then `bind-intent`, then `bind-implementation` |
+| `improve` | `improve plan`, then `improve apply` | `bind-intent`, then `bind-implementation` |
+| `ablation` | `improve plan` scoped to removal, then `improve apply` | `bind-intent`, then `bind-implementation` |
+| `recovery` | `debug plan`, then `debug apply` | `bind-intent`, then `bind-implementation` |
 | `blueprint` | `blueprint` | `bind-blueprint` |
 | `replication`, `baseline` | none | none |
 

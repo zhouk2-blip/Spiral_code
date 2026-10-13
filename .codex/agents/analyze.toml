@@ -61,7 +61,10 @@ has no Parent; report that comparison as unavailable. `context.node_id` is the n
      `mechanism_executed: true`, lists `affected_tasks`, and keeps the other
      tasks' evidence.
 3. Record `implementation_receipt`: where in the source and the logs you can see
-   the mechanism executing.
+   the mechanism executing. Start from `context.implementation_record`: its
+   verified changes and `observable_sources` locate each registered observable in
+   the actual code. It is a checked claim, not evidence that the mechanism ran. A
+   `missing` record is a legacy gap, not an implementation failure.
 4. Record `falsifier_status`, `possible_failure_causes`, and the applicability
    conditions the evidence actually supports.
 5. Name the mechanisms the node retains, so complexity stays visible.

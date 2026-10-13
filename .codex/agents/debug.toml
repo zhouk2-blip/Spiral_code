@@ -41,7 +41,7 @@ research positions, but a new mechanism must be a counted improve ticket.
 
 Otherwise, in `plan`, return one `research_intent` whose `mechanism` is the repair.
 After binding, use the returned `apply` brief to edit
-the entrypoint and any required files in `focus.artifacts.candidate_directory`; finish with `implemented_intent: ...`.
+the entrypoint and any required files in `focus.artifacts.candidate_directory`; finish with the `implementation_record` from `agent_contracts/ticket_roles.md`.
 
 For that non-window repair intent, `approach` describes the repair honestly. `method_basis` is the node being
 repaired, and how its algorithm works, unchanged by you. `novelty` is the repair

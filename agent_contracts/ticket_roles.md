@@ -66,8 +66,21 @@ constraints; planning history stays in `evidence_index` to read when the
 implementation needs it. Fill in implementation details the intent leaves open;
 never re-plan its mechanism, goal or falsifier. If the implementation would change
 the method, mechanism, observables or applicability conditions, return to planning
-and bind a revised intent before formal evaluation. Return the role's
-implementation acknowledgement after apply.
+and bind a revised intent before formal evaluation.
+
+After apply, write an `implementation_record` to the apply brief's
+`response_path` (`...-implementation.json`); the orchestrator binds it with
+`bind-implementation`. It names `ticket_id`, the brief's `intent_hash`, `status`
+(`implemented`, `incomplete` or `blocked`), the `changes` (path, optional
+locator, summary), an `observable_sources` entry (path and locator) for every
+registered activation observable, `deviations`, `missing` items, an optional
+`smoke_log` and, when blocked, the `obstacle`. Trusted code checks it against
+the actual files and the code Parent: a claimed change must really differ, and
+each locator must appear in its file. A record that disagrees is refused.
+`implemented` is a claim, never mechanism evidence. Only an implemented record
+for the unchanged files lets evaluation start. A legacy one-line
+`implemented_intent:` acknowledgement still works and is shown to Analyze as a
+missing record, not as a failure.
 
 ## Candidate package and dependencies
 

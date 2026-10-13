@@ -133,6 +133,10 @@ class Ledger:
                 node["evaluations"].append(replica["seed"])
         node["evaluations"] = sorted(set(node["evaluations"]))
 
+        implementation = completed_result.get("implementation_record")
+        if implementation and not node.get("implementation_record"):
+            node["implementation_record"] = dict(implementation)
+
         analysis = completed_result.get("analysis")
         if analysis is not None:
             report = validate_payload("analysis_report", dict(analysis), label="analysis report")

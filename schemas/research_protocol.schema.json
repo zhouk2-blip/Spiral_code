@@ -862,6 +862,8 @@
         "research_intent"
       ],
       "properties": {
+        "implementation_record": {"type": ["object", "null"],
+          "description": "Verified implementation record summary and its archived path; absent for legacy nodes."},
         "node_id": {
           "$ref": "#/$defs/node_id"
         },
@@ -4787,6 +4789,31 @@
         "hard_constraints_satisfied": {"type": "boolean"},
         "constraint_basis": {"type": "string", "minLength": 20,
           "description": "Why the hard constraints can be met, citing evidence; required for new plans."}
+      }
+    },
+    "implementation_record": {
+      "type": "object", "additionalProperties": false,
+      "description": "The apply result: a claim the system verifies against the actual Candidate. Implemented is a claim, not mechanism evidence.",
+      "required": ["ticket_id", "intent_hash", "status", "changes", "observable_sources", "deviations", "missing"],
+      "properties": {
+        "ticket_id": {"type": "string", "minLength": 1},
+        "intent_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "status": {"enum": ["implemented", "incomplete", "blocked"]},
+        "changes": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+          "required": ["path", "summary"], "properties": {
+            "path": {"type": "string", "minLength": 1},
+            "locator": {"type": "string", "minLength": 1},
+            "summary": {"type": "string", "minLength": 10}}}},
+        "observable_sources": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+          "required": ["observable", "path", "locator"], "properties": {
+            "observable": {"type": "string", "minLength": 1},
+            "path": {"type": "string", "minLength": 1},
+            "locator": {"type": "string", "minLength": 1},
+            "measurement": {"type": "string", "minLength": 5}}}},
+        "deviations": {"type": "array", "items": {"type": "string", "minLength": 10}},
+        "missing": {"type": "array", "items": {"type": "string", "minLength": 5}},
+        "smoke_log": {"type": "string", "minLength": 1},
+        "obstacle": {"type": "string", "minLength": 20}
       }
     },
     "plan_obstacle": {

@@ -142,3 +142,22 @@ def lineage_uses(run_dir, view, lineage_id, changes, exclude=()):
             if name:
                 uses.setdefault(name, []).append(node_id)
     return uses
+
+
+def bundle_files(directory):
+    """Digest of every owned Candidate file, entrypoint included; empty without a bundle."""
+    entry = Path(directory) / 'optimize.py' if directory else None
+    if entry is None or not entry.is_file():
+        return {}
+    import candidate_bundle
+    root = entry.absolute().parent
+    return {path.relative_to(root).as_posix(): candidate_bundle.file_digest(path)
+            for path in candidate_bundle.candidate_files(entry)}
+
+
+def file_changes(candidate_dir, parent_dir):
+    """Owned files the Candidate adds, modifies or removes relative to its code Parent."""
+    mine, theirs = bundle_files(candidate_dir), bundle_files(parent_dir)
+    return {'added': sorted(set(mine) - set(theirs)),
+            'modified': sorted(path for path in set(mine) & set(theirs) if mine[path] != theirs[path]),
+            'removed': sorted(set(theirs) - set(mine))}

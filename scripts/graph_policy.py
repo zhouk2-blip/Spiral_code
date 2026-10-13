@@ -498,6 +498,7 @@ def agent_context(paths, snapshot, ticket, role, ledger, view, *, node_id=None):
     result['require_layered_evidence'] = bool(ticket.get('catalog_version') and ticket['kind'] in INTENT_ROLE and role == 'analyze')
     if role == 'analyze':
         result['execution_logs'] = _execution_logs(paths, ticket)
+        result['implementation_record'] = _implementation_view(paths, ticket)
     if role in {'analyze', 'molecular'}:
         parent_id = result['comparison_parent_id']
         parent_replicas = {str(s): read_json(paths.root / 'replicas' / str(parent_id) / f'seed-{s}.json')
@@ -541,6 +542,63 @@ def agent_context(paths, snapshot, ticket, role, ledger, view, *, node_id=None):
                     snapshot['settings']['minimum_mean_effect_by_stage'][ticket['stage']])
         result['evidence_layers'] = list(catalog.LAYERS)
     return result
+
+
+def _implementation_view(paths, ticket):
+    """The ticket's verified implementation record, or an explicit legacy gap."""
+    staging = handoffs.staging(paths, ticket)
+    envelope = read_json(staging / 'implementation.json') if staging else None
+    if envelope and envelope.get('ticket_id') == ticket['ticket_id']:
+        return {**envelope, 'path': str(staging / 'implementation.json')}
+    return {'status': 'missing', 'note': 'No structured implementation record exists (a legacy one-line '
+            'acknowledgement or none). Its absence is not evidence of failure; read the source.'}
+
+
+def _verify_implementation(paths, ticket, record):
+    """Check an implementation claim against the actual Candidate and its code Parent."""
+    worktree = paths.repo / '.worktrees' / f"slot-{int(ticket['slot'])}"
+    parent = paths.run / 'nodes' / str(ticket.get('parent_node_id') or '')
+    files = bundle_changes.bundle_files(worktree)
+    if not files:
+        raise ProtocolError('the slot holds no Candidate bundle to verify')
+    changed = bundle_changes.file_changes(worktree, parent if ticket.get('parent_node_id') and parent.is_dir() else None)
+    touched = set(changed['added']) | set(changed['modified'])
+
+    def located(path, locator):
+        return path in files and locator in (worktree / path).read_text(encoding='utf-8', errors='replace')
+    mismatches = [f"{change['path']} is not changed relative to the code Parent" for change in record['changes']
+                  if change['path'] not in touched | set(changed['removed'])]
+    mismatches += [f"{change['path']} does not contain {change['locator']!r}" for change in record['changes']
+                   if change.get('locator') and change['path'] in touched and not located(change['path'], change['locator'])]
+    mismatches += [f"observable {source['observable']} is not at {source['path']} {source['locator']!r}"
+                   for source in record['observable_sources'] if not located(source['path'], source['locator'])]
+    if record['status'] == 'implemented':
+        registered = {item['name'] for item in ticket['research_intent']['activation_observables']}
+        unsourced = sorted(registered - {source['observable'] for source in record['observable_sources']})
+        if unsourced:
+            mismatches.append(f'registered observables without a source location: {unsourced}')
+        if not record['changes'] or not (touched or changed['removed']):
+            mismatches.append('an implemented record must name the actual changes to the code Parent')
+    smoke = handoffs.staging(paths, ticket) / 'smoke' / 'smoke.log'
+    if record.get('smoke_log') and (Path(record['smoke_log']) != smoke or not smoke.is_file()):
+        mismatches.append("smoke_log is not this ticket's existing smoke log")
+    if mismatches:
+        raise ProtocolError('implementation record disagrees with the Candidate: ' + '; '.join(mismatches))
+    return {'bundle_digest': canonical_hash(files), 'changed_files': changed,
+            'smoke_log_present': smoke.is_file(), 'verified_at': utc_now()}
+
+
+def check_implementation_ready(paths, ticket):
+    """Before sealing: a recorded implementation is complete and describes these exact files."""
+    summary = ticket.get('implementation_record')
+    if not summary:
+        return None  # a legacy one-line acknowledgement carries no structured record
+    if summary['status'] != 'implemented':
+        raise ProtocolError(f"the implementation record reports {summary['status']}; resolve it before evaluation")
+    worktree = paths.repo / '.worktrees' / f"slot-{int(ticket['slot'])}"
+    if canonical_hash(bundle_changes.bundle_files(worktree)) != summary['bundle_digest']:
+        raise ProtocolError('the Candidate changed after its implementation record; record the implementation again')
+    return summary
 
 
 def _execution_logs(paths, ticket):
@@ -788,13 +846,13 @@ def _write_brief(paths, snapshot, reservation, role=None):
     phase = handoffs.request_phase(ticket, resolved)
     brief = {
         "role": resolved,
-        "payload_kind": agents.ROLE_PAYLOADS[resolved],
+        "payload_kind": 'implementation_record' if phase == 'apply' else agents.ROLE_PAYLOADS[resolved],
         "ticket": {k: v for k, v in ticket.items() if k != 'research_intent'},
         "stage_profile": reservation["stage_profile"],
         # The one compaction of this request's focus.
         "focus": contexts.compact_focus(agent_focus(paths, snapshot, ticket, resolved, view), context),
         "context": contexts.apply_context(context) if phase == 'apply' else context,
-        "response_path": str(handoffs.response_path(paths.root, ticket['ticket_id'], resolved)),
+        "response_path": str(handoffs.response_path(paths.root, ticket['ticket_id'], resolved, phase)),
         "requested_at": utc_now(),
     }
     brief['phase'] = phase
@@ -1310,8 +1368,60 @@ class PlanObstacleHandoff(Handoff):
         return read_json(self._marker(paths, slot)) == {'run_tag': paths.run_tag, 'ticket_id': ticket_id}
 
 
+class ImplementationHandoff(Handoff):
+    """apply → a verified implementation record; `implemented` is a claim, not evidence.
+
+    Trusted code computes the Candidate's file digest and the files actually
+    changed against the code Parent, and checks every claimed change and
+    observable location. The record binds to that digest and its ticket, so a
+    later code change, a reused slot or another ticket cannot inherit it.
+    Mechanism and contribution are still judged by evaluation and Analyze.
+    """
+
+    name, payload_key, journal = 'implementation_record', 'implementation_record', 'implementation_bindings'
+
+    def accept(self, paths, snapshot, ticket, response, current, resume):
+        handoffs.active_ticket(paths, snapshot, ticket['ticket_id'])
+        if ticket['kind'] not in INTENT_ROLE or not ticket.get('research_intent'):
+            raise ProtocolError('an implementation record follows a bound Research Intent')
+        record = validate_payload('implementation_record', dict(response), label='implementation record')
+        if (record['ticket_id'] != ticket['ticket_id']
+                or record['intent_hash'] != canonical_hash(ticket['research_intent'])):
+            raise ProtocolError('the implementation record names another ticket or another bound intent')
+        if handoffs.formal_evaluation_started(paths, ticket) and ticket.get('implementation_record'):
+            raise ProtocolError('formal evaluation has started; the implementation record is frozen')
+        verified = _verify_implementation(paths, ticket, record)
+        envelope = {'ticket_id': ticket['ticket_id'], 'intent_hash': record['intent_hash'],
+                    'record_hash': canonical_hash(record), 'record': record, 'verified': verified}
+        return {'implementation_record': record, 'envelope': envelope,
+                'result': {'ticket_id': ticket['ticket_id'], 'status': record['status'],
+                           'bundle_digest': verified['bundle_digest'], 'changed_files': verified['changed_files']}}
+
+    def committed(self, snapshot, ticket, record):
+        return (ticket.get('implementation_record') or {}).get('record_hash') == record['envelope']['record_hash']
+
+    def commit(self, paths, snapshot, ticket_id, record):
+        snapshot = campaign.advance(snapshot)
+        envelope = record['envelope']
+        snapshot['tickets'][ticket_id]['implementation_record'] = {
+            'status': envelope['record']['status'], 'record_hash': envelope['record_hash'],
+            'bundle_digest': envelope['verified']['bundle_digest']}
+        commit(paths, snapshot, 'implementation_recorded', {
+            'ticket_id': ticket_id, 'status': envelope['record']['status'], 'revision': record['revision']})
+        return snapshot
+
+    def follow_up(self, paths, snapshot, ticket_id, record):
+        ticket = snapshot['tickets'][ticket_id]
+        staging = handoffs.staging(paths, ticket)
+        if staging is not None and ticket.get('status') not in campaign.TERMINAL_TICKET_STATES:
+            write_json(staging / 'implementation.json', record['envelope'])
+        _sync_reservation(paths, snapshot, ticket_id)
+        return None
+
+
 HANDOFFS = {handoff.name: handoff for handoff in
-            (MethodProposalHandoff(), IntentHandoff(), BlueprintHandoff(), PlanObstacleHandoff())}
+            (MethodProposalHandoff(), IntentHandoff(), BlueprintHandoff(), PlanObstacleHandoff(),
+             ImplementationHandoff())}
 
 
 def bind_idea_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, Any]:
@@ -1322,6 +1432,10 @@ def bind_intent_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[
     """Bind a plan response: a Research Intent, a recovery repair, or a plan obstacle."""
     response, _ = handoffs.read_response(input_path)
     return bind_handoff(paths, 'plan_obstacle' if 'obstacle' in response else 'research_intent', ticket_id, input_path)
+
+
+def bind_implementation_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, Any]:
+    return bind_handoff(paths, 'implementation_record', ticket_id, input_path)
 
 
 def ticket_request(paths: Paths, slot: int) -> dict[str, Any] | None:
@@ -1394,6 +1508,7 @@ def _assemble(paths, slot):
     if intent is None:
         raise ProtocolError(f"ticket {ticket['ticket_id']} has no bound Research Intent")
     check_candidate_changes(paths, snapshot, ticket, intent)
+    implementation = _assembled_implementation(paths, ticket, staging, source.parent)
     analysis, _ = handoffs.report(paths, ticket, 'analyze')
     molecular, _ = handoffs.report(paths, ticket, 'molecular')
     result = execution.completed_result(
@@ -1409,6 +1524,8 @@ def _assemble(paths, slot):
         candidate_source_complexity=candidate_bundle.source_complexity(source),
     )
     result['run_tag'] = paths.run_tag
+    if implementation:
+        result['implementation_record'] = implementation
     node_id = evidence.node_id_for(result['code_hash'], epoch)
     handoffs.archive_replica_refs(paths, result, ticket['ticket_id'], node_id)
     # Preserve canonical responses in the archive too; consumers used the same
@@ -1424,6 +1541,21 @@ def _assemble(paths, slot):
         "seeds": result["seeds"],
         "result": str(staging / "result.json"),
     }
+
+
+def _assembled_implementation(paths, ticket, staging, worktree):
+    """The bound record for this ticket and these files, or None for a legacy acknowledgement."""
+    summary = ticket.get('implementation_record')
+    envelope = read_json(staging / 'implementation.json')
+    if not summary and not envelope:
+        return None
+    if (not summary or not envelope or envelope.get('ticket_id') != ticket['ticket_id']
+            or envelope.get('record_hash') != summary['record_hash']
+            or envelope.get('intent_hash') != canonical_hash(ticket.get('research_intent'))):
+        raise ProtocolError('the staged implementation record is not the one this ticket bound')
+    if canonical_hash(bundle_changes.bundle_files(worktree)) != summary['bundle_digest']:
+        raise ProtocolError('the evaluated Candidate differs from its implementation record')
+    return dict(summary)
 
 
 def record_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, Any]:
@@ -1499,6 +1631,9 @@ def record_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, 
         handoffs.archive_replica_refs(paths, result, ticket_id, expected_node_id, input_path)
         for replica in result['replicas']:
             replica['recording_hash'] = result_hash
+        if result.get('implementation_record'):
+            archived = (paths.run / result['replicas'][0]['artifact_ref']).parent / 'implementation.json'
+            result['implementation_record']['path'] = str(archived.relative_to(paths.run))
         node_id = ledger.record(result, snapshot)
         observation = ledger.observe(
             node_id, snapshot, injection=_injection_disposition(snapshot, result)
@@ -2303,6 +2438,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("bind-idea", "attach a method proposal to a Discovery lineage"),
         ("bind-intent", "attach a pre-registered Research Intent to a ticket"),
         ("bind-blueprint", "attach a Layer Blueprint to a Development lineage"),
+        ("bind-implementation", "attach a verified implementation record after apply"),
         ("record", "record one completed ticket, its replicas, and its analysis"),
     ):
         sub = command(name, help=help_text)
@@ -2346,6 +2482,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "bind-idea": lambda: bind_idea_command(paths, args.ticket, args.input),
             "bind-intent": lambda: bind_intent_command(paths, args.ticket, args.input),
             "bind-blueprint": lambda: bind_blueprint_command(paths, args.ticket, args.input),
+            "bind-implementation": lambda: bind_implementation_command(paths, args.ticket, args.input),
             "record": lambda: record_command(paths, args.ticket, args.input),
             "close-round": lambda: _publish_site_after_close(paths, close_round_command(paths)),
             'repair-close-review': lambda: repair_close_review_command(paths, args.round, args.reason),

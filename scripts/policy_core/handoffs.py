@@ -184,6 +184,8 @@ def due_role(snapshot, ticket):
         return None if ticket.get('status') == 'completed' else 'blueprint'
     if ticket['kind'] == 'draft' and not snapshot['lineages'][str(ticket['lineage_id'])].get('method_proposal'):
         return 'idea'
+    if (ticket.get('implementation_record') or {}).get('status') == 'implemented':
+        return None
     return INTENT_ROLE.get(str(ticket['kind']))
 
 
@@ -194,9 +196,10 @@ def request_phase(ticket, role):
     return 'assess'
 
 
-def response_path(root, ticket_id, role):
-    """The one canonical response location of a per-ticket role."""
-    return Path(root) / 'responses' / f'{ticket_id}-{role}.json'
+def response_path(root, ticket_id, role, phase=None):
+    """The canonical response location of a per-ticket role; apply answers separately."""
+    suffix = '-implementation' if phase == 'apply' else ''
+    return Path(root) / 'responses' / f'{ticket_id}-{role}{suffix}.json'
 
 
 def request_path(root, ticket_id, role, phase, request):
