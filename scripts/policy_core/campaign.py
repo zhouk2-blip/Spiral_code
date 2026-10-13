@@ -20,12 +20,8 @@ from . import exploration
 SNAPSHOT_VERSION = 3
 #: A Research-in-Depth candidate may trail the formal Anchor's mean by this much.
 DEPTH_SCORE_TOLERANCE = 0.03
-#: Identity of the window-boundary selection contract. A frozen shortlist or
-#: pending selection without it belongs to the retired two-Anchor/potential
-#: protocol and can no longer change the campaign's Anchor.
+#: Identity of the window-boundary selection contract, stamped on every window shortlist.
 DEPTH_SELECTION_CONTRACT = 'depth-single-pool-v1'
-RETIRED_SELECTION = ('the two-Anchor trial and potential-candidate selection protocol is retired; '
-                     'Research in Depth selects one formal Anchor only at an ended exploration window')
 
 STAGES = ("discovery", "development", "research_in_depth", "confirmation")
 #: Values the Campaign module computes; they are never supplied by a launcher.
@@ -1152,15 +1148,6 @@ def research_anchor_context(snapshot, view, lineage_id):
 
 def open_exploration_window(snapshot, view=None):
     updated = copy.deepcopy(snapshot)
-    if updated.get('pending_anchor_selection'):
-        raise CampaignError('consume the frozen legacy Anchor decision before opening a window')
-    lineage = exploration.selected_lineage(updated) or {}
-    if lineage.get('anchor_trial'):
-        # A second Anchor exists only under the retired protocol. Record the
-        # switch; the formal Anchor stays the single comparison reference.
-        lineage.setdefault('protocol_switches', []).append({
-            'round': updated['round'], 'retired': {'anchor_trial': lineage.pop('anchor_trial')},
-            'formal_anchor': lineage['anchor'], 'reason': RETIRED_SELECTION, 'at': utc_now()})
     try:
         window = exploration.open_window(updated)
         exploration.sync_tickets(updated)
@@ -1407,8 +1394,6 @@ def _anchor_rejection(
     candidates: Sequence[str],
 ) -> str | None:
     action = payload["action"]
-    if shortlist.get('window_selection') and shortlist.get('contract') != DEPTH_SELECTION_CONTRACT:
-        return RETIRED_SELECTION
     selected = payload["selected_anchor"]
     if action == "select_anchor":
         if selected is None:
@@ -1525,17 +1510,7 @@ def close_round(
         # deterministic, so no Anchor Selector is consulted here.
         return _advance_stage(_close_tickets(updated), view)
 
-    if updated['stage'] == 'research_in_depth' and updated.get('pending_anchor_selection'):
-        # A selection frozen inside a Depth round belongs to the retired protocol.
-        # It is closed without changing the formal Anchor; the window boundary
-        # selects under the current contract.
-        for lineage_id, shortlist in sorted(updated['pending_anchor_selection'].items()):
-            _apply_anchor(updated, view, lineage_id, _anchor_outcome(
-                shortlist['current_anchor'], 'protocol_switch', RETIRED_SELECTION, None, shortlist),
-                scope.get(lineage_id, []))
-        return _advance_stage(_close_tickets(updated), view)
-
-    if updated['stage'] == 'research_in_depth' and not updated.get('pending_anchor_selection'):
+    if updated['stage'] == 'research_in_depth':
         if not round_complete(updated):
             raise CampaignError('close-round cannot cancel unfinished window tickets')
         updated = open_exploration_window(updated, view)
@@ -1804,9 +1779,7 @@ def require_anchor_reselection(snapshot, view, *, require_ended=True):
 
 def reselect_anchor(snapshot, view, shortlist, decision):
     lineage_id = require_anchor_reselection(snapshot, view)
-    if not shortlist.get('window_selection') or shortlist.get('contract') != DEPTH_SELECTION_CONTRACT:
-        raise CampaignError(RETIRED_SELECTION)
-    if shortlist['window_selection']['window_id'] != snapshot['lineages'][lineage_id]['exploration_window']['window_id']:
+    if (shortlist.get('window_selection') or {}).get('window_id') != snapshot['lineages'][lineage_id]['exploration_window']['window_id']:
         raise CampaignError('frozen shortlist belongs to another exploration window')
     if not shortlist['candidates']:
         raise CampaignError('no eligible window candidate; use human select_anchor or stop_research_in_depth')

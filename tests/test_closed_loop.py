@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from scripts import graph_policy as gp
-from scripts.policy_core import contexts, read_json, reviews, write_json
+from scripts.policy_core import read_json, reviews, write_json
 from scripts.policy_core.catalog import CatalogStore
 from scripts.policy_core.research import ResearchStore
 from tests import fixtures
@@ -30,19 +30,6 @@ class ClosedLoopTest(unittest.TestCase):
         operator.failing_slots = set()
         gate = operator.drive({'human'})
         self.assertEqual(gate['human']['gate'], 'lineage_selection')
-
-        # A review frozen before Curate's two modes is still pending; it completes
-        # under its own role once planning resumes.
-        current = CatalogStore(h.paths.root).current()
-        snapshot = gp.load_snapshot(h.paths)
-        view = h.paths.ledger().view('campaign', snapshot)
-        raw = {'role': 'catalog_review', 'round': snapshot['round'], 'review_reasons': ['periodic review'],
-               'catalog_version': current['version'],
-               'review_scope': {'all_node_ids': sorted(view['nodes']), 'purpose': 'Legacy review.',
-                                **reviews.maintenance.scope(current, snapshot)}}
-        write_json(h.paths.root / 'catalog/reviews/PENDING.json', {
-            'context': contexts.compact_context('catalog_review', raw, h.paths.root, snapshot, view=view),
-            'round': snapshot['round'], 'reasons': ['periodic review'], 'boundary': 'development:awaiting_human_selection'})
 
         lineage = Path(gate['human']['dossiers'][0]).stem
         action = h.repo / 'human.json'
@@ -125,10 +112,6 @@ class ClosedLoopTest(unittest.TestCase):
         release = CatalogStore(h.paths.root).current()
         self.assertNotEqual(release['version'], start)
         self.assertTrue(release['handoffs'], 'Curate findings reached the catalog')
-        completed = [read_json(path) for path in (h.paths.root / 'catalog/reviews/completed').glob('*.json')]
-        self.assertIn(['periodic review'], [record['context'].get('review_reasons') for record in completed],
-                      'the legacy review completed under its original role')
-        self.assertTrue(all(record['context'].get('role') in {'catalog_review', 'curate'} for record in completed))
         recorded = [read_json(path) for path in (h.paths.root / 'nodes').glob('*.json')]
         self.assertTrue(any((node.get('activation_evidence') or {}).get('evidence_interpretation') for node in recorded),
                         'Analyze interpretations are the node records')

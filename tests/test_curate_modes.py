@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from scripts.policy_core import ProtocolError, agents, campaign, contexts, read_json, reviews, write_json
+from scripts.policy_core import ProtocolError, agents, campaign, read_json, reviews, write_json
 from tests import test_research_catalog as fixtures
 
 STALE = 'interpretations predate changed evidence'
@@ -73,7 +73,6 @@ class CurateModesTest(unittest.TestCase):
         self.assertEqual(self.close(6)['status'], 'review_pending', 'new evidence asks again')
 
     def test_fixed_rounds_alone_never_call_a_reviewer(self):
-        write_json(self.root / 'catalog/settings.json', {'catalog_review_interval_rounds': 1})
         write_json(self.root / 'catalog/reviews/LAST.json', {'round': 1, 'boundary': 'development:development'})
         for round_number in (3, 4, 9, 30):
             self.assertIsNone(self.close(round_number))
@@ -143,31 +142,6 @@ class CurateModesTest(unittest.TestCase):
                 self.assertEqual(read_json(self.root / 'catalog/reviews/PENDING.json'), pending)
                 self.assertEqual(self.store.current()['version'], version)
         self.assertTrue(self.answer(response_path)['workflow_completed'])
-
-    def test_a_legacy_pending_catalog_review_completes_under_its_role(self):
-        self.node(C, 'n-aaaaaaaaaaaa', [0, 1, 2], .55)
-        self.close(4)
-        # Replace the new request with one frozen by the earlier periodic reviewer.
-        for stale in (self.root / 'catalog/reviews/requests').glob('*.json'):
-            stale.unlink()
-        current = self.store.current()
-        raw = {'role': 'catalog_review', 'round': 4, 'review_reasons': ['periodic review'],
-               'catalog_version': current['version'],
-               'review_scope': {'all_node_ids': sorted(self.view()['nodes']), 'purpose': 'Legacy review.',
-                                **reviews.maintenance.scope(current, self.snapshot)}}
-        legacy = {'context': contexts.compact_context('catalog_review', raw, self.root, self.snapshot, view=self.view()),
-                  'round': 4, 'reasons': ['periodic review'], 'boundary': 'development:development'}
-        write_json(self.root / 'catalog/reviews/PENDING.json', legacy)
-        _, request, response_path = self.pending_request()
-        self.assertEqual((request['role'], request['payload_kind']), ('catalog_review', 'catalog_review'))
-        self.assertTrue(self.answer(response_path)['workflow_completed'])
-        version = self.store.current()['version']
-        completed = [read_json(p) for p in (self.root / 'catalog/reviews/completed').glob('*.json')]
-        self.assertEqual([record['context']['review_reasons'] for record in completed], [['periodic review']])
-        self.assertIn(C, completed[0]['fingerprints']['nodes'])
-        # Its scope counts as read: the accepted answer is neither re-requested nor reapplied.
-        self.assertIsNone(reviews.request_review(self.root, self.snapshot, self.view()))
-        self.assertEqual(self.store.current()['version'], version)
 
     def test_saturation_is_advisory_and_curate_selects_nothing(self):
         snapshot = dict(self.snapshot, stage='research_in_depth', campaign_status='research_in_depth')

@@ -127,7 +127,7 @@ class MaintenanceTest(unittest.TestCase):
         gap = context['catalog']['contribution_gaps'][0]
         self.assertEqual(gap['kind'], 'composition_review')
         self.assertTrue(gap['needs_evidence'])
-        self.assertEqual(gap['owner'], 'catalog_review')
+        self.assertEqual(gap['owner'], 'curate')
 
     def test_composition_alias_merge_and_split_require_different_followup(self):
         baseline = self.baseline()

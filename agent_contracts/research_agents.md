@@ -585,9 +585,6 @@ scope (at most 24 nodes; `review_scope.deferred` counts the remainder, which
 becomes later requests), the recorded gaps of each scoped object and the catalog
 version; each object is asked about once per state of its evidence.
 
-A request frozen before the two modes as `role: catalog_review` still completes
-under that role and context; its scope then counts as read.
-
 Receives the frozen catalog, classification index, source history index, new
 counterexamples and review reasons. Returns catalog_review with reason and
 base_version, and explicit mechanisms, families, assignments, interpretations,

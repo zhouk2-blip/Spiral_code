@@ -127,9 +127,6 @@ source_sha256, complete/partial/unknown, sources, components with mechanism and
 variant IDs and their retained/modified/removed/uncertain state, explicit unknowns).
 Code presence is not contribution under this Parent, combination and profile.
 
-A review frozen before these two modes was dispatched to the legacy
-`catalog_review` role; that request is completed under its original role.
-
 ## What you may not do
 
 You record evidence. You cannot select a Parent or Anchor, close a Layer, modify

@@ -198,8 +198,7 @@ def request_review(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str,
                    'boundary': f"{snapshot['stage']}:{snapshot['campaign_status']}"}
         write_json(pending_path, pending)
     adapter = agents.FileAdapter(policy / 'catalog/reviews')
-    # A review frozen before the two Curate modes completes under its original role.
-    response = agents.request(pending['context'].get('role', 'catalog_review'), pending['context'], adapter)
+    response = agents.request('curate', pending['context'], adapter)
     if response.get('base_version') not in (None, pending['context']['catalog_version']):
         raise ProtocolError('review response cites another catalog version')
     maintenance.validate_review_admission(current, response)
@@ -220,12 +219,7 @@ def _complete_review(policy: Path, pending: Mapping[str, Any], publication: Mapp
         'workflow_completed': True, 'full_history_processed': coverage.get('full_history_processed', False),
         'coverage': coverage})
     # Keep the answered pending record as history; an absent/empty pointer marks completion.
-    # A review frozen before scoped reviews existed records what it was asked to read too.
-    record = dict(pending)
-    if 'fingerprints' not in record:
-        asked = CatalogStore(policy).load(pending['context']['catalog_version'])
-        record['fingerprints'] = _fingerprints(asked, pending['context'].get('review_scope', {}))
-    write_json(policy / 'catalog/reviews/completed' / (canonical_hash(pending) + '.json'), record)
+    write_json(policy / 'catalog/reviews/completed' / (canonical_hash(pending) + '.json'), pending)
     write_json(policy / 'catalog/reviews/PENDING.json', None)
     return {'version': version, 'reasons': pending['reasons'], 'workflow_completed': True,
             'full_history_processed': coverage.get('full_history_processed', False), 'coverage': coverage}

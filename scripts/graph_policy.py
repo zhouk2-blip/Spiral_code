@@ -1840,11 +1840,6 @@ def close_round_command(paths: Paths) -> dict[str, Any]:
         curate = snapshot.get("last_curate_report")
         decisions: dict[str, Any] = {}
         for lineage_id, shortlist in sorted(pending.items()):
-            if snapshot['stage'] == 'research_in_depth':
-                # Only the retired protocol froze a selection inside a Depth
-                # round. It closes without a selector and keeps the formal Anchor.
-                decisions[lineage_id] = None
-                continue
             decisions[lineage_id] = _anchor_decision(
                 paths,
                 snapshot,
@@ -1997,7 +1992,6 @@ def reselect_anchor_command(paths: Paths) -> dict[str, Any]:
         shortlist = read_json(path)
         if shortlist is None:
             campaign.require_anchor_reselection(snapshot, view)
-            _retire_legacy_selection(paths, snapshot, lineage_id, window, path)
             shortlist = campaign.build_shortlist(snapshot, view, lineage_id=lineage_id, scope_node_ids=[])
             write_json(path, shortlist)
         if not shortlist['candidates']:
@@ -2020,27 +2014,6 @@ def _window_selection_path(paths, snapshot):
     lineage_id = snapshot['research_direction']['selected_lineage']
     window = snapshot['lineages'][lineage_id]['exploration_window']
     return paths.shortlists / f"round-{snapshot['round']:04d}-{lineage_id}-window-{window['window_id']:04d}-selection.json"
-
-
-def _retire_legacy_selection(paths, snapshot, lineage_id, window, replacement):
-    """Record that a boundary frozen under the retired protocol will not be consumed.
-
-    Its shortlist, frozen context and any response stay as read-only history; a
-    late answer to that request has no path back into the campaign.
-    """
-    stem = f"round-{snapshot['round']:04d}-{lineage_id}"
-    for name in (f'{stem}-reselect.json', f"{stem}-window-{window['window_id']:04d}-reselect.json"):
-        legacy = paths.shortlists / name
-        record = paths.root / 'protocol_switches' / name
-        if not legacy.is_file() or record.is_file():
-            continue
-        context = paths.root / 'reselection_contexts' / name
-        write_json(record, {'retired_shortlist': str(legacy.relative_to(paths.run)),
-                            'retired_context': str(context.relative_to(paths.run)) if context.is_file() else None,
-                            'replacement': str(replacement.relative_to(paths.run)),
-                            'reason': campaign.RETIRED_SELECTION, 'recorded_at': utc_now()})
-        append_jsonl(paths.events, {'event': 'selection_protocol_switched', 'lineage_id': lineage_id,
-                                    'retired_shortlist': name, 'replacement': replacement.name, 'at': utc_now()})
 
 
 def _round_results(snapshot: Mapping[str, Any], view: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -2446,8 +2419,6 @@ class AdvancePort:
         """Finish a journaled binding from the response its journal froze."""
         handoff = HANDOFFS[binding['handoff']]
         record = handoffs.BindingJournal(self.paths.root / handoff.journal, binding['ticket_id'], handoff.payload_key).record
-        if 'response' not in record:
-            raise ProtocolError('this journal predates frozen responses; repeat the original bind command')
         replay = self.paths.root / 'binding_replays' / f"{binding['handoff']}-{binding['ticket_id']}.json"
         write_json(replay, record['response'])
         return bind_handoff(self.paths, binding['handoff'], binding['ticket_id'], replay)

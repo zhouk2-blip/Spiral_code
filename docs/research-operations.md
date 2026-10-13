@@ -65,8 +65,7 @@ overridden by `policy/catalog/settings.json`. Defaults:
 | max_goal_dependency_depth | 4 | Bound prerequisite nesting; cycles are rejected |
 | max_goals / max_approaches | 16 / 64 | Bound proliferation; existing investment is retained |
 
-`catalog_review_interval_rounds` is retired: an existing value is accepted and
-ignored, because elapsed rounds never call a semantic reviewer. These are
+Elapsed rounds alone never call a semantic reviewer. These are
 configuration defaults, not inferred scientific thresholds or ablation quotas. Change maintenance configuration at a boundary; it does not change frozen
 experimental profiles or authorize campaign budget changes. Admission and a
 recommendation to continue are separate. Unknown consumption after failure is
@@ -95,9 +94,8 @@ python3 -B scripts/research_catalog.py --run-tag SPIRAL2 review
 ```
 
 This writes a request under `catalog/reviews/requests/` and exits 2 while its
-response is absent. Give that request to the role it names (curate in
-historical_review mode; catalog_review only for a request frozen before the two
-modes), write its JSON
+response is absent. Give that request to curate (historical_review mode), write
+its JSON
 to the named response path, and repeat the command. No experiment slot is held.
 Unanswered requests keep the same identity. Superseded source versions are kept
 in review history and re-requested against the current version. Repeating a

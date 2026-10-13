@@ -321,37 +321,6 @@ class ExplorationWindowTest(unittest.TestCase):
             graph_policy.reselect_anchor_command(paths)
             self.assertEqual(read_json(paths.snapshot)['lineages']['L01']['exploration_window']['window_id'], 3)
 
-    def test_cutover_retires_a_boundary_frozen_by_the_old_protocol(self):
-        from scripts import graph_policy
-        from scripts.policy_core import agents, read_json, write_json
-        candidate = self.batch()[0]['node_id']
-        self.snapshot = campaign.end_exploration_window(self.snapshot, self.view, self.end_decision())
-        with tempfile.TemporaryDirectory() as directory:
-            paths = self.write_campaign(directory)
-            name = f"round-{self.snapshot['round']:04d}-L01-window-0001-reselect.json"
-            legacy = campaign.build_shortlist(self.snapshot, self.view, lineage_id='L01', scope_node_ids=[])
-            legacy.pop('contract'); legacy['potential_candidates'] = []
-            context = {'role': 'anchor_selector', 'eligible_shortlist': legacy}
-            write_json(paths.shortlists / name, legacy)
-            write_json(paths.root / 'reselection_contexts' / name, context)
-            late = agents.FileAdapter(paths.root).responses / f"anchor_selector-{campaign.canonical_hash(context)[:12]}.json"
-            write_json(late, fixtures.anchor_decision(action='start_anchor_trial', selected_anchor=candidate))
-            retired = {path: path.read_bytes() for path in
-                       (paths.shortlists / name, paths.root / 'reselection_contexts' / name, late)}
-            with self.assertRaises(agents.PendingAgentDecision) as pending:
-                graph_policy.reselect_anchor_command(paths)
-            self.assertNotEqual(pending.exception.response_path, late)
-            record = read_json(paths.root / 'protocol_switches' / name)
-            self.assertIn('retired', record['reason'])
-            self.assertTrue(record['replacement'].endswith('-window-0001-selection.json'))
-            write_json(pending.exception.response_path, fixtures.window_decision(self.anchor, action='keep_anchor'))
-            result = graph_policy.reselect_anchor_command(paths)
-            self.assertEqual(result['anchor'], self.anchor)
-            snapshot = read_json(paths.snapshot)
-            self.assertEqual(snapshot['lineages']['L01']['anchor_history'][-1]['resolution_source'], 'selector')
-            self.assertEqual(snapshot['round'], self.snapshot['round'])
-            self.assertEqual({path: path.read_bytes() for path in retired}, retired)
-
     def test_plan_opens_migrated_window_and_ended_window_blocks_before_request(self):
         from scripts import graph_policy
         from scripts.policy_core import agents, read_json, write_json
@@ -384,43 +353,13 @@ class ExplorationWindowTest(unittest.TestCase):
             self.assertEqual(result['window_status'], 'awaiting_selection')
             self.assertEqual(result['round'], 32)
 
-    def test_retired_trial_and_potential_contracts_cannot_change_the_anchor(self):
+    def test_trial_and_potential_actions_are_refused(self):
         candidate = self.batch()[0]['node_id']
         shortlist = campaign.build_shortlist(self.snapshot, self.view, lineage_id='L01', scope_node_ids=[])
         trial = fixtures.window_decision(candidate, action='start_anchor_trial', selected_anchor=candidate)
         with self.assertRaisesRegex(campaign.ProtocolError, 'must be one of'):
             campaign.validate_anchor_decision(trial, shortlist, self.view)
-        legacy = copy.deepcopy(shortlist); legacy.pop('contract')
-        keep = fixtures.window_decision(self.anchor, action='keep_anchor')
-        with self.assertRaisesRegex(campaign.CampaignError, 'retired'):
-            campaign.validate_anchor_decision(keep, legacy, self.view)
         ended = campaign.end_exploration_window(self.snapshot, self.view, self.end_decision())
-        with self.assertRaisesRegex(campaign.CampaignError, 'retired'):
-            campaign.reselect_anchor(ended, self.view, legacy, keep)
-
-        # A selection frozen inside a Depth round by the old protocol closes
-        # without changing the formal Anchor, whatever its late decision says.
-        pending = copy.deepcopy(legacy); pending.pop('window_selection')
-        pending['depth_selection'] = {'active_anchors': [self.anchor, candidate], 'trial': None}
-        frozen = copy.deepcopy(pending)
-        plan = campaign.plan(self.snapshot, self.view, self.policy())
-        self.snapshot = campaign.register_plan(self.snapshot, plan)
-        ticket = plan['tickets'][0]['ticket_id']
-        self.snapshot = campaign.complete_ticket(self.snapshot, ticket, candidate, 'ok', [0, 1, 2])
-        self.snapshot['pending_anchor_selection'] = {'L01': pending}
-        closed = campaign.close_round(self.snapshot, [], {'L01': trial}, evidence_view=self.view)
-        lineage = closed['lineages']['L01']
-        self.assertEqual(lineage['anchor'], self.anchor)
-        self.assertEqual(lineage['anchor_history'][-1]['source'], 'protocol_switch')
-        self.assertEqual(closed['round'], self.snapshot['round'] + 1)
-        self.assertIsNone(closed['pending_anchor_selection'])
-        self.assertEqual(pending, frozen)
-
-        closed['lineages']['L01']['anchor_trial'] = {'anchors': [self.anchor, candidate]}
-        reopened = campaign.open_exploration_window(closed, self.view)['lineages']['L01']
-        self.assertNotIn('anchor_trial', reopened)
-        self.assertEqual(reopened['protocol_switches'][0]['formal_anchor'], self.anchor)
-
         action = {'action': 'select_anchor', 'selected_anchor': candidate,
                   'potential_basis': {'potential_reason': 'x' * 30, 'next_experiment': 'y' * 30,
                                       'evidence_node_ids': [candidate]}}

@@ -1,5 +1,4 @@
 """Cumulative Anchor selection and bounded parallel exploration through Campaign."""
-import copy
 import tempfile
 import unittest
 from pathlib import Path
@@ -138,26 +137,11 @@ class DepthAnchorTest(unittest.TestCase):
         self.assertEqual(outcome['source'], 'fallback')
         self.assertIn('must be one of', outcome['rationale'])
 
-    def test_a_depth_selection_frozen_by_the_old_protocol_keeps_the_formal_anchor(self):
-        self.snapshot['stage'] = 'development'
-        old = self.shortlist()
-        self.snapshot['stage'] = 'research_in_depth'
-        old['stage'] = 'research_in_depth'
-        for i in range(2, 16):
-            self.add_node(i, mean=0.7)
-        self.snapshot['pending_anchor_selection'] = {'L01': old}
-        before = copy.deepcopy(old)
-        decision = fixtures.anchor_decision(action='select_anchor', selected_anchor='n-000000000002')
-        updated = campaign.close_round(self.snapshot, [], {'L01': decision}, evidence_view=self.view)
-        self.assertEqual(updated['lineages']['L01']['anchor'], self.anchor)
-        self.assertEqual(updated['lineages']['L01']['anchor_history'][-1]['source'], 'protocol_switch')
-        self.assertEqual(old, before)
-
     def test_dashboard_marks_only_the_formal_anchor_path(self):
         from dashboard import server
         a = self.add_node(2)
         b = self.add_node(3)
-        self.lineage.update(anchor=a, anchor_trial={'anchors': [a, b]})
+        self.lineage.update(anchor=a)
         graph = {nid: {'parent': node['parent_id']} for nid, node in self.view['nodes'].items()}
         self.assertEqual(server.anchor_path(self.snapshot, graph), {a, self.anchor})
         projected = server.project_node(self.view['nodes'][b], Path('/unused'), {'L01': a}, {'L01': self.lineage})

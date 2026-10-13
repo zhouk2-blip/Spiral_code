@@ -46,7 +46,7 @@ class EndToEndCampaignTest(unittest.TestCase):
         served = 0
         for path in sorted((self.paths.root / "requests").glob("*.json")):
             request = read_json(path)
-            if request['role'] not in {'curate', 'anchor_selector', 'search_policy', 'catalog_review'}:
+            if request['role'] not in {'curate', 'anchor_selector', 'search_policy'}:
                 continue
             target = Path(request["response_path"])
             if target.is_file():

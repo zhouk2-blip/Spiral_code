@@ -125,14 +125,9 @@ source complexity, then node ID; an empty pool promotes nothing and requires
 human `select_anchor` or `stop_research_in_depth`.
 
 Window shortlists carry `contract: depth-single-pool-v1` and are frozen as
-`shortlists/round-NNNN-LINEAGE-window-WWWW-selection.json`. The two-Anchor trial
-and potential-candidate protocol is retired. Its actions and `potential_basis`
-are refused. A boundary frozen under it (`...-reselect.json`) is recorded in
-`policy/protocol_switches/` and left unread, so a late answer cannot reach the
-campaign. A selection it froze inside a Depth round closes with the formal
-Anchor unchanged (`source: protocol_switch`), and a lingering `anchor_trial` is
-retired into the lineage's `protocol_switches`. Completed experiments and logs
-remain as read-only history.
+`shortlists/round-NNNN-LINEAGE-window-WWWW-selection.json`. There is no
+two-Anchor trial or potential candidate: those actions and `potential_basis` are
+refused. Experiments and logs from before the switch remain read-only history.
 Two consecutive windows retaining the same Anchor with no other eligible
 candidate emit `saturation_notice`, without stopping automatically.
 

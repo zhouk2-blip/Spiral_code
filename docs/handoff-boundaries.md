@@ -99,7 +99,7 @@ remain after the commit. "Retry" names the idempotency key.
 | `assemble` | `runs/staging/result.json` | none | result and archived report copies | none | rebuilt from the same staging |
 | `slot_finalize.sh` → `record` | `.slots/slot-N.finalized.json` phases `prepared` → `artifact_published`; `policy/recordings/T.json` | `ticket_recorded` | archive, ledger node, replicas, observation | publication queue entry, worktree removal, slot files, marker removal | the marker resumes its phase; the same result hash replays the recording |
 | `close-round` | Curate and selector requests `requests/ROLE-H.json`; shortlists `shortlists/round-NNNN-L.json` | `round_evidence_closed`, `round_closed` | `transactions/rounds/round-NNNN.json`; without a catalog, the Curate cluster update | round report; with a catalog, research absorption, catalog ingestion/review and close recovery; transaction `result`; site publication after the lock | a pending selection resumes from the committed shortlist; a saved transaction is committed when its sequence matches; a closed round returns its saved result or `already_closed` |
-| `reselect-anchor` | `shortlists/round-NNNN-L[-window-W]-reselect.json`; `reselection_contexts/` | `anchor_reselected` | shortlist and frozen selector context | none | an applied boundary reselection for the round returns `already_applied` |
+| `reselect-anchor` | `shortlists/round-NNNN-L-window-WWWW-selection.json`; `reselection_contexts/` | `anchor_reselected` | shortlist and frozen selector context | none | an applied boundary reselection for the round returns `already_applied` |
 | `human` | `human_actions.jsonl` | `human_ACTION` | none | none | none; each action is applied once by the operator |
 
 Two consequences matter for later work:

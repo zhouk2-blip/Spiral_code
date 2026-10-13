@@ -178,9 +178,9 @@ however high the window's best score rises. Return `selection_evidence` with
 `observed_facts`, `unverified_hypotheses` and known `evidence_node_ids`. A node
 below the formal Anchor or the highest-scoring candidate also needs
 `score_tradeoff` and a concrete `follow_up_test`. Every claim cites supplied
-evidence. Fallback uses mean, source complexity and node ID. The two-Anchor
-trial and potential-candidate protocol is retired: its actions are refused and a
-selection it froze cannot change the Anchor. See `docs/exploration-windows.md`.
+evidence. Fallback uses mean, source complexity and node ID. There is no
+two-Anchor trial or potential candidate; such actions are refused. See
+`docs/exploration-windows.md`.
 - Lifetime action/oracle ceilings are removed; accounting and progress reviews remain.
   Only a human stops Research in Depth. Window completion starts formal selection,
   not a campaign stop. Two unchanged windows with no other eligible candidate

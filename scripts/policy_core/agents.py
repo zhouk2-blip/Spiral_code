@@ -36,7 +36,6 @@ ROLE_PAYLOADS: dict[str, str] = {
     "curate": "curate_report",
     "search_policy": "search_policy",
     "anchor_selector": "anchor_decision",
-    "catalog_review": "catalog_review",
 }
 
 #: Every agent payload is a closed schema, so a decision that restates a frozen

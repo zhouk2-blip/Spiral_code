@@ -202,7 +202,7 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
             for mid in release['retained_compositions'].get(parent, [])] if parent else []
         if parent and parent not in release.get('retained_compositions', {}):
             context['catalog']['contribution_gaps'].insert(0, {'kind': 'composition_review',
-                'anchor_id': parent, 'needs_evidence': True, 'owner': 'catalog_review',
+                'anchor_id': parent, 'needs_evidence': True, 'owner': 'curate',
                 'reason': 'Inspect retained, modified and removed components before evaluating attribution coverage.',
                 'source': str(policy.parent / 'nodes' / parent / 'optimize.py')})
     handoffs = (release or {}).get('handoffs', {})
@@ -242,7 +242,7 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
             'lineage_id': lid, 'method_name': (l.get('method_proposal') or {}).get('method_name'),
             'root_node_id': l.get('root_node'), 'anchor_id': l.get('anchor')}
             for lid, l in snapshot.get('lineages', {}).items() if l.get('method_proposal')]
-    if (role == 'catalog_review' or raw.get('mode') == 'historical_review') and release:
+    if raw.get('mode') == 'historical_review' and release:
         context['classification_index'] = {
             'families': {k: excerpt(v, 300) for k, v in release['families'].items()},
             'mechanisms': {k: {f: excerpt(v.get(f), 240) for f in ('name', 'family_ids', 'source_nodes', 'status')}

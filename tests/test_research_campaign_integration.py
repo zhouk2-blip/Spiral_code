@@ -24,14 +24,14 @@ class ManagedCampaignTest(unittest.TestCase):
         for folder in [self.h.paths.root / 'requests', self.h.paths.root / 'catalog/reviews/requests']:
             for path in sorted(folder.glob('*.json')):
                 req = read_json(path); dest = Path(req['response_path'])
-                if req['role'] not in {'curate', 'anchor_selector', 'search_policy', 'catalog_review'}:
+                if req['role'] not in {'curate', 'anchor_selector', 'search_policy'}:
                     continue
                 if not dest.is_file():
                     write_json(dest, self.decide(req['role'], req['context'])); count += 1
         return count
 
     def decide(self, role, context):
-        if role == 'catalog_review' or context.get('mode') == 'historical_review':
+        if context.get('mode') == 'historical_review':
             return {'reason': 'Fixture review leaves scientific interpretation unresolved.',
                     'base_version': context['catalog_version']}
         payload = self.original_decide(role, context)

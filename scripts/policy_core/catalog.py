@@ -35,9 +35,6 @@ def settings(policy: Path) -> dict[str, Any]:
     repo = Path(policy).parents[2]
     result.update(read_json(repo / 'research_settings.json', {}))
     result.update(read_json(Path(policy) / 'catalog/settings.json', {}))
-    # Elapsed rounds no longer call a semantic reviewer; old settings files stay valid.
-    for retired in ('research_action_limit', 'research_oracle_limit', 'catalog_review_interval_rounds'):
-        result.pop(retired, None)
     for key, value in result.items():
         if key not in DEFAULTS:
             raise ProtocolError(f'unknown research setting {key}')
