@@ -20,16 +20,15 @@ from . import handoffs
 #:   work         the outer orchestrator has agent or slot work to do
 #:   waiting      work is underway outside advance (a seed run, a setup)
 #:   human        the campaign waits at a human gate
-#:   complete     the campaign is locked; nothing remains
-#:   unsupported  this boundary is not driven by advance yet; use the named commands
+#:   complete     the campaign is locked and its confirmation report is written
 #:   blocked      a step failed or made no progress; the reason says why
 #:   busy         another advance holds this campaign
 #:   step_limit   the step bound was reached; call advance again
-STATUSES = ('work', 'waiting', 'human', 'complete', 'unsupported', 'blocked', 'busy', 'step_limit')
+STATUSES = ('work', 'waiting', 'human', 'complete', 'blocked', 'busy', 'step_limit')
 
 #: Deterministic steps advance performs itself, each through an existing command.
 STEPS = ('resume_plan', 'resume_round_close', 'resume_binding', 'close_round', 'plan',
-         'reserve_slot', 'bind', 'write_dossiers')
+         'reselect_anchor', 'reserve_slot', 'bind', 'write_dossiers', 'confirm')
 
 #: Slot states before a smoke run has passed for the bound implementation.
 SMOKE_DUE = {'building', 'implemented'}

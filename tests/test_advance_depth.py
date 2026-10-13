@@ -1,0 +1,191 @@
+"""advance drives Research in Depth: rounds, window selection, human gates and confirmation."""
+from __future__ import annotations
+
+import json
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from scripts import graph_policy as gp
+from scripts.policy_core import campaign, exploration, read_json, write_json
+from tests import fixtures
+from tests import test_campaign_end_to_end as campaign_fixture
+from tests.test_advance_loop import Operator, events
+
+
+def selector(result):
+    return next((item for item in result['work'] if item.get('role') == 'anchor_selector'), None)
+
+
+class DepthOperator(Operator):
+    """Ends each window early after its first batch when ``early_end`` is set."""
+
+    early_end = False
+
+    def answer(self, item):
+        request = read_json(Path(item['request_path']))
+        context = request['context']
+        if item['step'] != 'ticket' and item['role'] == 'search_policy' and self.early_end \
+                and context['exploration_window'].get('used'):
+            anchor = context['current_anchor']
+            policy = fixtures.Campaign.depth_policy(None, anchor, portfolio=[])
+            policy['window_end'] = {
+                'reason': 'evidence_sufficient', 'evidence_node_ids': [anchor],
+                'candidate_comparisons': [{'node_id': anchor, 'comparison': 'Complete paired evidence, not one seed.'}],
+                'evidence_sufficiency': 'The window answered its registered question on the full seed panel.',
+                'deferred_questions': 'Larger changes belong in a separately planned window.',
+                'remaining_uncertainty': 'Three seeds leave residual sampling uncertainty.'}
+            write_json(Path(item['response_path']), policy)
+            return
+        super().answer(item)
+
+
+class AdvanceDepthTest(unittest.TestCase):
+    def depth(self, operator_type=Operator):
+        harness = campaign_fixture.EndToEndCampaignTest(); harness.setUp(); self.addCleanup(harness.doCleanups)
+        operator = operator_type(harness)
+        gate = operator.drive({'human'})
+        action = harness.repo / 'human.json'
+        write_json(action, {'action': 'select_lineage', 'selected_lineage': Path(gate['human']['dossiers'][0]).stem,
+                            'selection_rationale': 'fixture choice'})
+        gp.human_command(harness.paths, action)
+        return harness, operator
+
+    def lineage(self, h):
+        snapshot = gp.load_snapshot(h.paths)
+        return snapshot, snapshot['lineages'][snapshot['research_direction']['selected_lineage']]
+
+    def human(self, h, **action):
+        path = h.repo / 'human.json'
+        write_json(path, action)
+        return gp.human_command(h.paths, path)
+
+    # -- 1. ordinary closes, capacity and early end each move round/window/stage correctly --
+
+    def test_ordinary_closes_keep_the_window_and_capacity_hands_it_to_the_selector(self):
+        h, operator = self.depth()
+        pending = operator.drive_until(selector, limit=3000)
+        snapshot, lineage = self.lineage(h)
+        window = lineage['exploration_window']
+        self.assertEqual((window['window_id'], window['status'], window['end_decision']['reason']),
+                         (1, 'awaiting_selection', 'capacity_exhausted'))
+        self.assertEqual(exploration.used(window), exploration.WINDOW_LIMIT)
+        depth_rounds = range(window['opened_round'] + 1, snapshot['round'] + 1)
+        self.assertGreaterEqual(len(depth_rounds), 10, 'twenty positions took ordinary batches')
+        self.assertFalse([entry for entry in lineage['anchor_history'] if entry.get('boundary_reselection')],
+                         'no ordinary close changed the Anchor')
+        self.assertTrue(all(r['window'] == 1 for r in operator.history if r['stage'] == 'research_in_depth'
+                            and r['window'] is not None), 'ordinary closes never reset the window')
+
+        # A missing selector answer is waited for; nothing is charged or reselected meanwhile.
+        request = selector(pending)
+        again = operator.advance()
+        self.assertEqual((selector(again)['id'], again['performed']), (request['id'], []))
+        self.assertEqual(exploration.used(self.lineage(h)[1]['exploration_window']), exploration.WINDOW_LIMIT)
+
+        # Reselection is interrupted before it commits, then applied exactly once.
+        write_json(Path(request['response_path']), fixtures.window_decision(lineage['anchor'], action='keep_anchor'))
+        frozen = gp._window_selection_path(h.paths, snapshot)
+        before = frozen.read_bytes()
+        real = gp.commit
+        def crash(paths, snap, event, detail):
+            if event == 'anchor_reselected':
+                raise RuntimeError('interrupted before the selection committed')
+            return real(paths, snap, event, detail)
+        with mock.patch.object(gp, 'commit', side_effect=crash):
+            with self.assertRaises(RuntimeError):
+                operator.advance()
+        self.assertEqual(frozen.read_bytes(), before)
+        result = operator.advance()
+        self.assertEqual([s['step'] for s in result['performed']], ['reselect_anchor'])
+        self.assertEqual([i['role'] for i in result['work']], ['search_policy'], 'the next window is planned')
+        snapshot, lineage = self.lineage(h)
+        self.assertEqual((snapshot['round'], lineage['exploration_window']['window_id']),
+                         (window['opened_round'] + len(depth_rounds), 2), 'selection opens a window, not a round')
+        self.assertEqual(len([e for e in lineage['anchor_history'] if e.get('boundary_reselection')]), 1)
+        self.assertTrue(gp.reselect_anchor_command(h.paths)['already_applied'])
+
+        # A late answer to the consumed request changes nothing.
+        write_json(Path(request['response_path']), fixtures.window_decision(
+            lineage['anchor'], action='select_anchor', selected_anchor='n-000000000000'))
+        operator.advance()
+        snapshot, after = self.lineage(h)
+        self.assertEqual((after['anchor'], after['exploration_window']['window_id']), (lineage['anchor'], 2))
+
+    def test_early_end_and_every_selector_outcome(self):
+        h, operator = self.depth(DepthOperator)
+        operator.early_end = True
+        outcomes = []
+        for decide in ('abstain', 'invalid', 'select'):
+            pending = operator.drive_until(selector, limit=1000)
+            snapshot, lineage = self.lineage(h)
+            window = lineage['exploration_window']
+            self.assertEqual((window['status'], window['end_decision']['reason']), ('awaiting_selection', 'evidence_sufficient'))
+            request, context = selector(pending), read_json(Path(selector(pending)['request_path']))['context']
+            candidates = context['eligible_shortlist']['candidates']
+            anchor = lineage['anchor']
+            if decide == 'abstain':
+                answer = fixtures.window_decision(anchor)
+            elif decide == 'invalid':
+                answer = fixtures.window_decision(anchor, action='select_anchor', selected_anchor='n-000000000000')
+            else:
+                best = max((c for c in candidates if c != anchor),
+                           key=lambda c: context['eligible_shortlist']['comparisons'].get(c, {}).get('macro_mean', 0)
+                           if isinstance(context['eligible_shortlist'].get('comparisons'), dict) else 0)
+                answer = fixtures.window_decision(best, action='select_anchor', selected_anchor=best)
+            write_json(Path(request['response_path']), answer)
+            round_before = snapshot['round']
+            operator.drive_until(lambda r: any(s['step'] == 'reselect_anchor' for s in r['performed']))
+            snapshot, lineage = self.lineage(h)
+            entry = lineage['anchor_history'][-1]
+            outcomes.append((decide, entry['resolution_source'], entry['anchor'] == anchor))
+            self.assertEqual((snapshot['round'], lineage['exploration_window']['window_id']),
+                             (round_before, window['window_id'] + 1))
+        rejected = [json.loads(line) for line in h.paths.events.read_text().splitlines()
+                    if json.loads(line).get('event') == 'anchor_decision_rejected']
+        self.assertEqual(len(rejected), 1, 'only the invalid choice is recorded as rejected')
+        sources = {decide: source for decide, source, _ in outcomes}
+        self.assertNotEqual(sources['select'], sources['abstain'])
+        self.assertEqual(sources['abstain'], sources['invalid'], 'abstention and an invalid choice share the fallback')
+        self.assertFalse(outcomes[-1][2], 'a legal selection changes the Anchor')
+
+    # -- 2/3. an empty pool, human gates, confirmation and the finished campaign ----------
+
+    def test_empty_pool_waits_for_a_human_then_confirmation_completes_the_campaign(self):
+        h, operator = self.depth(DepthOperator)
+        operator.early_end = True
+        real = campaign.build_shortlist
+        with mock.patch.object(gp.campaign, 'build_shortlist',
+                               side_effect=lambda *a, **k: {**real(*a, **k), 'candidates': []}):
+            gate = operator.drive({'human'}, limit=1000)
+        self.assertEqual((gate['human']['gate'], gate['human']['actions']),
+                         ('empty_candidate_pool', ['select_anchor', 'stop_research_in_depth']))
+        snapshot, lineage = self.lineage(h)
+        before = h.paths.snapshot.read_bytes()
+        self.assertEqual(operator.advance()['human']['gate'], 'empty_candidate_pool')
+        self.assertEqual(h.paths.snapshot.read_bytes(), before, 'advance never decides for the human')
+
+        self.human(h, action='stop_research_in_depth')
+        nomination = operator.advance()
+        self.assertEqual((nomination['status'], nomination['human']['gate']), ('human', 'final_nomination'))
+        self.human(h, action='nominate_final_node', nominated_node=lineage['anchor'])
+        done = operator.drive({'complete'}, limit=200)
+        snapshot = gp.load_snapshot(h.paths)
+        self.assertTrue(snapshot['locked'])
+        report = read_json(Path(done['confirmation']))
+        self.assertEqual(report['node_id'], lineage['anchor'])
+        hidden = snapshot['settings']['confirmation_seeds']
+        self.assertEqual(sorted(int(seed) for seed in report['seed_results']), hidden)
+        confirmation = [t for t in snapshot['tickets'].values() if set(t['seeds']) & set(hidden)]
+        self.assertTrue(confirmation)
+        for ticket in confirmation:
+            self.assertFalse(list((h.paths.root / 'requests').glob(f"{ticket['ticket_id']}-*")),
+                             'no research agent saw a hidden confirmation run')
+        before = h.paths.snapshot.read_bytes()
+        again = operator.advance()
+        self.assertEqual((again['status'], again['performed']), ('complete', []))
+        self.assertEqual(h.paths.snapshot.read_bytes(), before)
+
+
+if __name__ == '__main__':
+    unittest.main()

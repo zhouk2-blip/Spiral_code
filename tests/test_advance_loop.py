@@ -238,11 +238,11 @@ class AdvanceLoopTest(unittest.TestCase):
         write_json(action, {'action': 'select_lineage', 'selected_lineage': Path(lineage).stem,
                             'selection_rationale': 'fixture choice'})
         gp.human_command(h.paths, action)
-        stopped = operator.drive({'unsupported'})
+        opened = operator.drive_until(lambda r: (gp.load_snapshot(h.paths).get('profile_epoch') or {}).get('baselined')
+                                      and any(i.get('role') == 'search_policy' for i in r['work']))
         snapshot = gp.load_snapshot(h.paths)
-        self.assertTrue(snapshot['profile_epoch']['baselined'], 'the profile opening and baseline are driven')
-        self.assertIn('Research in Depth rounds', stopped['reason'])
-        self.assertEqual(snapshot['round'], stopped['round'])
+        self.assertEqual(snapshot['profile_epoch']['suggestion_batch_size'], 2, 'the Agent chose the profile')
+        self.assertEqual(opened['window'], 1, 'the baselined Anchor opens the first window')
 
     # -- 2. a missing response waits; a failed slot still closes -----------------
 

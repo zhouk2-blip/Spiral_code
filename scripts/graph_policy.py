@@ -190,159 +190,173 @@ def sync_command(paths: Paths) -> dict[str, Any]:
 
 def plan_command(paths: Paths) -> dict[str, Any]:
     with campaign_lock(paths):
+        answered: list[tuple[Any, Any]] = []
+        try:
+            return _plan_locked(paths, answered)
+        except ProtocolError as exc:
+            # A refusal of the consumed Search Policy decision names the request
+            # it answered, so the role can correct its response in place.
+            if answered and not isinstance(exc, agents.PendingAgentDecision) and not getattr(exc, 'response_path', None):
+                adapter, context = answered[0]
+                exc.role = 'search_policy'
+                exc.request_path, exc.response_path = adapter.locate('search_policy', context)
+            raise
+
+
+def _plan_locked(paths, answered):
+    snapshot = load_snapshot(paths)
+    if any(t.get('status') not in campaign.TERMINAL_TICKET_STATES for t in snapshot['tickets'].values()):
+        existing = read_json(paths.plans / f"round-{snapshot['active_plan']['round']:04d}.json")
+        if existing:
+            return existing
+    ledger = paths.ledger()
+    view = ledger.view("campaign", snapshot)
+    managed = reviews.enabled(paths.root)
+    research_store = None
+    research_state = None
+    # Complete a committed round close, including its knowledge work when a
+    # catalog is enabled, before a new plan replaces the closed tickets.
+    if _resume_round_close(paths, snapshot, view) is not None:
         snapshot = load_snapshot(paths)
-        if any(t.get('status') not in campaign.TERMINAL_TICKET_STATES for t in snapshot['tickets'].values()):
-            existing = read_json(paths.plans / f"round-{snapshot['active_plan']['round']:04d}.json")
-            if existing:
-                return existing
-        ledger = paths.ledger()
-        view = ledger.view("campaign", snapshot)
-        managed = reviews.enabled(paths.root)
-        research_store = None
-        research_state = None
-        # Complete a committed round close, including its knowledge work when a
-        # catalog is enabled, before a new plan replaces the closed tickets.
-        if _resume_round_close(paths, snapshot, view) is not None:
-            snapshot = load_snapshot(paths)
-            view = ledger.view('campaign', snapshot)
-        if managed:
-            snapshot = _prepare_exploration_window(paths, snapshot, view)
-            try:
-                reviews.request_review(paths.root, snapshot, view)
-            except agents.PendingAgentDecision:
-                if catalog.settings(paths.root)['require_semantic_review']:
-                    raise
-            catalog_store = catalog.CatalogStore(paths.root)
-            round_pin = read_json(catalog_store.root / 'rounds' / f"round-{snapshot['round'] + 1:04d}.json")
-            release = catalog_store.load(round_pin['version']) if round_pin else catalog_store.current()
-            view['catalog'] = release
+        view = ledger.view('campaign', snapshot)
+    if managed:
         snapshot = _prepare_exploration_window(paths, snapshot, view)
-        # A plan saved but not committed is registered as saved: its policy
-        # decision, admitted research cost and tickets are never recomputed.
-        transaction = transactions.read(paths.root, 'plan', snapshot['round'] + 1)
-        if transaction and transaction['base_sequence'] == snapshot['sequence']:
-            if transaction.get('research_state'):
-                research.ResearchStore(paths.root, transaction['research_state']['lineage_id']).save(transaction['research_state'])
-            work_plan = transaction['plan']
-            snapshot = campaign.register_plan(snapshot, work_plan)
-            write_json(paths.plans / f"round-{work_plan['round']:04d}.json", work_plan)
-            commit(paths, snapshot, 'round_planned', {'round': work_plan['round'], 'plan_hash': work_plan['plan_hash']})
-            return work_plan
-        decision = None
-        require_bottleneck_review = False
-        if snapshot["stage"] == "research_in_depth":
-            direction = campaign.research_direction(snapshot)
-            trigger_store = research.ResearchStore(paths.root, direction['selected_lineage'], catalog.settings(paths.root))
-            trigger_state = trigger_store.load()
-            require_bottleneck_review = literature.bottleneck_due({**trigger_state, 'review_due': trigger_store.review_due(trigger_state)})
-            if managed:
-                research_store = research.ResearchStore(paths.root, direction['selected_lineage'], catalog.settings(paths.root))
-                research_state = research_store.load()
-            epoch = snapshot.get("profile_epoch") or {}
-            if not epoch or epoch.get("baselined"):
-                decision = agents.request(
-                    "search_policy",
-                    contexts.compact_context('search_policy', agents.context_for(
-                        "search_policy",
-                        global_objective=campaign.global_objective(snapshot),
-                        selected_lineage=direction["selected_lineage"],
-                        current_anchor=snapshot["lineages"][direction["selected_lineage"]]["anchor"],
-                        exploration_window=campaign.research_anchor_context(snapshot, view, direction['selected_lineage']),
-                        optional_research_brief=direction["optional_research_brief"],
-                        must_preserve=direction["must_preserve"],
-                        evidence_view=view,
-                        active_round_injection=snapshot.get("active_injection"),
-                        execution_slot_count=snapshot["settings"]["execution_slot_count"],
-                        role_weights=snapshot["settings"]["deep_research_default_role_weights"],
-                        open_profile_epoch=not epoch,
-                        plan_obstacles=[{'ticket_id': t['ticket_id'], 'parent_node_id': t.get('parent_node_id'),
-                                         'approach_id': t.get('approach_id'), 'objective': t.get('objective'),
-                                         **t['plan_obstacle']}
-                                        for t in snapshot['tickets'].values() if t.get('plan_obstacle')],
-                        allowed_oracle_batches=snapshot["settings"][
-                            "suggestion_batch_size_by_stage"
-                        ]["research_in_depth"]["agent_choice"],
-                    ), paths.root, snapshot,
-                        ticket={'catalog_version': release['version']} if managed else None, view=view),
-                    paths.adapter(),
-                )
-                if managed:
-                    for position in decision['portfolio']:
-                        mids = []
-                        for reference in position.get('mechanism_ids', []):
-                            resolved = catalog.resolve_reference(release, reference)
-                            if len(resolved) > 1:
-                                raise ProtocolError('ambiguous mechanism alias in portfolio; select concrete catalog identities')
-                            if not resolved and not reference.startswith('m-'):
-                                raise ProtocolError('unknown mechanism reference in portfolio')
-                            mids.extend(resolved or [reference])
-                        position['mechanism_ids'] = sorted(set(mids))
-                    research_state = research_store.update(decision.get('research_updates', {}),
-                        release['entries'], release['version'], persist=False, findings=release.get('handoffs', {}))
-                if not decision['portfolio'] and epoch.get('baselined'):
-                    snapshot = campaign.end_exploration_window(snapshot, view, decision.get('window_end'), research_state)
-                    if research_store and research_state:
-                        research_store.save(research_state)
-                    commit(paths, snapshot, 'exploration_window_ended', {'decision': decision.get('window_end')})
-                    return {'round': snapshot['round'], 'window_status': 'awaiting_selection',
-                            'next_command': f'python3 scripts/graph_policy.py reselect-anchor --run-tag {paths.run_tag}'}
-            if not epoch:
-                # Opening the stage: the Agent picks the oracle feedback batch,
-                # then the protocol re-baselines the Anchor under that profile.
-                batch = decision.get("oracle_suggestion_batch_size")
-                if batch is None:
-                    raise ProtocolError(
-                        "opening Research in Depth requires the Agent Search Policy to choose "
-                        "an oracle suggestion batch size"
-                    )
-                snapshot = campaign.open_profile_epoch(
-                    snapshot, int(batch), rationale=decision["policy_summary"]
-                )
-                if research_store and research_state:
-                    # Opening the profile is a separate durable campaign event.
-                    # Keep the policy decision before it so an interrupted
-                    # baseline plan can recover goals and reserve its own cost.
-                    research_store.save(research_state)
-                commit(paths, snapshot, "profile_epoch_opened", snapshot["profile_epoch"])
-                decision = None
-        work_plan = campaign.plan(snapshot, view, decision)
-        if require_bottleneck_review:
-            for ticket in work_plan['tickets']:
-                if ticket['kind'] == 'improve':
-                    ticket['require_literature_review'] = True
-            work_plan['plan_hash'] = canonical_hash({key: value for key, value in work_plan.items()
-                                                   if key not in {'plan_hash', 'created_at'}})
-        if managed:
-            version = reviews.pin_round(paths.root, work_plan['round'])
-            work_plan['catalog_version'] = version
-            for ticket in work_plan['tickets']:
-                if ticket.get('catalog_version') not in (None, version):
-                    raise ProtocolError('portfolio catalog version differs from the frozen round version')
-                ticket['catalog_version'] = version
-                ticket.setdefault('goal_id', f"{ticket['stage']}:{ticket['lineage_id']}:{ticket.get('layer_id') or 'method'}")
-                ticket.setdefault('approach_id', ticket.get('layer_id') or ticket['kind'])
-                ticket.setdefault('question', ticket.get('objective') or 'Establish the bound method and its evidence.')
-                ticket.setdefault('rationale', (decision or {}).get('policy_summary') or ticket['question'])
-                ticket.setdefault('mechanism_ids', [])
-                ticket.setdefault('source_node_ids', [ticket['parent_node_id']] if ticket.get('parent_node_id') else [])
-                ticket.setdefault('conditions', ['frozen stage profile', 'declared Parent and active Layer'])
-            if research_store and (decision is not None or any(t['kind'] == 'baseline' for t in work_plan['tickets'])):
-                cost = len(snapshot['settings']['search_seeds']) * len(snapshot['settings']['task_ids']) * snapshot['settings']['oracle_budget_per_task']
-                research_state = research_store.admit(work_plan['tickets'], oracle_per_ticket=cost, state=research_state, persist=False)
-            work_plan['plan_hash'] = canonical_hash({k: v for k, v in work_plan.items() if k not in {'plan_hash', 'created_at'}})
-        transactions.write(paths.root, 'plan', work_plan['round'],
-                           {'base_sequence': snapshot['sequence'], 'plan': work_plan, 'research_state': research_state})
-        if research_store and research_state:
-            research_store.save(research_state)
+        try:
+            reviews.request_review(paths.root, snapshot, view)
+        except agents.PendingAgentDecision:
+            if catalog.settings(paths.root)['require_semantic_review']:
+                raise
+        catalog_store = catalog.CatalogStore(paths.root)
+        round_pin = read_json(catalog_store.root / 'rounds' / f"round-{snapshot['round'] + 1:04d}.json")
+        release = catalog_store.load(round_pin['version']) if round_pin else catalog_store.current()
+        view['catalog'] = release
+    snapshot = _prepare_exploration_window(paths, snapshot, view)
+    # A plan saved but not committed is registered as saved: its policy
+    # decision, admitted research cost and tickets are never recomputed.
+    transaction = transactions.read(paths.root, 'plan', snapshot['round'] + 1)
+    if transaction and transaction['base_sequence'] == snapshot['sequence']:
+        if transaction.get('research_state'):
+            research.ResearchStore(paths.root, transaction['research_state']['lineage_id']).save(transaction['research_state'])
+        work_plan = transaction['plan']
         snapshot = campaign.register_plan(snapshot, work_plan)
         write_json(paths.plans / f"round-{work_plan['round']:04d}.json", work_plan)
-        commit(
-            paths,
-            snapshot,
-            "round_planned",
-            {"round": work_plan["round"], "plan_hash": work_plan["plan_hash"]},
-        )
+        commit(paths, snapshot, 'round_planned', {'round': work_plan['round'], 'plan_hash': work_plan['plan_hash']})
         return work_plan
+    decision = None
+    require_bottleneck_review = False
+    # Hidden confirmation plans its replication without any research agent.
+    if snapshot["stage"] == "research_in_depth" and snapshot["campaign_status"] == "research_in_depth":
+        direction = campaign.research_direction(snapshot)
+        trigger_store = research.ResearchStore(paths.root, direction['selected_lineage'], catalog.settings(paths.root))
+        trigger_state = trigger_store.load()
+        require_bottleneck_review = literature.bottleneck_due({**trigger_state, 'review_due': trigger_store.review_due(trigger_state)})
+        if managed:
+            research_store = research.ResearchStore(paths.root, direction['selected_lineage'], catalog.settings(paths.root))
+            research_state = research_store.load()
+        epoch = snapshot.get("profile_epoch") or {}
+        if not epoch or epoch.get("baselined"):
+            context = contexts.compact_context('search_policy', agents.context_for(
+                "search_policy",
+                global_objective=campaign.global_objective(snapshot),
+                selected_lineage=direction["selected_lineage"],
+                current_anchor=snapshot["lineages"][direction["selected_lineage"]]["anchor"],
+                exploration_window=campaign.research_anchor_context(snapshot, view, direction['selected_lineage']),
+                optional_research_brief=direction["optional_research_brief"],
+                must_preserve=direction["must_preserve"],
+                evidence_view=view,
+                active_round_injection=snapshot.get("active_injection"),
+                execution_slot_count=snapshot["settings"]["execution_slot_count"],
+                role_weights=snapshot["settings"]["deep_research_default_role_weights"],
+                open_profile_epoch=not epoch,
+                plan_obstacles=[{'ticket_id': t['ticket_id'], 'parent_node_id': t.get('parent_node_id'),
+                                 'approach_id': t.get('approach_id'), 'objective': t.get('objective'),
+                                 **t['plan_obstacle']}
+                                for t in snapshot['tickets'].values() if t.get('plan_obstacle')],
+                allowed_oracle_batches=snapshot["settings"][
+                    "suggestion_batch_size_by_stage"
+                ]["research_in_depth"]["agent_choice"],
+            ), paths.root, snapshot,
+                ticket={'catalog_version': release['version']} if managed else None, view=view)
+            adapter = paths.adapter()
+            decision = agents.request("search_policy", context, adapter)
+            answered.append((adapter, context))
+            if managed:
+                for position in decision['portfolio']:
+                    mids = []
+                    for reference in position.get('mechanism_ids', []):
+                        resolved = catalog.resolve_reference(release, reference)
+                        if len(resolved) > 1:
+                            raise ProtocolError('ambiguous mechanism alias in portfolio; select concrete catalog identities')
+                        if not resolved and not reference.startswith('m-'):
+                            raise ProtocolError('unknown mechanism reference in portfolio')
+                        mids.extend(resolved or [reference])
+                    position['mechanism_ids'] = sorted(set(mids))
+                research_state = research_store.update(decision.get('research_updates', {}),
+                    release['entries'], release['version'], persist=False, findings=release.get('handoffs', {}))
+            if not decision['portfolio'] and epoch.get('baselined'):
+                snapshot = campaign.end_exploration_window(snapshot, view, decision.get('window_end'), research_state)
+                if research_store and research_state:
+                    research_store.save(research_state)
+                commit(paths, snapshot, 'exploration_window_ended', {'decision': decision.get('window_end')})
+                return {'round': snapshot['round'], 'window_status': 'awaiting_selection',
+                        'next_command': f'python3 scripts/graph_policy.py reselect-anchor --run-tag {paths.run_tag}'}
+        if not epoch:
+            # Opening the stage: the Agent picks the oracle feedback batch,
+            # then the protocol re-baselines the Anchor under that profile.
+            batch = decision.get("oracle_suggestion_batch_size")
+            if batch is None:
+                raise ProtocolError(
+                    "opening Research in Depth requires the Agent Search Policy to choose "
+                    "an oracle suggestion batch size"
+                )
+            snapshot = campaign.open_profile_epoch(
+                snapshot, int(batch), rationale=decision["policy_summary"]
+            )
+            if research_store and research_state:
+                # Opening the profile is a separate durable campaign event.
+                # Keep the policy decision before it so an interrupted
+                # baseline plan can recover goals and reserve its own cost.
+                research_store.save(research_state)
+            commit(paths, snapshot, "profile_epoch_opened", snapshot["profile_epoch"])
+            decision = None
+    work_plan = campaign.plan(snapshot, view, decision)
+    if require_bottleneck_review:
+        for ticket in work_plan['tickets']:
+            if ticket['kind'] == 'improve':
+                ticket['require_literature_review'] = True
+        work_plan['plan_hash'] = canonical_hash({key: value for key, value in work_plan.items()
+                                               if key not in {'plan_hash', 'created_at'}})
+    if managed:
+        version = reviews.pin_round(paths.root, work_plan['round'])
+        work_plan['catalog_version'] = version
+        for ticket in work_plan['tickets']:
+            if ticket.get('catalog_version') not in (None, version):
+                raise ProtocolError('portfolio catalog version differs from the frozen round version')
+            ticket['catalog_version'] = version
+            ticket.setdefault('goal_id', f"{ticket['stage']}:{ticket['lineage_id']}:{ticket.get('layer_id') or 'method'}")
+            ticket.setdefault('approach_id', ticket.get('layer_id') or ticket['kind'])
+            ticket.setdefault('question', ticket.get('objective') or 'Establish the bound method and its evidence.')
+            ticket.setdefault('rationale', (decision or {}).get('policy_summary') or ticket['question'])
+            ticket.setdefault('mechanism_ids', [])
+            ticket.setdefault('source_node_ids', [ticket['parent_node_id']] if ticket.get('parent_node_id') else [])
+            ticket.setdefault('conditions', ['frozen stage profile', 'declared Parent and active Layer'])
+        if research_store and (decision is not None or any(t['kind'] == 'baseline' for t in work_plan['tickets'])):
+            cost = len(snapshot['settings']['search_seeds']) * len(snapshot['settings']['task_ids']) * snapshot['settings']['oracle_budget_per_task']
+            research_state = research_store.admit(work_plan['tickets'], oracle_per_ticket=cost, state=research_state, persist=False)
+        work_plan['plan_hash'] = canonical_hash({k: v for k, v in work_plan.items() if k not in {'plan_hash', 'created_at'}})
+    transactions.write(paths.root, 'plan', work_plan['round'],
+                       {'base_sequence': snapshot['sequence'], 'plan': work_plan, 'research_state': research_state})
+    if research_store and research_state:
+        research_store.save(research_state)
+    snapshot = campaign.register_plan(snapshot, work_plan)
+    write_json(paths.plans / f"round-{work_plan['round']:04d}.json", work_plan)
+    commit(
+        paths,
+        snapshot,
+        "round_planned",
+        {"round": work_plan["round"], "plan_hash": work_plan["plan_hash"]},
+    )
+    return work_plan
 
 
 def next_command(paths: Paths, slot: int) -> dict[str, Any]:
@@ -1905,7 +1919,7 @@ def reselect_anchor_command(paths: Paths) -> dict[str, Any]:
         view = paths.ledger().view('campaign', snapshot)
         if not window:
             campaign.require_anchor_reselection(snapshot, view)
-        path = paths.shortlists / f"round-{snapshot['round']:04d}-{lineage_id}-window-{window['window_id']:04d}-selection.json"
+        path = _window_selection_path(paths, snapshot)
         shortlist = read_json(path)
         if shortlist is None:
             campaign.require_anchor_reselection(snapshot, view)
@@ -1925,6 +1939,13 @@ def reselect_anchor_command(paths: Paths) -> dict[str, Any]:
         commit(paths, snapshot, 'anchor_reselected', {'lineage_id': lineage_id,
             'anchor': lineage['anchor'], 'shortlist': str(path), 'boundary_reselection': True})
         return {'round': snapshot['round'], 'anchor': lineage['anchor'], 'already_applied': False}
+
+
+def _window_selection_path(paths, snapshot):
+    """Where the current exploration window's selection shortlist is frozen."""
+    lineage_id = snapshot['research_direction']['selected_lineage']
+    window = snapshot['lineages'][lineage_id]['exploration_window']
+    return paths.shortlists / f"round-{snapshot['round']:04d}-{lineage_id}-window-{window['window_id']:04d}-selection.json"
 
 
 def _retire_legacy_selection(paths, snapshot, lineage_id, window, replacement):
@@ -2288,7 +2309,8 @@ def status_command(paths: Paths) -> dict[str, Any]:
 ADVANCE_STEP_LIMIT = 32
 #: What a performed step reports about its command's result.
 _STEP_FIELDS = ('round', 'plan_hash', 'stage', 'campaign_status', 'ticket_id', 'node_id', 'status',
-                'anchors', 'already_bound', 'already_closed', 'dossiers')
+                'anchors', 'anchor', 'already_bound', 'already_closed', 'already_applied', 'window_status',
+                'dossiers', 'locked')
 
 
 def advance_command(paths: Paths, max_steps: int = ADVANCE_STEP_LIMIT) -> dict[str, Any]:
@@ -2355,53 +2377,72 @@ def _next_step(paths, snapshot, refused):
                 lambda: _replay_binding(paths, item), None)
     status, closed = snapshot['campaign_status'], round_closed(snapshot)
     if snapshot.get('locked') or status == 'complete':
+        if status == 'complete' and not paths.confirmation.is_file():
+            return 'confirm', 'confirmation', lambda: confirm_command(paths), None
         return loop.outcome(snapshot, 'complete',
                             confirmation=str(paths.confirmation) if paths.confirmation.is_file() else None)
-    unsupported = _unsupported_boundary(paths, snapshot)
-    if unsupported:
-        return loop.outcome(snapshot, 'unsupported', **unsupported)
     finishing = [item for item in saved if item['kind'] == 'finalization']
     if finishing and (closed or campaign.round_complete(snapshot)):
         # Recorded nodes still owe cleanup; finish it before the round moves on.
         return loop.outcome(snapshot, 'work', work=[
             _slot_work(paths, 'finalize', item['ticket_id'], int(item['slot'])) for item in finishing])
-    if status == 'awaiting_human_selection' and closed:
-        if not any(paths.dossiers.glob('*.json')):
-            return 'write_dossiers', f"round-{snapshot['round']}", lambda: dossiers_command(paths), None
-        return loop.outcome(snapshot, 'human', human={
-            'gate': 'lineage_selection', 'actions': ['select_lineage'],
-            'dossiers': sorted(str(path) for path in paths.dossiers.glob('*.json')),
-            'command': f'python3 scripts/graph_policy.py human --run-tag {paths.run_tag} --input ACTION.json'})
+    if closed:
+        gate = _boundary(paths, snapshot)
+        if gate is not None:
+            return gate
     if snapshot.get('pending_anchor_selection') or (not closed and campaign.round_complete(snapshot)):
         return ('close_round', f"round-{snapshot['active_plan']['round']}",
                 lambda: _publish_site_after_close(paths, close_round_command(paths)), None)
     if closed:
-        return 'plan', f"round-{int(snapshot['round']) + 1}", lambda: plan_command(paths), None
+        window = _window(snapshot)
+        suffix = f"-window-{window['window_id']}" if window else ''
+        return 'plan', f"round-{int(snapshot['round']) + 1}{suffix}", lambda: plan_command(paths), None
     return _round_step(paths, snapshot, refused)
 
 
-def _unsupported_boundary(paths, snapshot):
-    """Boundaries advance does not drive yet, with the commands that still do."""
-    tag = paths.run_tag
-    if snapshot['campaign_status'] == 'confirmation_pending':
-        return {'reason': 'hidden confirmation is not driven by advance yet',
-                'commands': [f'python3 scripts/graph_policy.py plan --run-tag {tag}',
-                             f'python3 scripts/graph_policy.py close-round --run-tag {tag}',
-                             f'python3 scripts/graph_policy.py confirm --run-tag {tag}']}
-    if snapshot['stage'] == 'research_in_depth' and not _depth_opening(snapshot):
-        return {'reason': 'Research in Depth rounds, window boundaries and Anchor reselection are not '
-                          'driven by advance yet; only the profile opening and Anchor baseline are',
-                'commands': [f'python3 scripts/graph_policy.py plan --run-tag {tag}',
-                             f'python3 scripts/graph_policy.py close-round --run-tag {tag}',
-                             f'python3 scripts/graph_policy.py reselect-anchor --run-tag {tag}']}
+def _window(snapshot):
+    """The selected lineage's exploration window in Research in Depth, if any."""
+    if snapshot['campaign_status'] != 'research_in_depth':
+        return None
+    lineage = exploration.selected_lineage(snapshot) or {}
+    return lineage.get('exploration_window')
+
+
+def _boundary(paths, snapshot):
+    """At a closed round: a human gate, an ended window's selection, or nothing."""
+    status, human = snapshot['campaign_status'], None
+    command = f'python3 scripts/graph_policy.py human --run-tag {paths.run_tag} --input ACTION.json'
+    if status == 'awaiting_human_selection':
+        if not any(paths.dossiers.glob('*.json')):
+            return 'write_dossiers', f"round-{snapshot['round']}", lambda: dossiers_command(paths), None
+        human = {'gate': 'lineage_selection', 'actions': ['select_lineage'],
+                 'dossiers': sorted(str(path) for path in paths.dossiers.glob('*.json'))}
+    elif status == 'confirmation_pending' and not snapshot.get('nominated_node'):
+        lineage = exploration.selected_lineage(snapshot) or {}
+        human = {'gate': 'final_nomination', 'actions': ['nominate_final_node'], 'formal_anchor': lineage.get('anchor')}
+    window = _window(snapshot)
+    if window and window['status'] == 'awaiting_selection':
+        frozen = read_json(_window_selection_path(paths, snapshot))
+        if frozen is not None and not frozen['candidates']:
+            human = {'gate': 'empty_candidate_pool', 'actions': ['select_anchor', 'stop_research_in_depth'],
+                     'shortlist': str(_window_selection_path(paths, snapshot)), 'window_id': window['window_id']}
+        else:
+            return ('reselect_anchor', f"window-{window['window_id']}",
+                    lambda: _reselect_anchor(paths), None)
+    if human:
+        return loop.outcome(snapshot, 'human', human={**human, 'command': command})
     return None
 
 
-def _depth_opening(snapshot):
-    """Research in Depth's profile opening and Anchor baseline, which advance drives."""
-    if not (snapshot.get('profile_epoch') or {}).get('baselined'):
-        return True
-    return not round_closed(snapshot) and any(t['kind'] == 'baseline' for t in snapshot['tickets'].values())
+def _reselect_anchor(paths):
+    """Select the Anchor at an ended window; an empty candidate pool is left to a human."""
+    try:
+        return reselect_anchor_command(paths)
+    except campaign.CampaignError:
+        frozen = read_json(_window_selection_path(paths, load_snapshot(paths)))
+        if frozen is not None and not frozen['candidates']:
+            return {'status': 'empty_candidate_pool'}
+        raise
 
 
 def _round_step(paths, snapshot, refused):
@@ -2488,7 +2529,9 @@ def _ticket_step(paths, snapshot, ticket, refused):
     reservation = handoffs.reservation(paths, snapshot, slot)
     reused = reused_node(ticket)
     intent = ticket.get('research_intent') or (read_json(paths.root / 'nodes' / f'{reused}.json') or {}).get('research_intent')
-    for role in (['molecular'] if detail else []) + ['analyze']:
+    # Hidden confirmation results are never shown to a research agent.
+    hidden = set(ticket['seeds']) & set(snapshot['settings']['confirmation_seeds'])
+    for role in [] if hidden else (['molecular'] if detail else []) + ['analyze']:
         report, _ = handoffs.report(paths, ticket, role)
         if report is None:
             return _agent_work(paths, ticket, role)

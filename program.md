@@ -40,20 +40,21 @@ GPUs, validates the settings artifact, and creates one Execution Slot per GPU.
 python3 scripts/graph_policy.py advance --run-tag RUN_TAG
 ```
 
-`advance` decides what happens next from the campaign's saved state and does
-every deterministic step that is ready: it finishes saved plan, round-close and
-binding work, closes a finished round, plans the next one, reserves idle slots,
-binds responses that have arrived and writes the human-gate dossiers. It then
-returns JSON with `status`, `stage`, `campaign_status`, `round`, `open_round`,
-`window`, the `performed` steps, and the outer work:
+`advance` is how every stage runs. It decides what happens next from the
+campaign's saved state and does every deterministic step that is ready: it
+finishes saved plan, round-close and binding work, closes a finished round,
+selects the Anchor at an ended exploration window, plans the next round,
+reserves idle slots, binds responses that have arrived, writes the human-gate
+dossiers and, once the campaign locks, the confirmation report. It then returns
+JSON with `status`, `stage`, `campaign_status`, `round`, `open_round`, `window`,
+the `performed` steps, and the outer work:
 
 | `status` | What you do |
 | --- | --- |
 | `work` | Do every item in `work`, then call advance again |
 | `waiting` | Work is underway outside advance (a seed run, a setup); wait, then call again |
 | `human` | The campaign waits at a human gate; apply a decision with `human` |
-| `complete` | The campaign is locked |
-| `unsupported` | This boundary is not driven by advance yet; use the listed `commands` |
+| `complete` | The campaign is locked; `confirmation` names its report |
 | `blocked` | A step failed or made no progress; `reason` says why |
 | `busy` | Another advance holds this campaign; call again later |
 | `step_limit` | The step bound was reached; call again |
@@ -83,16 +84,38 @@ steps; it never waits for an agent, a seed or a human. One call performs at most
 `--max-steps` steps (32 by default) and reports a step that would repeat as
 `blocked` rather than retrying it.
 
-Advance drives Discovery, Development up to the lineage-selection gate, and the
-opening of Research in Depth (the profile epoch and the Anchor baseline round).
-Later Research in Depth rounds, exploration-window boundaries, Anchor
-reselection and hidden confirmation are still driven by the commands below; for
-them advance returns `unsupported` with those commands.
+Round, window and stage stay separate. A round is one batch of registered
+experiments, executed and closed. In Research in Depth an exploration window
+spans rounds around one formal Anchor: an ordinary close neither changes the
+Anchor nor resets the window. When the window's twenty positions are used, or
+the Search Policy returns a sourced `window_end` at a closed boundary, the window
+awaits selection once its work is settled; advance then asks the Anchor Selector
+over the frozen shortlist, applies the choice, the abstention or the fallback
+for an invalid answer, and opens the next window without advancing the round.
+Stages change only through their own gates.
+
+A `human` result names its `gate`, the allowed `actions` and the `command` that
+applies one:
+
+| `gate` | When | Actions |
+| --- | --- | --- |
+| `lineage_selection` | Development has ended; the dossiers are written | `select_lineage` |
+| `empty_candidate_pool` | An ended window has no eligible candidate | `select_anchor` or `stop_research_in_depth` |
+| `final_nomination` | Research in Depth was stopped | `nominate_final_node` |
+
+Advance never takes a human action. The other human actions listed under Human
+gates remain available at any settled boundary. After a nomination, advance plans
+the replication on the hidden Confirmation Seeds without any research agent,
+runs it like any ticket, closes the round, and publishes the confirmation report
+when the campaign locks.
 
 The commands below remain the compatibility and debugging entry points. Advance
 calls the same functions, so they never diverge.
 
 ## The round loop
+
+This is what advance runs, step by step. Use the individual commands only for
+compatibility and debugging.
 
 ```text
 plan  ..  next --slot N  ..  slot_setup  ..  subagent  ..  slot_run per seed
@@ -281,9 +304,10 @@ position applies only to a technical failure that left the mechanism untested. R
 `docs/exploration-windows.md` for exact fields, counting and boundary handshakes.
 
 close-round curates and records a batch without selecting or resetting the window.
-At an ended window, run `python3 scripts/graph_policy.py reselect-anchor --run-tag RUN_TAG`.
-Answer its exit-3 request, repeat the command, then run plan for the new window.
-Selection is frozen and idempotent, without advancing round. Human select_anchor
+At an ended window advance runs `reselect-anchor` (by hand:
+`python3 scripts/graph_policy.py reselect-anchor --run-tag RUN_TAG`, answer its
+exit-3 request, repeat, then plan the new window). Selection is frozen and
+idempotent, without advancing round. Human select_anchor
 requires a settled boundary but no full-Parent condition. For a migrated run at
 closed round 32, plan opens the first empty window; do not reselect prematurely.
 
@@ -294,15 +318,17 @@ resuming a pending close consumes its existing decision without rewriting it.
 Discovery closes without an Anchor Selector. Its Top-K and survivor gates are
 deterministic.
 
-After any interruption, repeat the same command: `plan`, `close-round` or
-`slot_finalize.sh`. Each saves a transaction before it commits and finishes its
+After any interruption, call advance again; by hand, repeat the same command:
+`plan`, `close-round` or `slot_finalize.sh`. Each saves a transaction before it commits and finishes its
 remaining work on retry, with or without a catalog. A closed round is never
 closed twice, and `status` lists unfinished work as `pending_transactions`.
 
 ## Human gates
 
-The campaign stops on its own only at `awaiting_human_selection`. Publish the
-dossiers with `graph_policy.py dossiers --run-tag RUN_TAG` and wait.
+The campaign stops on its own only at `awaiting_human_selection`, where advance
+writes the dossiers (`graph_policy.py dossiers --run-tag RUN_TAG` by hand) and
+returns the `lineage_selection` gate; at an ended window with an empty candidate
+pool; and after `stop_research_in_depth`, until a node is nominated.
 
 Apply a decision with
 `graph_policy.py human --run-tag RUN_TAG --input action.json`. The actions are
@@ -319,7 +345,7 @@ they normalize to null and an empty list, and Research in Depth starts anyway.
 Either can be created, revised, or removed later with `revise_research_brief`, at
 a frozen round boundary only.
 
-Opening Research in Depth needs no extra command. The first `plan` after the
+Opening Research in Depth needs no extra command. The first plan after the
 human gate dispatches `search_policy`, and that decision must carry
 `oracle_suggestion_batch_size`, one of 1, 2, 5, or 10. The protocol freezes it as
 a profile epoch and emits one `baseline` ticket that re-evaluates the selected
@@ -329,10 +355,11 @@ epoch.
 
 ## Confirmation
 
-After a human stops the stage and nominates a node, `plan` emits one replication
-ticket over the hidden Confirmation Seeds. When it is recorded and the round
-closes, the campaign locks and `graph_policy.py confirm --run-tag RUN_TAG`
-publishes the reliability report. No further ticket can be created. A failed
+After a human stops the stage and nominates a node, plan emits one replication
+ticket over the hidden Confirmation Seeds without asking any research agent, and
+no Molecular or Analyze request reads its results. When it is recorded and the
+round closes, the campaign locks and advance publishes the reliability report
+(`graph_policy.py confirm --run-tag RUN_TAG` by hand). No further ticket can be created. A failed
 confirmation requires a new campaign with a fresh hidden seed set.
 
 ## What you never do

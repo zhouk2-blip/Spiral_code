@@ -93,10 +93,11 @@ Explain sufficient paired evidence, not one unusually high score. For
 cannot be cancelled to end a window. At twenty registered positions, selection
 becomes due after all work and analysis settle.
 
-Run `python3 scripts/graph_policy.py reselect-anchor --run-tag TAG` when the window
-is `awaiting_selection`. It freezes the shortlist and request context, exits 3
-until the named anchor_selector response exists, validates or falls back, and
-opens the next empty window without advancing the round. Retries reuse the frozen
+`graph_policy.py advance` runs `reselect-anchor` when the window is
+`awaiting_selection` (the command remains for debugging). It freezes the
+shortlist and request context, waits for the named anchor_selector response,
+validates or falls back, and opens the next empty window without advancing the
+round. An empty candidate pool returns a human gate instead. Retries reuse the frozen
 files and an already applied selection is a no-op. Human `select_anchor` remains
 available at a settled boundary without any full-Parent precondition. Human selection
 may recover a historical same-lineage node, but uses the same confirmed-mechanism,
