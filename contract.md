@@ -199,7 +199,10 @@ retain their old contract. See `docs/exploration-windows.md`.
 - `graph_policy.py bind-idea` and `bind-intent` attach the validated agent
   decisions before any evaluation runs. An intent whose oracle batch, minimum
   effect, evidence references, or Layer scope disagrees with the frozen profile
-  is rejected.
+  is rejected. Each accepted response is journaled per ticket. The same
+  response replays without re-binding. A revised intent before the Candidate
+  seal keeps the superseded binding in its journal; after the seal the intent
+  cannot change.
 - `graph_policy.py record` ingests the assembled result: one replica per seed
   with its oracle and resource receipts, plus the Analyze report. It computes the
   aggregate evidence, the two result fields, and the immutable Curate

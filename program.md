@@ -85,8 +85,9 @@ Parent's accepted summaries, logs and trajectories. Validation rechecks task
 identity and current parallel intents; it does not assume a mutable slot alias
 still describes the original task.
 
-Omit `--role` and it resolves from the ticket kind. A `draft` ticket needs two
-briefs in order: `--role idea`, then `--role draft`.
+Omit `--role` and it resolves from the ticket kind. A `draft` ticket starts
+with `--role idea`. `bind-idea` returns the draft plan request in
+`next_request`; `brief --role draft` returns the same request.
 
 Dispatch by ticket kind.
 
@@ -116,6 +117,16 @@ give it back to the subagent, and let it correct the decision.
 After `bind-intent`, dispatch apply with the fresh immutable `brief` path returned
 by that command. It contains the normalized bound intent; keep the earlier plan
 request as history.
+
+Every bind command journals the response it accepted under
+`policy/{idea,intent,blueprint}_bindings/`. Repeating a bind with the same
+response is safe. It returns `already_bound: true`, or it finishes an
+interrupted binding without committing twice. `status` lists unfinished
+bindings as `pending_bindings`; repeat the original command to finish them.
+A revised intent before formal evaluation becomes a new revision. The earlier
+response stays in the journal, and the response it superseded is refused. The
+Candidate seal before the first formal replica freezes the intent; a smoke run
+does not. See [handoff boundaries](docs/handoff-boundaries.md).
 
 A `blueprint` ticket carries no seeds. Binding completes it and cleans up any
 legacy setup worktree before releasing the slot. If interrupted, repeat the same

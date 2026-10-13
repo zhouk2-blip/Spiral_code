@@ -121,9 +121,7 @@ def commit(paths: Paths, snapshot: Mapping[str, Any], event: str, detail: Mappin
     )
 
 
-#: Which research role supplies the Research Intent for each ticket kind.
-#: A replication or baseline re-runs an existing algorithm and needs none.
-INTENT_ROLE = {"draft": "draft", "improve": "improve", "ablation": "improve", "recovery": "debug"}
+INTENT_ROLE = handoffs.INTENT_ROLE
 
 
 def reused_node(ticket: Mapping[str, Any]) -> str | None:
@@ -737,9 +735,7 @@ def _write_brief(paths, snapshot, reservation, role=None):
     import candidate_bundle
     slot = int(reservation['ticket']['slot'])
     ticket = reservation["ticket"]
-    resolved = role or (
-        "blueprint" if ticket["kind"] == "blueprint" else INTENT_ROLE.get(str(ticket["kind"]))
-    )
+    resolved = role or handoffs.ticket_role(ticket)
     if resolved is None:
         raise ProtocolError(
             f"a {ticket['kind']} ticket re-runs an existing Algorithm Node and needs no subagent"
@@ -764,15 +760,14 @@ def _write_brief(paths, snapshot, reservation, role=None):
         "stage_profile": reservation["stage_profile"],
         "focus": contexts.compact_focus(agent_focus(paths, snapshot, ticket, resolved, view), context),
         "context": context,
-        "response_path": str(paths.root / "responses" / f"{ticket['ticket_id']}-{resolved}.json"),
+        "response_path": str(handoffs.response_path(paths.root, ticket['ticket_id'], resolved)),
         "requested_at": utc_now(),
     }
-    phase = ('apply' if ticket.get('research_intent') else 'plan') if resolved in {'draft', 'improve', 'debug'} else 'assess'
+    phase = handoffs.request_phase(ticket, resolved)
     brief['phase'] = phase
     brief['run_tag'] = paths.run_tag
     brief['intent_hash'] = canonical_hash(ticket['research_intent']) if ticket.get('research_intent') else None
-    revision = canonical_hash({k: v for k, v in brief.items() if k != 'requested_at'})[:16]
-    request_path = paths.root / 'requests' / f"{ticket['ticket_id']}-{resolved}-{phase}-{revision}.json"
+    request_path = handoffs.request_path(paths.root, ticket['ticket_id'], resolved, phase, brief)
     brief['request_path'] = str(request_path)
     path = paths.slots / f"slot-{int(slot)}.brief.json"
     write_json(path, brief)
@@ -790,111 +785,263 @@ def _write_brief(paths, snapshot, reservation, role=None):
     }
 
 
-def bind_idea_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, Any]:
+# --------------------------------------------------------------------------
+# Agent handoffs
+# --------------------------------------------------------------------------
+
+
+class Handoff:
+    """How one agent response becomes campaign state for one Research Ticket.
+
+    ``bind_handoff`` owns what every handoff shares: the frozen response, its
+    journal, idempotent retry and the next request. A subclass owns only its
+    semantics: which response is legal now, what the snapshot records, and
+    what follow-up work the binding owes after the commit.
+    """
+
+    #: The bound payload kind, the journal key of its normalized payload, and
+    #: the ``policy/<journal>/<ticket_id>.json`` directory.
+    name = payload_key = journal = ''
+
+    def accept(self, paths, snapshot, ticket, response, current, resume):
+        """Validate ``response`` against current state; return journal fields.
+
+        ``current`` is the ticket's present journal record, whichever response
+        produced it; ``resume`` is that record only when it came from this same
+        response and was interrupted before its commit.
+        """
+        raise NotImplementedError
+
+    def committed(self, snapshot, ticket, record):
+        """Whether the snapshot already carries this binding."""
+        raise NotImplementedError
+
+    def commit(self, paths, snapshot, ticket_id, record):
+        """Record the binding in the snapshot, commit it, and return it."""
+        raise NotImplementedError
+
+    def follow_up(self, paths, snapshot, ticket_id, record):
+        """Do the idempotent work owed after commit; return the next request."""
+        return None
+
+    def owes(self, paths, snapshot, ticket_id):
+        """Whether a binding with a journaled outcome still owes follow-up work."""
+        return False
+
+    def outcome(self, record, next_request):
+        return {**record['result'], 'next_request': next_request}
+
+
+def bind_handoff(paths: Paths, name: str, ticket_id: str, input_path: Path) -> dict[str, Any]:
+    """Bind one frozen agent response to its ticket, exactly once.
+
+    Repeating the call with the same response replays the journaled outcome or
+    finishes what an interruption left, first the commit and then the follow-up
+    work. Neither step runs twice, so a retry never re-binds, re-counts, or
+    overwrites a binding the campaign already holds.
+    """
+    handoff = HANDOFFS[name]
     with campaign_lock(paths):
-        snapshot = campaign.advance(load_snapshot(paths))
+        snapshot = load_snapshot(paths)
         ticket = require_ticket(snapshot, ticket_id)
-        handoffs.active_ticket(paths, snapshot, ticket_id)
+        response, fingerprint = handoffs.read_response(input_path)
+        journal = handoffs.BindingJournal(paths.root / handoff.journal, ticket_id, handoff.payload_key)
+        record = journal.replay(fingerprint)
+        replayed = record is not None and handoff.committed(snapshot, ticket, record)
+        if replayed and record.get('outcome') and not handoff.owes(paths, snapshot, ticket_id):
+            return {**record['outcome'], 'already_bound': True}
+        if not replayed:
+            record = journal.accept(fingerprint, response, handoff.accept(
+                paths, snapshot, ticket, response, journal.record, record))
+            replayed = handoff.committed(snapshot, ticket, record)
+            if not replayed:
+                snapshot = handoff.commit(paths, snapshot, ticket_id, record)
+        outcome = handoff.outcome(record, handoff.follow_up(paths, snapshot, ticket_id, record))
+        outcome['binding'] = {'handoff': name, 'ticket_id': ticket_id, 'state': handoffs.COMPLETE,
+                              'revision': record.get('revision', 1), 'input_hash': record['input_hash'],
+                              'journal': str(journal.path)}
+        journal.complete(outcome)
+        return {**outcome, 'already_bound': replayed}
+
+
+def pending_bindings(paths: Paths, snapshot: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Accepted responses of current tickets whose commit or follow-up is unfinished.
+
+    Repeating the original bind command with the same response finishes them.
+    """
+    unfinished = []
+    for name, handoff in HANDOFFS.items():
+        for path in sorted((paths.root / handoff.journal).glob('*.json')):
+            ticket = snapshot['tickets'].get(path.stem)
+            if not ticket:
+                continue
+            record = handoffs.BindingJournal(path.parent, path.stem, handoff.payload_key).record
+            if not handoff.committed(snapshot, ticket, record):
+                state = handoffs.ACCEPTED
+            elif not record.get('outcome') or handoff.owes(paths, snapshot, path.stem):
+                state = handoffs.COMMITTED
+            else:
+                continue
+            unfinished.append({'handoff': name, 'ticket_id': path.stem, 'state': state, 'journal': str(path)})
+    return unfinished
+
+
+def _next_request(paths, snapshot, ticket_id, role):
+    """Write the fresh request of the next phase while its ticket holds a slot."""
+    ticket = snapshot['tickets'][ticket_id]
+    if ticket.get('status') in campaign.TERMINAL_TICKET_STATES or ticket.get('slot') is None:
+        return None
+    return _write_brief(paths, snapshot, handoffs.reservation(paths, snapshot, int(ticket['slot'])), role)
+
+
+def _sync_reservation(paths, snapshot, ticket_id):
+    """Mirror a committed ticket into the slot reservation it still owns."""
+    ticket = snapshot['tickets'][ticket_id]
+    if ticket.get('slot') is None:
+        return
+    path = paths.slots / f"slot-{int(ticket['slot'])}.ticket.json"
+    reservation = read_json(path)
+    if (isinstance(reservation, dict) and reservation.get('run_tag', paths.run_tag) == paths.run_tag
+            and (reservation.get('ticket') or {}).get('ticket_id') == ticket_id):
+        reservation['ticket'] = ticket
+        write_json(path, reservation)
+
+
+class MethodProposalHandoff(Handoff):
+    """idea → the lineage's method proposal; the next request is the draft plan."""
+
+    name, payload_key, journal = 'method_proposal', 'method_proposal', 'idea_bindings'
+
+    def accept(self, paths, snapshot, ticket, response, current, resume):
+        handoffs.active_ticket(paths, snapshot, ticket['ticket_id'])
         if ticket['kind'] != 'draft':
             raise ProtocolError('only a draft ticket can bind a method proposal')
         ledger = paths.ledger()
-        context = agent_context(
-            paths, snapshot, ticket, "idea", ledger, ledger.view("campaign", snapshot)
-        )
-        proposal = agents.validate("idea", read_json(input_path) or {}, context)
-        lineage = snapshot["lineages"][str(ticket["lineage_id"])]
-        if lineage.get("method_proposal"):
+        proposal = agents.validate('idea', response, agent_context(
+            paths, snapshot, ticket, 'idea', ledger, ledger.view('campaign', snapshot)))
+        lineage = snapshot['lineages'][str(ticket['lineage_id'])]
+        bound = lineage.get('method_proposal')
+        if bound and canonical_hash(bound) != canonical_hash(proposal):
             raise ProtocolError(f"lineage {lineage['lineage_id']} already has a method proposal")
-        lineage["method_proposal"] = proposal
-        commit(
-            paths,
-            snapshot,
-            "method_proposed",
-            {"ticket_id": ticket_id, "lineage_id": lineage["lineage_id"], "method": proposal["method_name"]},
-        )
-        return {"lineage_id": lineage["lineage_id"], "method_name": proposal["method_name"]}
+        return {'method_proposal': proposal,
+                'result': {'lineage_id': lineage['lineage_id'], 'method_name': proposal['method_name']}}
+
+    def committed(self, snapshot, ticket, record):
+        bound = snapshot['lineages'][str(ticket['lineage_id'])].get('method_proposal')
+        return canonical_hash(bound) == canonical_hash(record['method_proposal'])
+
+    def commit(self, paths, snapshot, ticket_id, record):
+        snapshot = campaign.advance(snapshot)
+        lineage = snapshot['lineages'][str(snapshot['tickets'][ticket_id]['lineage_id'])]
+        lineage['method_proposal'] = record['method_proposal']
+        commit(paths, snapshot, 'method_proposed', {'ticket_id': ticket_id, 'lineage_id': lineage['lineage_id'],
+                                                    'method': record['method_proposal']['method_name']})
+        return snapshot
+
+    def follow_up(self, paths, snapshot, ticket_id, record):
+        return _next_request(paths, snapshot, ticket_id, 'draft')
 
 
-def bind_intent_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, Any]:
-    with campaign_lock(paths):
-        snapshot = campaign.advance(load_snapshot(paths))
-        ticket = require_ticket(snapshot, ticket_id)
-        handoffs.active_ticket(paths, snapshot, ticket_id)
-        ledger = paths.ledger()
-        view = ledger.view("campaign", snapshot)
-        role = INTENT_ROLE.get(str(ticket["kind"]))
+class IntentHandoff(Handoff):
+    """draft/improve/debug plan → the ticket's Research Intent; next is apply.
+
+    A different intent before formal evaluation is a new journaled revision. The
+    superseded binding stays in the journal and its apply request stays on disk.
+    """
+
+    name, payload_key, journal = 'research_intent', 'research_intent', 'intent_bindings'
+
+    def accept(self, paths, snapshot, ticket, response, current, resume):
+        handoffs.active_ticket(paths, snapshot, ticket['ticket_id'])
+        role = INTENT_ROLE.get(str(ticket['kind']))
         if role is None:
             raise ProtocolError(
                 f"a {ticket['kind']} ticket re-runs an existing Algorithm Node and carries no "
                 "Research Intent of its own"
             )
-        context = agent_context(paths, snapshot, ticket, role, ledger, view)
-        intent = agents.validate(role, read_json(input_path) or {}, context)
-        if intent.get("revisited_cluster") and not reviews.enabled(paths.root):
-            ledger.may_reopen(str(intent["revisited_cluster"]), intent)
+        ledger = paths.ledger()
+        context = agent_context(paths, snapshot, ticket, role, ledger, ledger.view('campaign', snapshot))
+        intent = agents.validate(role, response, context)
+        if intent.get('revisited_cluster') and not reviews.enabled(paths.root):
+            ledger.may_reopen(str(intent['revisited_cluster']), intent)
+        mechanism_ids = None
         if reviews.enabled(paths.root) and not ticket.get('recovery_intent'):
-            release = catalog.CatalogStore(paths.root).load(ticket['catalog_version'])
-            references = intent.get('mechanism_ids') or ticket.get('mechanism_ids') or []
-            mids = []
-            for reference in references:
-                resolved = catalog.resolve_reference(release, reference)
-                if len(resolved) > 1:
-                    raise ProtocolError('ambiguous mechanism alias; select concrete identities from its catalog mapping')
-                if not resolved and not reference.startswith('m-'):
-                    raise ProtocolError('unknown mechanism reference; declare a new stable m- identity explicitly')
-                mids.extend(resolved or [reference])
-            mids = sorted(set(mids))
-            if not mids:
-                mids = ['m-' + canonical_hash({'ticket': ticket_id})[:16]]
-            selection = intent.get('catalog_selection')
-            if selection or any(not catalog.resolve_reference(release, mid) for mid in mids):
-                catalog_maintenance.validate_selection(release, selection, mids)
-            planned = {mid for ref in ticket.get('mechanism_ids', [])
-                       for mid in (catalog.resolve_reference(release, ref) or [ref])}
-            if planned and planned != set(mids):
-                raise ProtocolError('intent changed the frozen ticket mechanism targets')
-            if intent.get('combination') and not ticket.get('combination'):
-                raise ProtocolError('a combination requires an explicitly registered portfolio plan')
-            if ticket.get('combination'):
-                if intent.get('combination') not in (None, ticket['combination']):
-                    raise ProtocolError('intent changed the frozen combination validation plan')
-                intent['combination'] = ticket['combination']
-            ticket['mechanism_ids'] = mids
-            intent['mechanism_ids'] = mids
-            for key in ('goal_id', 'approach_id', 'question', 'catalog_version', 'source_node_ids', 'conditions', 'rationale'):
-                if key in ticket:
-                    if key in intent and intent[key] != ticket[key]:
-                        raise ProtocolError(f'bound intent changed the frozen ticket {key}')
-                    intent[key] = ticket[key]
-            if ticket.get('intervention_direction'):
-                if intent.get('direction') not in (None, ticket['intervention_direction']):
-                    raise ProtocolError('intent changed the frozen intervention direction')
-                intent['direction'] = ticket['intervention_direction']
-            elif ticket['kind'] == 'ablation':
-                intent.setdefault('direction', 'remove')
-            catalog.check_revisit(release, ticket, intent)
+            intent = _catalog_intent(paths, ticket, intent)
             agents.validate(role, intent, context)
-        staged = handoffs.staging(paths, ticket)
-        has_execution = staged and any(
-            list(staged.glob(pattern)) for pattern in ('seed-*/summary.json', 'seed-*/execution.json'))
-        if has_execution and canonical_hash(ticket.get('research_intent')) != canonical_hash(intent):
+            mechanism_ids = intent['mechanism_ids']
+        if (handoffs.formal_evaluation_started(paths, ticket)
+                and canonical_hash(ticket.get('research_intent')) != canonical_hash(intent)):
             raise ProtocolError('cannot change the registered intent after evaluation evidence exists')
-        ticket["research_intent"] = intent
-        ticket["status"] = "running"
-        if ticket.get("slot") is not None:
-            reservation_path = paths.slots / f"slot-{int(ticket['slot'])}.ticket.json"
-            reservation = read_json(reservation_path)
-            if isinstance(reservation, dict):
-                reservation["ticket"] = ticket
-                write_json(reservation_path, reservation)
-        commit(
-            paths,
-            snapshot,
-            "intent_bound",
-            {"ticket_id": ticket_id, "mechanism": intent["mechanism"][:120]},
-        )
-        refreshed = _write_brief(paths, snapshot, reservation, role)
-        return {"ticket_id": ticket_id, "research_intent": intent, **refreshed}
+        return {'research_intent': intent, 'mechanism_ids': mechanism_ids, 'role': role,
+                'result': {'ticket_id': ticket['ticket_id'], 'research_intent': intent}}
+
+    def committed(self, snapshot, ticket, record):
+        return canonical_hash(ticket.get('research_intent')) == canonical_hash(record['research_intent'])
+
+    def commit(self, paths, snapshot, ticket_id, record):
+        snapshot = campaign.advance(snapshot)
+        ticket = snapshot['tickets'][ticket_id]
+        if record['mechanism_ids'] is not None:
+            ticket['mechanism_ids'] = record['mechanism_ids']
+        ticket['research_intent'] = record['research_intent']
+        ticket['status'] = 'running'
+        commit(paths, snapshot, 'intent_bound', {
+            'ticket_id': ticket_id, 'mechanism': record['research_intent']['mechanism'][:120],
+            'intent_hash': canonical_hash(record['research_intent']), 'revision': record['revision']})
+        return snapshot
+
+    def follow_up(self, paths, snapshot, ticket_id, record):
+        _sync_reservation(paths, snapshot, ticket_id)
+        return _next_request(paths, snapshot, ticket_id, record['role'])
+
+    def outcome(self, record, next_request):
+        # The apply brief fields stay top-level, where callers already read them.
+        return {**record['result'], **(next_request or {}), 'next_request': next_request}
+
+
+def _catalog_intent(paths, ticket, intent):
+    """Resolve a catalog-managed intent's identities against its frozen ticket."""
+    intent = dict(intent)
+    release = catalog.CatalogStore(paths.root).load(ticket['catalog_version'])
+    references = intent.get('mechanism_ids') or ticket.get('mechanism_ids') or []
+    mids = []
+    for reference in references:
+        resolved = catalog.resolve_reference(release, reference)
+        if len(resolved) > 1:
+            raise ProtocolError('ambiguous mechanism alias; select concrete identities from its catalog mapping')
+        if not resolved and not reference.startswith('m-'):
+            raise ProtocolError('unknown mechanism reference; declare a new stable m- identity explicitly')
+        mids.extend(resolved or [reference])
+    mids = sorted(set(mids))
+    if not mids:
+        mids = ['m-' + canonical_hash({'ticket': ticket['ticket_id']})[:16]]
+    selection = intent.get('catalog_selection')
+    if selection or any(not catalog.resolve_reference(release, mid) for mid in mids):
+        catalog_maintenance.validate_selection(release, selection, mids)
+    planned = {mid for ref in ticket.get('mechanism_ids', [])
+               for mid in (catalog.resolve_reference(release, ref) or [ref])}
+    if planned and planned != set(mids):
+        raise ProtocolError('intent changed the frozen ticket mechanism targets')
+    if intent.get('combination') and not ticket.get('combination'):
+        raise ProtocolError('a combination requires an explicitly registered portfolio plan')
+    if ticket.get('combination'):
+        if intent.get('combination') not in (None, ticket['combination']):
+            raise ProtocolError('intent changed the frozen combination validation plan')
+        intent['combination'] = ticket['combination']
+    intent['mechanism_ids'] = mids
+    for key in ('goal_id', 'approach_id', 'question', 'catalog_version', 'source_node_ids', 'conditions', 'rationale'):
+        if key in ticket:
+            if key in intent and intent[key] != ticket[key]:
+                raise ProtocolError(f'bound intent changed the frozen ticket {key}')
+            intent[key] = ticket[key]
+    if ticket.get('intervention_direction'):
+        if intent.get('direction') not in (None, ticket['intervention_direction']):
+            raise ProtocolError('intent changed the frozen intervention direction')
+        intent['direction'] = ticket['intervention_direction']
+    elif ticket['kind'] == 'ablation':
+        intent.setdefault('direction', 'remove')
+    catalog.check_revisit(release, {**ticket, 'mechanism_ids': mids}, intent)
+    return intent
 
 
 def _cleanup_blueprint_slot(paths, ticket):
@@ -914,28 +1061,30 @@ def _cleanup_blueprint_slot(paths, ticket):
         (paths.slots / f'slot-{slot}.{suffix}').unlink(missing_ok=True)
 
 
-def bind_blueprint_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, Any]:
-    with campaign_lock(paths):
-        snapshot = load_snapshot(paths)
-        ticket = require_ticket(snapshot, ticket_id)
-        payload = read_json(input_path) or {}
-        fingerprint = canonical_hash(payload)
-        receipt_path = paths.root / 'blueprint_bindings' / f'{ticket_id}.json'
-        receipt = read_json(receipt_path)
-        marker = paths.slots / f"slot-{ticket.get('slot')}.blueprint.json"
-        if receipt:
-            if receipt['input_hash'] != fingerprint:
-                raise ProtocolError('Blueprint binding retry has a different response fingerprint')
-            if ticket.get('status') == 'completed' and receipt.get('outcome'):
-                if read_json(marker) == {'run_tag': paths.run_tag, 'ticket_id': ticket_id}:
-                    marker.unlink()
-                return {**receipt['outcome'], 'already_bound': True}
+class BlueprintHandoff(Handoff):
+    """blueprint → the lineage's Layer Blueprint; the binding completes its ticket.
+
+    Slot cleanup precedes the commit under a slot marker, so an interrupted
+    binding never frees a dirty slot. The journal keeps the original receipt
+    layout, and only the response it first accepted may finish it.
+    """
+
+    name, payload_key, journal = 'layer_blueprint', 'blueprint', 'blueprint_bindings'
+
+    @staticmethod
+    def _marker(paths, ticket):
+        return paths.slots / f"slot-{ticket.get('slot')}.blueprint.json"
+
+    def accept(self, paths, snapshot, ticket, response, current, resume):
+        ticket_id = ticket['ticket_id']
+        if current and resume is None:
+            raise ProtocolError('Blueprint binding retry has a different response fingerprint')
+        if resume:
             # Cleanup may already have removed the reservation. The durable
             # transaction is then the authority, never the response by itself.
-            if canonical_hash(ticket) != receipt['ticket_hash']:
+            if canonical_hash(ticket) != resume['ticket_hash']:
                 raise ProtocolError('interrupted Blueprint binding no longer matches its ticket')
-            reserved = read_json(paths.slots / f"slot-{ticket['slot']}.ticket.json")
-            if reserved:
+            if read_json(paths.slots / f"slot-{ticket['slot']}.ticket.json"):
                 handoffs.active_ticket(paths, snapshot, ticket_id)
             owner = read_json(paths.slots / f"slot-{ticket['slot']}.json", {})
             if owner.get('ticket_id') not in (None, ticket_id):
@@ -944,65 +1093,88 @@ def bind_blueprint_command(paths: Paths, ticket_id: str, input_path: Path) -> di
             handoffs.active_ticket(paths, snapshot, ticket_id)
         if ticket['kind'] != 'blueprint':
             raise ProtocolError('only a blueprint ticket can bind a Blueprint')
-        lineage_id = str(ticket["lineage_id"])
-        lineage = snapshot["lineages"][lineage_id]
-        ledger = paths.ledger()
-        view = ledger.view("campaign", snapshot)
-        context = agent_context(paths, snapshot, ticket, "blueprint", ledger, view)
-        blueprint = receipt['blueprint'] if receipt else agents.validate("blueprint", payload, context)
-        previous = receipt['previous'] if receipt else view["blueprints"].get(lineage_id)
+        lineage_id = str(ticket['lineage_id'])
+        lineage = snapshot['lineages'][lineage_id]
+        if resume:
+            blueprint, previous = resume['blueprint'], resume['previous']
+        else:
+            ledger = paths.ledger()
+            view = ledger.view('campaign', snapshot)
+            blueprint = agents.validate('blueprint', response, agent_context(
+                paths, snapshot, ticket, 'blueprint', ledger, view))
+            previous = view['blueprints'].get(lineage_id)
         carried, _waves = campaign.carry_layer_progress(lineage, blueprint, previous)
         campaign.validate_blueprint(
             blueprint,
-            snapshot["settings"],
+            snapshot['settings'],
             previous=previous,
-            spent_waves=sum((lineage.get("layer_waves") or {}).values()),
-            closed_layers=[
-                layer_id
-                for layer_id, state in carried.items()
-                if state in {"closed", "exhausted"}
-            ],
+            spent_waves=sum((lineage.get('layer_waves') or {}).values()),
+            closed_layers=[layer_id for layer_id, state in carried.items()
+                           if state in {'closed', 'exhausted'}],
         )
-        snapshot = campaign.apply_blueprint(snapshot, lineage_id, blueprint, previous)
-        lineage = snapshot["lineages"][lineage_id]
-        ticket = snapshot["tickets"][ticket_id]
-        if not receipt:
-            receipt = {'input_hash': fingerprint, 'ticket_hash': canonical_hash(ticket),
-                       'blueprint': blueprint, 'previous': previous}
-            write_json(receipt_path, receipt)
-        owner = {'run_tag': paths.run_tag, 'ticket_id': ticket_id}
+        applied = campaign.apply_blueprint(snapshot, lineage_id, blueprint, previous)['lineages'][lineage_id]
+        return {'ticket_hash': resume['ticket_hash'] if resume else canonical_hash(ticket),
+                'blueprint': blueprint, 'previous': previous,
+                'result': {'lineage_id': lineage_id, 'blueprint_version': applied['blueprint_version'],
+                           'development_order': blueprint['development_order'],
+                           'layer_status': applied['layer_status'], 'layer_waves': applied['layer_waves']}}
+
+    def committed(self, snapshot, ticket, record):
+        return ticket.get('status') == 'completed'
+
+    def commit(self, paths, snapshot, ticket_id, record):
+        lineage_id = str(snapshot['tickets'][ticket_id]['lineage_id'])
+        snapshot = campaign.apply_blueprint(snapshot, lineage_id, record['blueprint'], record['previous'])
+        ticket = snapshot['tickets'][ticket_id]
+        marker, owner = self._marker(paths, ticket), {'run_tag': paths.run_tag, 'ticket_id': ticket_id}
         if read_json(marker, owner) != owner:
             raise ProtocolError('Blueprint cleanup marker belongs to another task')
         write_json(marker, owner)
         _cleanup_blueprint_slot(paths, ticket)
-        ledger.store_blueprint(blueprint)
-        ticket["status"] = "completed"
-        if ticket.get("slot") is not None:
-            execution.SlotPool(paths.slots, snapshot["settings"]["assigned_gpu_ids"]).release(
-                int(ticket["slot"])
-            )
-            snapshot["slot_reservations"].pop(str(ticket["slot"]), None)
-        outcome = {
-            "lineage_id": lineage_id,
-            "blueprint_version": lineage["blueprint_version"],
-            "development_order": blueprint["development_order"],
-            "layer_status": lineage["layer_status"],
-            "layer_waves": lineage["layer_waves"],
-        }
-        write_json(receipt_path, {**receipt, 'outcome': outcome})
-        commit(
-            paths,
-            snapshot,
-            "blueprint_bound",
-            {
-                "lineage_id": lineage_id,
-                "blueprint_version": lineage["blueprint_version"],
-                "layers": blueprint["development_order"],
-                "revision_of": (previous or {}).get("blueprint_version"),
-            },
-        )
-        marker.unlink(missing_ok=True)
-        return outcome
+        paths.ledger().store_blueprint(record['blueprint'])
+        ticket['status'] = 'completed'
+        if ticket.get('slot') is not None:
+            execution.SlotPool(paths.slots, snapshot['settings']['assigned_gpu_ids']).release(int(ticket['slot']))
+            snapshot['slot_reservations'].pop(str(ticket['slot']), None)
+        commit(paths, snapshot, 'blueprint_bound', {
+            'lineage_id': lineage_id,
+            'blueprint_version': snapshot['lineages'][lineage_id]['blueprint_version'],
+            'layers': record['blueprint']['development_order'],
+            'revision_of': (record['previous'] or {}).get('blueprint_version'),
+        })
+        return snapshot
+
+    def follow_up(self, paths, snapshot, ticket_id, record):
+        # Development tickets come from the next plan, so nothing is requested.
+        if self.owes(paths, snapshot, ticket_id):
+            self._marker(paths, snapshot['tickets'][ticket_id]).unlink()
+        return None
+
+    def owes(self, paths, snapshot, ticket_id):
+        marker = self._marker(paths, snapshot['tickets'][ticket_id])
+        return read_json(marker) == {'run_tag': paths.run_tag, 'ticket_id': ticket_id}
+
+    def outcome(self, record, next_request):
+        # A receipt written before the shared journal kept its result as outcome.
+        result = record.get('result') or {k: v for k, v in record['outcome'].items()
+                                          if k not in {'binding', 'next_request'}}
+        return {**result, 'next_request': next_request}
+
+
+HANDOFFS = {handoff.name: handoff for handoff in
+            (MethodProposalHandoff(), IntentHandoff(), BlueprintHandoff())}
+
+
+def bind_idea_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, Any]:
+    return bind_handoff(paths, 'method_proposal', ticket_id, input_path)
+
+
+def bind_intent_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, Any]:
+    return bind_handoff(paths, 'research_intent', ticket_id, input_path)
+
+
+def bind_blueprint_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, Any]:
+    return bind_handoff(paths, 'layer_blueprint', ticket_id, input_path)
 
 
 def assemble_command(paths: Paths, slot: int) -> dict[str, Any]:
@@ -1791,6 +1963,7 @@ def status_command(paths: Paths) -> dict[str, Any]:
             for lineage_id, lineage in sorted(snapshot["lineages"].items())
         },
         "pending_anchor_selection": sorted(snapshot.get("pending_anchor_selection") or {}),
+        "pending_bindings": pending_bindings(paths, snapshot),
         "saturation_notice": snapshot.get("saturation_notice"),
     }
 

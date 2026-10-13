@@ -2,19 +2,27 @@
 
 Locations are selected from trusted task/ledger state. Agent responses never
 authorize their own paths. Historical archives are read without rewriting them.
+
+The binding primitives at the end of this module are shared by every handoff
+that turns one agent response into campaign state: request identity, the frozen
+response, and the per-ticket journal that separates an accepted response from a
+committed snapshot and from follow-up work still owed.
 """
 from __future__ import annotations
 
 import copy
 from pathlib import Path
 
-from . import ProtocolError, canonical_hash, read_json
+from . import ProtocolError, canonical_hash, read_json, utc_now, write_json
 
 
 TERMINAL = {'completed', 'failed', 'cancelled'}
 TICKET_FIELDS = ('ticket_id', 'kind', 'lineage_id', 'stage', 'parent_node_id',
                  'node_id', 'layer_id', 'blueprint_version', 'seeds', 'slot',
                  'catalog_version', 'research_intent')
+#: Which research role supplies the Research Intent for each ticket kind.
+#: A replication or baseline re-runs an existing algorithm and needs none.
+INTENT_ROLE = {'draft': 'draft', 'improve': 'improve', 'ablation': 'improve', 'recovery': 'debug'}
 
 
 def reservation(paths, snapshot, slot):
@@ -94,7 +102,7 @@ def report(paths, ticket, role):
     A staging-only report remains readable. If both copies exist they must be
     identical; choosing a different copy in different consumers is forbidden.
     """
-    canonical = paths.root / 'responses' / f"{ticket['ticket_id']}-{role}.json"
+    canonical = response_path(paths.root, ticket['ticket_id'], role)
     root = staging(paths, ticket)
     filename = 'analysis.json' if role == 'analyze' else 'molecular.json'
     legacy = root / filename if root else None
@@ -158,3 +166,128 @@ def archive_replica_refs(paths, result, ticket_id, node_id, archive_result=None)
         replica['logs_and_artifacts'] = str(directory)
         replica['accepted_ticket_id'] = ticket_id
     return result
+
+
+# --------------------------------------------------------------------------
+# Request identity
+# --------------------------------------------------------------------------
+
+
+def ticket_role(ticket):
+    """The research role a ticket's own work is requested from, if any."""
+    return 'blueprint' if ticket['kind'] == 'blueprint' else INTENT_ROLE.get(str(ticket['kind']))
+
+
+def request_phase(ticket, role):
+    """Intent roles plan, then apply the bound intent; other roles assess."""
+    if role in set(INTENT_ROLE.values()):
+        return 'apply' if ticket.get('research_intent') else 'plan'
+    return 'assess'
+
+
+def response_path(root, ticket_id, role):
+    """The one canonical response location of a per-ticket role."""
+    return Path(root) / 'responses' / f'{ticket_id}-{role}.json'
+
+
+def request_path(root, ticket_id, role, phase, request):
+    """An immutable request path, named by the content it freezes."""
+    revision = canonical_hash({k: v for k, v in request.items()
+                               if k not in {'requested_at', 'request_path'}})[:16]
+    return Path(root) / 'requests' / f'{ticket_id}-{role}-{phase}-{revision}.json'
+
+
+def formal_evaluation_started(paths, ticket):
+    """Whether the registered experiment is frozen against revision.
+
+    The Candidate is sealed before its first formal replica, and every replica
+    leaves a summary or an execution receipt. A smoke run does neither.
+    """
+    root = staging(paths, ticket)
+    if not root:
+        return False
+    return (root / 'candidate-seal.json').is_file() or any(
+        any(root.glob(pattern)) for pattern in ('seed-*/summary.json', 'seed-*/execution.json'))
+
+
+# --------------------------------------------------------------------------
+# Binding transactions
+# --------------------------------------------------------------------------
+#
+# One agent response becomes campaign state in three durable steps:
+#
+#   accepted   the response passed its handoff's validation and is journaled;
+#              the snapshot does not carry it yet
+#   committed  the snapshot carries it; follow-up work such as the next
+#              request or slot cleanup may still be owed
+#   complete   the follow-up work is done and its outcome is journaled
+#
+# The snapshot stays the only authority on what is committed. A journal keeps
+# the frozen response and what its binding still owes, never campaign state.
+
+ACCEPTED, COMMITTED, COMPLETE = 'accepted', 'committed', 'complete'
+
+
+def read_response(path):
+    """Read one agent response and fingerprint exactly what was submitted."""
+    payload = read_json(Path(path))
+    if payload is None:
+        raise ProtocolError(f'no agent response at {path}')
+    if not isinstance(payload, dict):
+        raise ProtocolError(f'agent response {path} is not a JSON object')
+    return payload, canonical_hash(payload)
+
+
+class BindingJournal:
+    """The accepted responses of one ticket for one handoff.
+
+    ``record`` is the current binding. When a different response is accepted,
+    the earlier binding moves into ``history`` with its response, revision and
+    supersession time, so a revision never erases what was bound before it. The layout extends the original Blueprint
+    receipt (``input_hash``, ``ticket_hash``, ``outcome``), which stays readable.
+    """
+
+    def __init__(self, directory, ticket_id, payload_key):
+        self.path = Path(directory) / f'{ticket_id}.json'
+        self.payload_key = payload_key
+        self.record = read_json(self.path)
+        if self.record is not None and not isinstance(self.record, dict):
+            raise ProtocolError(f'binding journal {self.path} is not an object')
+
+    def replay(self, fingerprint):
+        """The current binding this response already produced, else None.
+
+        A response that a later revision superseded is never bound again; one
+        that normalized to the current binding replays it.
+        """
+        if not self.record:
+            return None
+        if self.record['input_hash'] == fingerprint:
+            return self.record
+        for earlier in self.record.get('history', []):
+            if earlier['input_hash'] == fingerprint:
+                if canonical_hash(earlier.get(self.payload_key)) == canonical_hash(self.record.get(self.payload_key)):
+                    return self.record
+                raise ProtocolError(
+                    f'this response was bound as revision {earlier["revision"]} and later superseded; '
+                    'submit a new response instead of re-binding a superseded one')
+        return None
+
+    def accept(self, fingerprint, response, accepted):
+        """Journal one validated response before the snapshot changes."""
+        current = self.record or {}
+        history = list(current.get('history', []))
+        if current and current['input_hash'] != fingerprint:
+            history.append({k: v for k, v in current.items() if k != 'history'} | {
+                'revision': current.get('revision', len(history) + 1), 'superseded_at': utc_now()})
+        revision = len(history) + 1
+        self.record = {**accepted, 'input_hash': fingerprint, 'response': response,
+                       'revision': revision, 'accepted_at': utc_now(), 'history': history}
+        write_json(self.path, self.record)
+        return self.record
+
+    def complete(self, outcome):
+        """Journal the outcome once every follow-up effect has been done."""
+        self.record = {**self.record, 'outcome': outcome, 'completed_at': utc_now()}
+        write_json(self.path, self.record)
+        return self.record

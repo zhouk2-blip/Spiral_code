@@ -581,6 +581,9 @@ Scientific contribution still requires an applicable controlled result.
 
 Per-ticket requests have immutable paths, explicit phases and a binding hash.
 After bind-intent, apply reads the fresh request returned by that command.
+Each bound response is journaled per ticket. Resubmitting the same response
+does not bind it again. A revised plan before formal evaluation is a new,
+traceable revision, and a superseded response cannot be bound again.
 Reports are written to the request's absolute response_path; Analyze and assemble
 use the same resolver, and conflicting staging copies are rejected. Active
 replications read current ticket seeds; Parent evidence resolves the accepted

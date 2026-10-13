@@ -163,8 +163,10 @@ class ResearchHandoffTest(unittest.TestCase):
     def test_late_binding_and_foreign_run_cannot_overwrite_a_slot(self):
         r=self.reserve();oldid=r['ticket']['ticket_id'];self.h.evaluate(0,.4)
         new=gp.next_command(self.paths,0);before=(self.paths.slots/'slot-0.ticket.json').read_bytes()
-        p=self.h.repo/'late.json';write_json(p,fixtures.intent())
+        p=self.h.repo/'late.json';write_json(p,fixtures.intent(mechanism='A late, different mechanism.'))
         with self.assertRaisesRegex(ProtocolError,'active reserved'):gp.bind_intent_command(self.paths,oldid,p)
+        # Replaying the response it already accepted writes nothing either.
+        self.assertTrue(gp.bind_intent_command(self.paths,oldid,self.h.repo/'intent.json')['already_bound'])
         self.assertEqual((self.paths.slots/'slot-0.ticket.json').read_bytes(),before)
         self.assertFalse((self.paths.slots/'slot-0.brief.json').exists())
         other=gp.Paths(self.h.repo,'other');settings=self.h.repo/'other.json';write_json(settings,fixtures.settings(run_tag='other'))

@@ -238,7 +238,17 @@ apply independently of the diagnostic counter.
 Give that path to the role. After `bind-intent`, use the returned apply brief;
 the earlier plan request remains unchanged. The runner checks the run, ticket,
 seed and intent before evaluation. A changed intent cannot be registered after
-evaluation evidence exists. The shared slot alias is only a convenience pointer.
+the Candidate seal or other evaluation evidence exists. The shared slot alias
+is only a convenience pointer.
+
+`bind-idea`, `bind-intent` and `bind-blueprint` share one binding service with
+a per-ticket journal in `policy/idea_bindings/`, `policy/intent_bindings/` or
+`policy/blueprint_bindings/`. Repeat a bind with the same response after any
+interruption. The service distinguishes an accepted response, a committed
+snapshot and finished follow-up work, and `status` reports unfinished
+bindings. Keep these journals when moving a run. They hold the frozen
+responses, including superseded intent revisions. See
+[handoff boundaries](handoff-boundaries.md).
 
 Molecular and Analyze write to the absolute `response_path` in their briefs.
 Assemble reads these canonical responses and archives them. Legacy staging
