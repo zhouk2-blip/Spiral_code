@@ -81,7 +81,8 @@ class ImplementationRecordTest(unittest.TestCase):
                 self.bind(**overrides)
         bound = self.bind()
         self.assertEqual(bound['changed_files']['modified'], ['optimize.py'])
-        self.assertEqual(gp.ticket_request(self.paths, 0), None, 'an implemented ticket awaits evaluation, not an agent')
+        asked = next(item for item in gp.advance_command(self.paths)['work'] if item['ticket_id'] == self.ticket['ticket_id'])
+        self.assertEqual((asked['kind'], asked['step']), ('slot', 'smoke'), 'an implemented ticket awaits evaluation, not an agent')
         self.stage_seeds()
         record = self.analyze()['context']['implementation_record']
         self.assertEqual(record['record']['observable_sources'][0]['locator'], 'return entropy(batch)')

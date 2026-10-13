@@ -46,6 +46,7 @@ from scripts.policy_core import (  # noqa: E402
     handoffs,
     catalog_maintenance,
     literature,
+    loop,
     close_recovery,
     site_publication,
     transactions,
@@ -821,9 +822,21 @@ def brief_command(paths: Paths, slot: int, role: str | None = None) -> dict[str,
         return _write_brief(paths, snapshot, reservation, role)
 
 
-def _write_brief(paths, snapshot, reservation, role=None):
+def _slot_node_id(paths, reservation):
+    """The Algorithm Node a slot's current Candidate is evaluated as."""
     import candidate_bundle
     slot = int(reservation['ticket']['slot'])
+    source = paths.repo / ".worktrees" / f"slot-{slot}" / "optimize.py"
+    lock = source.parent / "runs" / "staging" / "requirements.lock"
+    if not source.is_file():
+        raise ProtocolError(f"slot {slot} has no optimize.py to analyze")
+    return evidence.node_id_for(
+        candidate_bundle.code_hash(source, lock.read_bytes() if lock.is_file() else b""),
+        reservation.get("profile_epoch"),
+    )
+
+
+def _write_brief(paths, snapshot, reservation, role=None):
     ticket = reservation["ticket"]
     resolved = role or handoffs.ticket_role(ticket)
     if resolved is None:
@@ -832,16 +845,7 @@ def _write_brief(paths, snapshot, reservation, role=None):
         )
     ledger = paths.ledger()
     view = ledger.view("campaign", snapshot)
-    node_id = None
-    if resolved in {"analyze", "molecular"}:
-        source = paths.repo / ".worktrees" / f"slot-{int(slot)}" / "optimize.py"
-        lock = source.parent / "runs" / "staging" / "requirements.lock"
-        if not source.is_file():
-            raise ProtocolError(f"slot {slot} has no optimize.py to analyze")
-        node_id = evidence.node_id_for(
-            candidate_bundle.code_hash(source, lock.read_bytes() if lock.is_file() else b""),
-            reservation.get("profile_epoch"),
-        )
+    node_id = _slot_node_id(paths, reservation) if resolved in {"analyze", "molecular"} else None
     context = agent_context(paths, snapshot, ticket, resolved, ledger, view, node_id=node_id)
     phase = handoffs.request_phase(ticket, resolved)
     brief = {
@@ -860,7 +864,7 @@ def _write_brief(paths, snapshot, reservation, role=None):
     brief['intent_hash'] = canonical_hash(ticket['research_intent']) if ticket.get('research_intent') else None
     request_path = handoffs.request_path(paths.root, ticket['ticket_id'], resolved, phase, brief)
     brief['request_path'] = str(request_path)
-    path = paths.slots / f"slot-{int(slot)}.brief.json"
+    path = paths.slots / f"slot-{int(ticket['slot'])}.brief.json"
     write_json(path, brief)
     if not request_path.exists():
         write_json(request_path, brief)
@@ -1415,6 +1419,9 @@ class ImplementationHandoff(Handoff):
         staging = handoffs.staging(paths, ticket)
         if staging is not None and ticket.get('status') not in campaign.TERMINAL_TICKET_STATES:
             write_json(staging / 'implementation.json', record['envelope'])
+            if not handoffs.formal_evaluation_started(paths, ticket):
+                # A smoke run validated the files before this record; the next must validate these.
+                (paths.slots / f"slot-{int(ticket['slot'])}.state").write_text('implemented\n')
         _sync_reservation(paths, snapshot, ticket_id)
         return None
 
@@ -1436,20 +1443,6 @@ def bind_intent_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[
 
 def bind_implementation_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, Any]:
     return bind_handoff(paths, 'implementation_record', ticket_id, input_path)
-
-
-def ticket_request(paths: Paths, slot: int) -> dict[str, Any] | None:
-    """Write the agent request a reserved ticket awaits before evaluation, if any.
-
-    The entry point a unified Loop calls: a draft first needs its method
-    proposal, then each intent role plans and applies; a Blueprint ticket asks
-    its role once; a replication or baseline needs no agent.
-    """
-    with campaign_lock(paths):
-        snapshot = load_snapshot(paths)
-        reservation = handoffs.reservation(paths, snapshot, slot)
-        role = handoffs.due_role(snapshot, reservation['ticket'])
-        return _write_brief(paths, snapshot, reservation, role) if role else None
 
 
 def bind_blueprint_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, Any]:
@@ -1596,34 +1589,10 @@ def record_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, 
             raise ProtocolError('evaluated Algorithm Node belongs to another lineage')
         if reused_node(ticket) and result['code_hash'] != target.get('code_hash'):
             raise ProtocolError('replication/baseline changed the inherited implementation')
-        if result.get("analysis"):
-            agents.validate(
-                "analyze",
-                result["analysis"],
-                agents.context_for(
-                    "analyze",
-                    require_layered_evidence=bool(ticket.get('catalog_version') and ticket['kind'] in INTENT_ROLE),
-                    node_id=expected_node_id,
-                    research_intent=result["research_intent"],
-                    execution_logs=_execution_logs(paths, ticket) or None,
-                ),
-            )
-        if result.get("molecular"):
-            # The digest the role was shown lives with the ticket, so the same
-            # citation rule that governed the decision governs the recording.
-            agents.validate(
-                "molecular",
-                result["molecular"],
-                agents.context_for(
-                    "molecular",
-                    node_id=expected_node_id,
-                    task_ids=list(snapshot["settings"]["task_ids"]),
-                    molecular_digest=molecular_digest(
-                        paths, ticket, snapshot["settings"]
-                    ),
-                    citation_trajectory_paths=handoffs.trajectories(handoffs.active_seed_dirs(paths, ticket, snapshot['settings']['search_seeds'])),
-                ),
-            )
+        for role, key in (('analyze', 'analysis'), ('molecular', 'molecular')):
+            if result.get(key):
+                check_post_run_report(paths, snapshot, ticket, role, result[key],
+                                      expected_node_id, result['research_intent'])
 
         if prior and prior['result_hash'] != result_hash:
             raise ProtocolError('interrupted record has a different result fingerprint')
@@ -1673,6 +1642,28 @@ def record_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, 
             },
         )
         return outcome
+
+
+def check_post_run_report(paths, snapshot, ticket, role, report, node_id, intent):
+    """Validate an Analyze or Molecular report against what its role was shown.
+
+    ``advance`` runs this before it hands out finalization and ``record`` runs
+    it again, so a refused report returns to its role before anything is archived.
+    """
+    if role == 'analyze':
+        context = agents.context_for(
+            'analyze', require_layered_evidence=bool(ticket.get('catalog_version') and ticket['kind'] in INTENT_ROLE),
+            node_id=node_id, research_intent=intent, execution_logs=_execution_logs(paths, ticket) or None)
+    else:
+        # The digest the role was shown lives with the ticket, so the same
+        # citation rule that governed the decision governs the recording.
+        settings = snapshot['settings']
+        context = agents.context_for(
+            'molecular', node_id=node_id, task_ids=list(settings['task_ids']),
+            molecular_digest=molecular_digest(paths, ticket, settings),
+            citation_trajectory_paths=handoffs.trajectories(
+                handoffs.active_seed_dirs(paths, ticket, settings['search_seeds'])))
+    return agents.validate(role, report, context)
 
 
 def _injection_disposition(
@@ -2290,6 +2281,313 @@ def status_command(paths: Paths) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------------
+# Unified advance
+# --------------------------------------------------------------------------
+
+#: Deterministic steps one advance call may perform before it returns.
+ADVANCE_STEP_LIMIT = 32
+#: What a performed step reports about its command's result.
+_STEP_FIELDS = ('round', 'plan_hash', 'stage', 'campaign_status', 'ticket_id', 'node_id', 'status',
+                'anchors', 'already_bound', 'already_closed', 'dossiers')
+
+
+def advance_command(paths: Paths, max_steps: int = ADVANCE_STEP_LIMIT) -> dict[str, Any]:
+    """Perform every deterministic step that is ready, then return the outer work.
+
+    The order lives here, not in the orchestrator: finish saved run-control and
+    binding work first, then close a finished round or plan the next one,
+    reserve idle slots and bind the responses that have arrived. Each step runs
+    through the command the CLI exposes, under that command's own short lock,
+    so plan, next, bind-*, close-round and dossiers stay the one
+    implementation. Agent, slot and human work is returned with stable
+    identities; the orchestrator does it and calls advance again. A step that
+    would run twice in one call is reported as blocked instead.
+    """
+    with loop.exclusive(paths) as held:
+        if not held:
+            return loop.outcome(load_snapshot(paths), 'busy', reason='another advance is running for this campaign')
+        performed: list[dict[str, Any]] = []
+        refused: dict[str, dict[str, Any]] = {}
+        for _ in range(max_steps):
+            try:
+                decided = _next_step(paths, load_snapshot(paths), refused)
+            except ProtocolError as exc:
+                return loop.outcome(load_snapshot(paths), 'blocked', performed=performed, reason=str(exc))
+            if isinstance(decided, dict):
+                return {**decided, 'performed': performed}
+            step, target, action, refuse = decided
+            if any((done['step'], done['target']) == (step, target) for done in performed):
+                return loop.outcome(load_snapshot(paths), 'blocked', performed=performed,
+                                    reason=f'{step} {target} made no progress')
+            try:
+                result = action()
+            except agents.PendingAgentDecision as exc:
+                return loop.outcome(load_snapshot(paths), 'work', work=[_campaign_agent_work(step, exc)],
+                                    performed=performed)
+            except ProtocolError as exc:
+                if refuse is not None:
+                    try:
+                        refused[target] = refuse(exc)
+                    except ProtocolError as failure:
+                        return loop.outcome(load_snapshot(paths), 'blocked', performed=performed,
+                                            reason=f'{step} {target}: {exc}; {failure}')
+                    continue
+                if getattr(exc, 'response_path', None):
+                    return loop.outcome(load_snapshot(paths), 'work', performed=performed,
+                                        work=[_campaign_agent_work(step, exc, rejection=str(exc))])
+                return loop.outcome(load_snapshot(paths), 'blocked', performed=performed,
+                                    reason=f'{step} {target}: {exc}')
+            performed.append({'step': step, 'target': target, 'result': _step_summary(result)})
+        return loop.outcome(load_snapshot(paths), 'step_limit', performed=performed,
+                            reason=f'{max_steps} deterministic steps done; call advance again')
+
+
+def _next_step(paths, snapshot, refused):
+    """The next deterministic step as (step, target, action, refuse), or a stopping outcome."""
+    saved = pending_transactions(paths, snapshot)
+    for item in saved:
+        if item['kind'] == 'plan':
+            return 'resume_plan', f"round-{item['round']}", lambda: plan_command(paths), None
+        if item['kind'] == 'round_close':
+            return 'resume_round_close', f"round-{item['round']}", lambda: close_round_command(paths), None
+    for item in pending_bindings(paths, snapshot):
+        return ('resume_binding', f"{item['ticket_id']}:{item['handoff']}",
+                lambda: _replay_binding(paths, item), None)
+    status, closed = snapshot['campaign_status'], round_closed(snapshot)
+    if snapshot.get('locked') or status == 'complete':
+        return loop.outcome(snapshot, 'complete',
+                            confirmation=str(paths.confirmation) if paths.confirmation.is_file() else None)
+    unsupported = _unsupported_boundary(paths, snapshot)
+    if unsupported:
+        return loop.outcome(snapshot, 'unsupported', **unsupported)
+    finishing = [item for item in saved if item['kind'] == 'finalization']
+    if finishing and (closed or campaign.round_complete(snapshot)):
+        # Recorded nodes still owe cleanup; finish it before the round moves on.
+        return loop.outcome(snapshot, 'work', work=[
+            _slot_work(paths, 'finalize', item['ticket_id'], int(item['slot'])) for item in finishing])
+    if status == 'awaiting_human_selection' and closed:
+        if not any(paths.dossiers.glob('*.json')):
+            return 'write_dossiers', f"round-{snapshot['round']}", lambda: dossiers_command(paths), None
+        return loop.outcome(snapshot, 'human', human={
+            'gate': 'lineage_selection', 'actions': ['select_lineage'],
+            'dossiers': sorted(str(path) for path in paths.dossiers.glob('*.json')),
+            'command': f'python3 scripts/graph_policy.py human --run-tag {paths.run_tag} --input ACTION.json'})
+    if snapshot.get('pending_anchor_selection') or (not closed and campaign.round_complete(snapshot)):
+        return ('close_round', f"round-{snapshot['active_plan']['round']}",
+                lambda: _publish_site_after_close(paths, close_round_command(paths)), None)
+    if closed:
+        return 'plan', f"round-{int(snapshot['round']) + 1}", lambda: plan_command(paths), None
+    return _round_step(paths, snapshot, refused)
+
+
+def _unsupported_boundary(paths, snapshot):
+    """Boundaries advance does not drive yet, with the commands that still do."""
+    tag = paths.run_tag
+    if snapshot['campaign_status'] == 'confirmation_pending':
+        return {'reason': 'hidden confirmation is not driven by advance yet',
+                'commands': [f'python3 scripts/graph_policy.py plan --run-tag {tag}',
+                             f'python3 scripts/graph_policy.py close-round --run-tag {tag}',
+                             f'python3 scripts/graph_policy.py confirm --run-tag {tag}']}
+    if snapshot['stage'] == 'research_in_depth' and not _depth_opening(snapshot):
+        return {'reason': 'Research in Depth rounds, window boundaries and Anchor reselection are not '
+                          'driven by advance yet; only the profile opening and Anchor baseline are',
+                'commands': [f'python3 scripts/graph_policy.py plan --run-tag {tag}',
+                             f'python3 scripts/graph_policy.py close-round --run-tag {tag}',
+                             f'python3 scripts/graph_policy.py reselect-anchor --run-tag {tag}']}
+    return None
+
+
+def _depth_opening(snapshot):
+    """Research in Depth's profile opening and Anchor baseline, which advance drives."""
+    if not (snapshot.get('profile_epoch') or {}).get('baselined'):
+        return True
+    return not round_closed(snapshot) and any(t['kind'] == 'baseline' for t in snapshot['tickets'].values())
+
+
+def _round_step(paths, snapshot, refused):
+    """In an open round: reserve an idle slot, take one ticket's deterministic step, or report the work."""
+    pool = execution.SlotPool(paths.slots, snapshot['settings']['assigned_gpu_ids'])
+    reserved = {int(slot): ticket_id for slot, ticket_id in snapshot['slot_reservations'].items()}
+    pending = any(ticket.get('status') == 'pending' for ticket in snapshot['tickets'].values())
+    work, waiting = [], []
+    for slot in range(pool.count):
+        marker = read_json(paths.slots / f'slot-{slot}.finalized.json') or {}
+        if marker.get('run_tag') == paths.run_tag:
+            work.append(_slot_work(paths, 'finalize', marker['ticket_id'], slot))
+            continue
+        if slot in reserved:
+            found = _ticket_step(paths, snapshot, snapshot['tickets'][reserved[slot]], refused)
+            if isinstance(found, tuple):
+                return found
+            (work if found['kind'] in {'agent', 'slot'} else waiting).append(found)
+            continue
+        if not pending:
+            continue
+        unavailable = _slot_unavailable(paths, pool, slot)
+        if unavailable:
+            waiting.append({'id': f'slot-{slot}:unavailable', 'kind': 'wait', 'slot': slot, 'reason': unavailable})
+            continue
+        return 'reserve_slot', f'slot-{slot}', lambda: next_command(paths, slot), None
+    if not work and not waiting:
+        return loop.outcome(snapshot, 'blocked', reason='the open round has unfinished tickets on no slot')
+    if not work and all(item.get('blocked') for item in waiting):
+        return loop.outcome(snapshot, 'blocked', waiting=waiting, reason='; '.join(item['reason'] for item in waiting))
+    return loop.outcome(snapshot, 'work' if work else 'waiting', work=work, waiting=waiting)
+
+
+def _slot_unavailable(paths, pool, slot):
+    record = read_json(pool._path(slot)) or {}
+    owner = read_json(paths.slots / f'slot-{slot}.ticket.json') or {}
+    if record.get('state') == 'busy' or owner:
+        holder = owner.get('run_tag') or 'another run'
+        return f"slot {slot} holds ticket {record.get('ticket_id') or (owner.get('ticket') or {}).get('ticket_id')} of {holder}"
+    for suffix, reason in (('blueprint.json', 'an interrupted Blueprint binding'),
+                           ('cleanup.json', 'an interrupted plan-obstacle cleanup'),
+                           ('finalized.json', "another run's finalization")):
+        if (paths.slots / f'slot-{slot}.{suffix}').exists():
+            return f'slot {slot} has {reason}'
+    if (paths.repo / '.worktrees' / f'slot-{slot}').exists():
+        return f'slot {slot} has a worktree with no reserved ticket; reconcile it before reuse'
+    return None
+
+
+def _ticket_step(paths, snapshot, ticket, refused):
+    """One reserved ticket's next deterministic step, or the work or wait it needs."""
+    slot, ticket_id = int(ticket['slot']), ticket['ticket_id']
+    try:
+        handoffs.reservation(paths, snapshot, slot)
+    except ProtocolError as exc:
+        return {'id': f'{ticket_id}:reservation', 'kind': 'wait', 'ticket_id': ticket_id, 'slot': slot,
+                'blocked': True, 'reason': str(exc)}
+    if ticket['kind'] == 'blueprint':
+        return _role_step(paths, ticket, 'blueprint', refused)
+    if not (paths.repo / '.worktrees' / f'slot-{slot}').exists():
+        return _slot_work(paths, 'setup', ticket_id, slot)
+    if loop.slot_state(paths, slot) is None:
+        return {'id': f'{ticket_id}:setup', 'kind': 'wait', 'ticket_id': ticket_id, 'slot': slot,
+                'reason': 'slot setup has not finished',
+                'hint': 'if slot_setup.sh is not running, remove the slot worktree and run it again'}
+    role = handoffs.due_role(snapshot, ticket)
+    if role and not handoffs.formal_evaluation_started(paths, ticket):
+        return _role_step(paths, ticket, role, refused)
+    progress, detail = loop.evaluation(paths, ticket)
+    if progress == 'smoke':
+        return _slot_work(paths, 'smoke', ticket_id, slot, seed=ticket['seeds'][0])
+    if progress == 'seed':
+        return _slot_work(paths, 'seed', ticket_id, slot, seed=detail)
+    if progress in {'smoke_running', 'seed_running'}:
+        return {'id': f"{ticket_id}:{progress.removesuffix('_running')}" + (f'-{detail}' if detail is not None else ''),
+                'kind': 'wait', 'ticket_id': ticket_id, 'slot': slot, 'reason': f'{progress} on slot {slot}'}
+    if progress == 'smoke_failed':
+        if ticket['kind'] in INTENT_ROLE:
+            return _role_step(paths, ticket, INTENT_ROLE[ticket['kind']], refused,
+                              note=f'the smoke run failed ({detail}); repair the Candidate and write a new '
+                                   'implementation record')
+        return {'id': f'{ticket_id}:smoke', 'kind': 'wait', 'ticket_id': ticket_id, 'slot': slot, 'blocked': True,
+                'reason': f'the smoke run of an inherited implementation failed; inspect {detail}'}
+    reservation = handoffs.reservation(paths, snapshot, slot)
+    reused = reused_node(ticket)
+    intent = ticket.get('research_intent') or (read_json(paths.root / 'nodes' / f'{reused}.json') or {}).get('research_intent')
+    for role in (['molecular'] if detail else []) + ['analyze']:
+        report, _ = handoffs.report(paths, ticket, role)
+        if report is None:
+            return _agent_work(paths, ticket, role)
+        try:
+            check_post_run_report(paths, snapshot, ticket, role, report, _slot_node_id(paths, reservation), intent)
+        except ProtocolError as exc:
+            return _agent_work(paths, ticket, role, rejection=str(exc))
+    return _slot_work(paths, 'finalize', ticket_id, slot)
+
+
+#: The bind command for each per-ticket role and phase.
+_BIND = {('idea', 'assess'): bind_idea_command, ('blueprint', 'assess'): bind_blueprint_command}
+
+
+def _role_step(paths, ticket, role, refused, note=None):
+    """Bind a per-ticket role's answered response, or ask the role for one."""
+    ticket_id = ticket['ticket_id']
+    phase = handoffs.request_phase(ticket, role)
+    target = f'{ticket_id}:{role}:{phase}'
+    if target in refused:
+        return refused[target]
+    response = handoffs.response_path(paths.root, ticket_id, role, phase)
+    if response.is_file():
+        try:
+            _, fingerprint = handoffs.read_response(response)
+        except ProtocolError as exc:
+            return _agent_work(paths, ticket, role, rejection=str(exc))
+        if not _response_bound(paths, ticket_id, role, phase, fingerprint):
+            bind = _BIND.get((role, phase)) or (bind_implementation_command if phase == 'apply' else bind_intent_command)
+            return ('bind', target, lambda: bind(paths, ticket_id, response),
+                    lambda exc: _agent_work(paths, ticket, role, rejection=str(exc)))
+        note = note or 'the bound response did not finish this phase; write a new response'
+    return _agent_work(paths, ticket, role, note=note)
+
+
+def _response_bound(paths, ticket_id, role, phase, fingerprint):
+    names = {'idea': ['method_proposal'], 'blueprint': ['layer_blueprint']}.get(role) or (
+        ['implementation_record'] if phase == 'apply' else ['research_intent', 'plan_obstacle'])
+    for name in names:
+        handoff = HANDOFFS[name]
+        record = handoffs.BindingJournal(paths.root / handoff.journal, ticket_id, handoff.payload_key).record
+        if record and record.get('input_hash') == fingerprint:
+            return True
+    return False
+
+
+def _replay_binding(paths, item):
+    """Finish a journaled binding from the response its journal froze."""
+    handoff = HANDOFFS[item['handoff']]
+    record = handoffs.BindingJournal(paths.root / handoff.journal, item['ticket_id'], handoff.payload_key).record
+    if 'response' not in record:
+        raise ProtocolError('this journal predates frozen responses; repeat the original bind command')
+    replay = paths.root / 'binding_replays' / f"{item['handoff']}-{item['ticket_id']}.json"
+    write_json(replay, record['response'])
+    return bind_handoff(paths, item['handoff'], item['ticket_id'], replay)
+
+
+def _agent_work(paths, ticket, role, *, rejection=None, note=None):
+    slot = int(ticket['slot'])
+    brief = brief_command(paths, slot, role)
+    return {'id': f"{ticket['ticket_id']}:{role}:{brief['phase']}", 'kind': 'agent', 'step': 'ticket',
+            'role': role, 'phase': brief['phase'], 'ticket_id': ticket['ticket_id'], 'slot': slot,
+            'request_path': brief['brief'], 'response_path': brief['response_path'],
+            'reservation': str(paths.slots / f'slot-{slot}.ticket.json'), 'rejection': rejection, 'note': note}
+
+
+def _campaign_agent_work(step, exc, rejection=None):
+    request = read_json(Path(exc.request_path)) or {}
+    return {'id': Path(exc.request_path).stem, 'kind': 'agent', 'step': step, 'role': exc.role,
+            'payload_kind': request.get('payload_kind'), 'mode': (request.get('context') or {}).get('mode'),
+            'request_path': str(exc.request_path), 'response_path': str(exc.response_path), 'rejection': rejection}
+
+
+def _slot_work(paths, step, ticket_id, slot, seed=None):
+    tag, staging = paths.run_tag, paths.repo / '.worktrees' / f'slot-{slot}' / 'runs/staging'
+    command, done = {
+        'setup': (f'bash scripts/slot_setup.sh {slot} {tag}', f'.slots/slot-{slot}.state exists'),
+        'smoke': (f'bash scripts/slot_run.sh {slot} {tag} {seed} --smoke',
+                  f'.slots/slot-{slot}.state reads smoke_passed or smoke_failed'),
+        'seed': (f'bash scripts/slot_run.sh {slot} {tag} {seed}', str(staging / f'seed-{seed}' / 'execution.json')),
+        'finalize': (f'bash scripts/slot_finalize.sh {slot} {tag}', 'the ticket is recorded and the slot is clean'),
+    }[step]
+    return {'id': f'{ticket_id}:{step}' + (f'-{seed}' if step == 'seed' else ''), 'kind': 'slot', 'step': step,
+            'ticket_id': ticket_id, 'slot': slot, 'seed': seed,
+            'reservation': str(paths.slots / f'slot-{slot}.ticket.json'), 'commands': [command], 'done_when': done}
+
+
+def _step_summary(result):
+    if not isinstance(result, Mapping):
+        return result
+    summary = {key: result[key] for key in _STEP_FIELDS if key in result}
+    if isinstance(result.get('tickets'), list):
+        summary['tickets'] = [ticket['ticket_id'] for ticket in result['tickets']]
+    if isinstance(result.get('ticket'), Mapping):
+        summary['ticket_id'] = result['ticket']['ticket_id']
+    return summary
+
+
+# --------------------------------------------------------------------------
 # Operational report
 # --------------------------------------------------------------------------
 
@@ -2424,6 +2722,8 @@ def build_parser() -> argparse.ArgumentParser:
     initialize = command("init", help="validate and freeze the campaign settings artifact")
     initialize.add_argument("--settings", required=True, type=Path)
     command("sync", help="reconcile slots and durable state after a restart")
+    advancing = command("advance", help="perform every ready deterministic step and return the outer work")
+    advancing.add_argument("--max-steps", type=int, default=ADVANCE_STEP_LIMIT)
     command("plan", help="freeze the next work plan for the current boundary")
     starting = command('execution-started', help='record the first execution attempt for cancellation accounting')
     starting.add_argument('--ticket', required=True)
@@ -2474,6 +2774,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         handlers: dict[str, Any] = {
             "init": lambda: init_command(paths, args.settings),
             "sync": lambda: sync_command(paths),
+            "advance": lambda: advance_command(paths, args.max_steps),
             "plan": lambda: plan_command(paths),
             "execution-started": lambda: execution_started_command(paths, args.ticket),
             "next": lambda: next_command(paths, args.slot),

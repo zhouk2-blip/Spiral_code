@@ -1,0 +1,415 @@
+"""advance owns the order of a campaign; the outer orchestrator only does the work it returns."""
+from __future__ import annotations
+
+import json
+import shutil
+import unittest
+from collections import Counter
+from pathlib import Path
+from unittest import mock
+
+from scripts import graph_policy as gp, node_archive, slot_receipts
+from scripts.policy_core import canonical_hash, loop, read_json, reviews, write_json
+from tests import fixtures
+from tests import test_campaign_end_to_end as campaign_fixture
+from tests import test_research_campaign_integration as managed_fixture
+
+FRAMEWORK_SOURCE = 'import optimizer\n'
+
+
+class Operator:
+    """The outer orchestrator: it runs exactly the agent and slot work advance names.
+
+    Slot commands are emulated at their file boundaries (worktree, slot state,
+    seed summaries and receipts); finalization runs the real archive code with
+    Git stubbed, so assemble and record are the production path.
+    """
+
+    def __init__(self, harness, *, failing_slots=()):
+        self.h, self.paths = harness, harness.paths
+        self.failing_slots = set(failing_slots)
+        self.serial = 0
+        self.smoke_failures: set[str] = set()
+        self.history: list[dict] = []
+
+    # -- the loop -------------------------------------------------------------
+
+    def advance(self, **kwargs):
+        result = gp.advance_command(self.paths, **kwargs)
+        ids = [item['id'] for item in result['work'] + result['waiting']]
+        assert len(ids) == len(set(ids)), f'duplicate work identities {ids}'
+        self.history.append(result)
+        return result
+
+    def drive(self, until, limit=400):
+        return self.drive_until(lambda result: result['status'] in until, limit)
+
+    def drive_until(self, predicate, limit=400):
+        for _ in range(limit):
+            result = self.advance()
+            if predicate(result):
+                return result
+            if result['status'] != 'work':
+                raise AssertionError(f"advance stopped: {json.dumps(result, indent=1)[:3000]}")
+            for item in result['work']:
+                self.do(item)
+        raise AssertionError('the expected state never arrived')
+
+    def do(self, item):
+        if item['kind'] == 'agent':
+            self.answer(item)
+        else:
+            getattr(self, 'slot_' + item['step'])(item)
+
+    # -- agents ---------------------------------------------------------------
+
+    def answer(self, item):
+        request = read_json(Path(item['request_path']))
+        if item['step'] != 'ticket':
+            write_json(Path(item['response_path']), self.h.decide(item['role'], request['context']))
+            return
+        write_json(Path(item['response_path']), self.ticket_answer(item, request))
+
+    def ticket_answer(self, item, brief):
+        role, phase, context = item['role'], item['phase'], brief['context']
+        ticket = gp.load_snapshot(self.paths)['tickets'][item['ticket_id']]
+        batch = brief['stage_profile']['suggestion_batch_size']
+        if role == 'idea':
+            self.serial += 1
+            return {'method_name': f'latent-method-{self.serial}',
+                    'method_thesis': 'a distinct generative paradigm for sample-efficient search',
+                    'method_tags': {'paradigm': 'bayesian-optimization', 'representation': 'selfies',
+                                    'proposal_mechanism': 'latent-diffusion'},
+                    'differentiation': 'differs from every other bound lineage in its proposal step',
+                    'first_improvement_direction': 'calibrate the surrogate variance first'}
+        if role == 'blueprint':
+            return fixtures.blueprint(ticket['lineage_id'])
+        if role in {'molecular', 'analyze'}:
+            node_id = context['node_id']
+            if role == 'molecular':
+                tasks = context['molecular_digest']['tasks'][:5]
+                return fixtures.molecular_report(node_id, per_task=[{
+                    **fixtures.molecular_report(node_id)['per_task'][0], 'task': task['task'],
+                    'cited_smiles': [task['best_molecules'][0]['smiles']]} for task in tasks])
+            intent = ticket.get('research_intent') or context.get('parent_intent') or {}
+            observables = tuple(o['name'] for o in intent.get('activation_observables', [])) or ('acquisition_entropy',)
+            failed = item['ticket_id'] in self.failed_tickets()
+            report = fixtures.analysis(node_id, observables=observables, result='inconclusive' if failed else 'confirmed')
+            if ticket.get('catalog_version') and ticket['kind'] in gp.INTENT_ROLE:
+                report['evidence_interpretation'] = {
+                    'claims': {layer: {'status': 'undetermined', 'prediction': 'Fixture prediction.',
+                                       'observed': 'Synthetic fixture output; no scientific conclusion.',
+                                       'baseline_type': 'code_parent', 'sources': [f'policy/nodes/{node_id}.json'],
+                                       'reason': 'Exercise the protocol only.'}
+                               for layer in ('execution', 'direct_behavior', 'downstream_behavior', 'score', 'contribution')},
+                    'falsifier_layers': ['direct_behavior'], 'interpretation_status': 'needs_review'}
+            return report
+        if phase == 'plan':
+            layer = ticket.get('layer_id')
+            intent = fixtures.intent(observables=(f'{layer}_entropy',) if layer else ('acquisition_entropy',),
+                                     batch_size=batch)
+            if role == 'debug' and context.get('parent_intent'):
+                intent = context['parent_intent']
+            if ticket.get('catalog_version'):
+                intent['catalog_selection'] = self.catalog_selection(ticket)
+            intent['parallel_rationale'] = 'Each lineage tests its own bound method in parallel.'
+            return intent
+        # apply: change the Candidate, then describe exactly that change.
+        worktree = self.paths.repo / '.worktrees' / f"slot-{item['slot']}"
+        self.serial += 1
+        observables = [o['name'] for o in ticket['research_intent']['activation_observables']]
+        with (worktree / 'optimize.py').open('a') as handle:
+            handle.write(f'\ndef intervention_{self.serial}(batch):\n    return entropy(batch)\n')
+        return {'ticket_id': ticket['ticket_id'], 'intent_hash': canonical_hash(ticket['research_intent']),
+                'status': 'implemented',
+                'changes': [{'path': 'optimize.py', 'locator': f'def intervention_{self.serial}',
+                             'summary': 'Adds the batch signal the bound intent registered.'}],
+                'observable_sources': [{'observable': name, 'path': 'optimize.py', 'locator': 'return entropy(batch)'}
+                                       for name in observables],
+                'deviations': [], 'missing': []}
+
+    def catalog_selection(self, ticket):
+        from scripts.policy_core import catalog, catalog_maintenance
+        release = catalog.CatalogStore(self.paths.root).load(ticket['catalog_version'])
+        families = sorted(catalog_maintenance.active(release['families']))
+        mechanisms = sorted(catalog_maintenance.active(release['mechanisms']))
+        targets = ticket.get('mechanism_ids', [])
+        known = bool(targets) and all(catalog.resolve_reference(release, m) for m in targets)
+        return {'choice': 'reuse' if known else ('new_mechanism' if families else 'new_family'),
+                'catalog_version': release['version'], 'nearest_mechanism_ids': mechanisms[:1],
+                'nearest_family_ids': families[:1], 'family_ids': families[:1] or ['f-fixture'],
+                'reason': 'Synthetic test identity admission; no scientific equivalence claim.',
+                'distinction': 'Independent fixture intervention with explicit identity.',
+                'family_reason': 'Empty fixture catalog requires an initial grouping.'}
+
+    def failed_tickets(self):
+        snapshot = gp.load_snapshot(self.paths)
+        return {ticket_id for slot, ticket_id in snapshot['slot_reservations'].items() if int(slot) in self.failing_slots}
+
+    # -- slot commands ----------------------------------------------------------
+
+    def staging(self, item):
+        return self.paths.repo / '.worktrees' / f"slot-{item['slot']}" / 'runs/staging'
+
+    def slot_setup(self, item):
+        ticket = read_json(Path(item['reservation']))['ticket']
+        staging = self.staging(item)
+        staging.mkdir(parents=True)
+        source, lock = FRAMEWORK_SOURCE.encode(), b'lock'
+        inherited = ticket.get('node_id') or ticket.get('parent_node_id')
+        if inherited:
+            archive = self.paths.run / 'nodes' / inherited
+            source = (archive / 'optimize.py').read_bytes()
+            if (archive / 'requirements.lock').is_file():
+                lock = (archive / 'requirements.lock').read_bytes()
+        (staging.parent.parent / 'optimize.py').write_bytes(source)
+        (staging / 'requirements.lock').write_bytes(lock)
+        (self.paths.slots / f"slot-{item['slot']}.state").write_text('building\n')
+
+    def slot_smoke(self, item):
+        gp.execution_started_command(self.paths, item['ticket_id'])
+        (self.staging(item) / 'smoke').mkdir(exist_ok=True)
+        failed = item['ticket_id'] in self.smoke_failures
+        self.smoke_failures.discard(item['ticket_id'])
+        (self.staging(item) / 'smoke/smoke.log').write_text('ImportError\n' if failed else 'smoke ok\n')
+        (self.paths.slots / f"slot-{item['slot']}.state").write_text('smoke_failed\n' if failed else 'smoke_passed\n')
+
+    def slot_seed(self, item):
+        seed, directory = item['seed'], self.staging(item) / f"seed-{item['seed']}"
+        directory.mkdir(parents=True, exist_ok=True)
+        batch = read_json(Path(item['reservation']))['stage_profile']['suggestion_batch_size']
+        failing = item['slot'] in self.failing_slots
+        if not failing:
+            self.serial += 1
+            write_json(directory / 'summary.json', fixtures.evaluator_summary(
+                seed=seed, macro=0.30 + 0.004 * self.serial, batch_size=batch))
+            (directory / 'trajectories').mkdir(exist_ok=True)
+            for task in fixtures.TASKS:
+                rows = [{'smiles': smiles, 'score': 0.1 * (index + 1), 'evaluation': index + 1, 'source': 'optimizer'}
+                        for index, smiles in enumerate(fixtures.CITABLE_SMILES)]
+                (directory / 'trajectories' / f'{task}.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows))
+        (directory / 'run.log').write_text(f'seed {seed}\n')
+        slot_receipts.inspect_slot(self.paths.repo, self.paths.run_tag, item['slot'], seed=seed,
+                                   exit_code=1 if failing else 0, ticket_id=item['ticket_id'])
+
+    def slot_finalize(self, item):
+        def git(repo, *args):
+            if args[:2] == ('worktree', 'remove'):
+                shutil.rmtree(Path(args[-1]))
+            return 'fixture-source'
+        with mock.patch.object(node_archive, 'git', side_effect=git):
+            return node_archive._finalize(self.paths, item['slot'])
+
+
+def events(paths, name):
+    return [json.loads(line) for line in paths.events.read_text().splitlines() if json.loads(line).get('event') == name]
+
+
+class AdvanceLoopTest(unittest.TestCase):
+    def campaign(self, *, managed=False):
+        if managed:
+            harness = managed_fixture.ManagedCampaignTest(); harness.setUp(); self.addCleanup(harness.doCleanups)
+            reviews.initialize(harness.h.paths.root)
+            return harness.h
+        harness = campaign_fixture.EndToEndCampaignTest(); harness.setUp(); self.addCleanup(harness.doCleanups)
+        return harness
+
+    # -- 1. advance → work → advance reaches each stage's human boundary ----------
+
+    def test_the_outer_loop_reaches_the_development_gate_and_opens_depth(self):
+        h = self.campaign()
+        operator = Operator(h)
+        gate = operator.drive({'human'})
+        snapshot = gp.load_snapshot(h.paths)
+        self.assertEqual((gate['campaign_status'], gate['human']['actions']), ('awaiting_human_selection', ['select_lineage']))
+        self.assertTrue(gate['human']['dossiers'])
+        rounds = [event['detail']['round'] for event in events(h.paths, 'round_planned')]
+        self.assertEqual(rounds, list(range(1, snapshot['round'] + 1)), 'each round planned once, in order')
+        self.assertTrue(any(r['stage'] == 'development' for r in operator.history))
+        recorded = Counter(event['detail']['ticket_id'] for event in events(h.paths, 'ticket_recorded'))
+        self.assertTrue(recorded and set(recorded.values()) == {1}, 'every ticket recorded exactly once')
+        # At the gate, advance waits and changes nothing.
+        before = h.paths.snapshot.read_bytes()
+        self.assertEqual(operator.advance()['status'], 'human')
+        self.assertEqual(h.paths.snapshot.read_bytes(), before)
+
+        lineage = gate['human']['dossiers'][0]
+        action = h.repo / 'human.json'
+        write_json(action, {'action': 'select_lineage', 'selected_lineage': Path(lineage).stem,
+                            'selection_rationale': 'fixture choice'})
+        gp.human_command(h.paths, action)
+        stopped = operator.drive({'unsupported'})
+        snapshot = gp.load_snapshot(h.paths)
+        self.assertTrue(snapshot['profile_epoch']['baselined'], 'the profile opening and baseline are driven')
+        self.assertIn('Research in Depth rounds', stopped['reason'])
+        self.assertEqual(snapshot['round'], stopped['round'])
+
+    # -- 2. a missing response waits; a failed slot still closes -----------------
+
+    def test_a_missing_response_waits_and_a_failed_slot_still_closes_the_round(self):
+        h = self.campaign()
+        operator = Operator(h, failing_slots={1})
+        first = operator.advance()
+        self.assertEqual([step['step'] for step in first['performed']], ['plan', 'reserve_slot', 'reserve_slot'])
+        self.assertEqual(sorted(item['step'] for item in first['work']), ['setup', 'setup'])
+        for item in first['work']:
+            operator.do(item)
+        ideas = operator.advance()
+        self.assertEqual([(item['role'], item['phase']) for item in ideas['work']], [('idea', 'assess')] * 2)
+        sequence = gp.load_snapshot(h.paths)['sequence']
+        again = operator.advance()
+        self.assertEqual([item['id'] for item in again['work']], [item['id'] for item in ideas['work']])
+        self.assertEqual((again['performed'], gp.load_snapshot(h.paths)['sequence']), ([], sequence),
+                         'an unanswered request is waited on under the same identity, changing nothing')
+        held = ideas['work'][0]
+        operator.do(ideas['work'][1])
+        partial = operator.advance()
+        self.assertEqual([step['step'] for step in partial['performed']], ['bind'])
+        self.assertIn(held['id'], [item['id'] for item in partial['work']])
+        operator.do(held)
+
+        result = operator.drive_until(lambda r: any(step['step'] == 'close_round' for step in r['performed']))
+        recorded = [event['detail'] for event in events(h.paths, 'ticket_recorded')]
+        self.assertEqual(len(recorded), 4)
+        self.assertEqual(Counter(item['execution_status'] == 'ok' for item in recorded), Counter({True: 2, False: 2}),
+                         'failed runs are recorded results, not retried')
+        self.assertEqual(gp.load_snapshot(h.paths)['round'], 1)
+        self.assertEqual(result['stage'], 'discovery')
+
+    def test_a_refused_response_returns_to_its_role_while_other_slots_proceed(self):
+        h = self.campaign()
+        operator = Operator(h)
+        plans = operator.drive_until(lambda r: sum(i.get('phase') == 'plan' for i in r['work']) == 2)
+        refused, valid = plans['work']
+        write_json(Path(refused['response_path']), {'mechanism': 'incomplete intent'})
+        operator.do(valid)
+        result = operator.advance()
+        self.assertEqual([(s['step'], s['target']) for s in result['performed']],
+                         [('bind', f"{valid['ticket_id']}:draft:plan")])
+        returned = next(item for item in result['work'] if item['id'] == refused['id'])
+        self.assertIn('missing required field', returned['rejection'])
+        self.assertIn(f"{valid['ticket_id']}:draft:apply", [item['id'] for item in result['work']])
+        operator.do(refused)
+        self.assertIn(('bind', f"{refused['ticket_id']}:draft:plan"),
+                      [(s['step'], s['target']) for s in operator.advance()['performed']])
+
+    def test_the_selector_is_waited_for_and_only_an_invalid_choice_falls_back(self):
+        h = self.campaign()
+        operator = Operator(h)
+        pending = operator.drive_until(lambda r: any(i.get('role') == 'anchor_selector' for i in r['work']))
+        selector = next(i for i in pending['work'] if i['role'] == 'anchor_selector')
+        snapshot = gp.load_snapshot(h.paths)
+        anchors = {lineage: state['anchor'] for lineage, state in snapshot['lineages'].items()}
+        self.assertTrue(snapshot['pending_anchor_selection'])
+        again = operator.advance()
+        self.assertEqual(([i['id'] for i in again['work']], again['performed']), ([selector['id']], []))
+        self.assertTrue(gp.load_snapshot(h.paths)['pending_anchor_selection'], 'no fallback while the answer is missing')
+        self.assertEqual({k: v['anchor'] for k, v in gp.load_snapshot(h.paths)['lineages'].items()}, anchors)
+        write_json(Path(selector['response_path']), fixtures.anchor_decision(
+            action='select_anchor', selected_anchor='n-000000000000'))
+        # Each pending lineage is asked in turn; the others answer validly.
+        result = operator.drive_until(lambda r: any(step['step'] == 'close_round' for step in r['performed']))
+        self.assertNotIn(selector['id'], [item['id'] for item in result['work']])
+        rejected = [json.loads(line) for line in h.paths.events.read_text().splitlines()
+                    if json.loads(line).get('event') == 'anchor_decision_rejected']
+        self.assertEqual(len({event['lineage_id'] for event in rejected}), 1,
+                         'the invalid choice is recorded, then the fallback applies')
+        self.assertEqual(len(events(h.paths, 'round_closed')), 1)
+        self.assertFalse(gp.load_snapshot(h.paths).get('pending_anchor_selection'))
+
+    def test_a_failed_smoke_returns_to_apply_before_any_formal_run(self):
+        h = self.campaign()
+        operator = Operator(h)
+        smoke = operator.drive_until(lambda r: any(i.get('step') == 'smoke' for i in r['work']))
+        item = next(i for i in smoke['work'] if i['step'] == 'smoke')
+        operator.smoke_failures.add(item['ticket_id'])
+        operator.do(item)
+        repair = next(i for i in operator.advance()['work'] if i['ticket_id'] == item['ticket_id'])
+        self.assertEqual((repair['kind'], repair['phase']), ('agent', 'apply'))
+        self.assertIn('smoke run failed', repair['note'])
+        self.assertFalse(list((h.repo / '.worktrees' / f"slot-{item['slot']}" / 'runs/staging').glob('seed-*')))
+        operator.do(repair)
+        result = operator.advance()
+        self.assertIn(('bind', f"{item['ticket_id']}:draft:apply"), [(s['step'], s['target']) for s in result['performed']])
+        again = next(i for i in result['work'] if i['ticket_id'] == item['ticket_id'])
+        self.assertEqual((again['kind'], again['step']), ('slot', 'smoke'), 'the repaired record is smoke-tested again')
+        journal = read_json(h.paths.root / 'implementation_bindings' / f"{item['ticket_id']}.json")
+        self.assertEqual((journal['revision'], len(journal['history'])), (2, 1))
+
+    def test_an_inconsistent_reservation_is_reported_not_repaired(self):
+        h = self.campaign()
+        operator = Operator(h)
+        operator.advance()
+        for slot in (0, 1):
+            (h.paths.slots / f'slot-{slot}.ticket.json').unlink()
+        before = h.paths.snapshot.read_bytes()
+        result = operator.advance()
+        self.assertEqual((result['status'], result['performed'], result['work']), ('blocked', [], []))
+        self.assertEqual(len(result['waiting']), 2)
+        self.assertIn('holds no reserved ticket', result['reason'])
+        self.assertEqual(h.paths.snapshot.read_bytes(), before)
+
+    # -- 3. interruptions, repetition and concurrency ------------------------------
+
+    def test_interrupted_cleanup_and_close_resume_once_with_or_without_a_catalog(self):
+        for managed in (False, True):
+            with self.subTest(catalog=managed):
+                h = self.campaign(managed=managed)
+                operator = Operator(h)
+                before = h.paths.snapshot.read_bytes()
+                with loop.exclusive(h.paths):
+                    self.assertEqual(operator.advance()['status'], 'busy')
+                self.assertEqual(h.paths.snapshot.read_bytes(), before, 'a concurrent advance changes nothing')
+                interrupted = {'cleanup': False, 'close': False}
+                real_remove, real_finish = node_archive._remove_finalized_worktree, gp._finish_round_close
+
+                def remove_once(repo, slot):
+                    if not interrupted['cleanup']:
+                        interrupted['cleanup'] = True
+                        raise RuntimeError('interrupted after record, before cleanup')
+                    return real_remove(repo, slot)
+
+                def finish_once(paths, transaction, view):
+                    if not interrupted['close']:
+                        interrupted['close'] = True
+                        raise RuntimeError('interrupted after the round close committed')
+                    return real_finish(paths, transaction, view)
+
+                with mock.patch.object(node_archive, '_remove_finalized_worktree', side_effect=remove_once), \
+                        mock.patch.object(gp, '_finish_round_close', side_effect=finish_once):
+                    resumed = None
+                    for _ in range(120):
+                        try:
+                            result = operator.advance()
+                        except RuntimeError:
+                            continue
+                        if resumed:
+                            self.assertIn(resumed, [item['id'] for item in result['work']],
+                                          'unfinished cleanup is handed out again at once')
+                            resumed = None
+                        if gp.load_snapshot(h.paths)['round'] >= 2:
+                            break
+                        for item in result['work']:
+                            try:
+                                operator.do(item)
+                            except RuntimeError:
+                                resumed = item['id']
+                self.assertTrue(all(interrupted.values()))
+                self.assertEqual(set(Counter(e['detail']['round'] for e in events(h.paths, 'round_planned')).values()), {1},
+                                 'no round planned twice')
+                closes = Counter(e['round'] for e in events(h.paths, 'round_evidence_closed') + events(h.paths, 'round_closed')
+                                 if e['event'] == 'round_closed' or not e['detail'].get('shortlists'))
+                self.assertEqual(set(closes.values()), {1}, 'every round closed once')
+                recorded = Counter(e['detail']['ticket_id'] for e in events(h.paths, 'ticket_recorded'))
+                self.assertEqual(set(recorded.values()), {1}, 'no ticket recorded or evaluated twice')
+                self.assertEqual(reviews.enabled(h.paths.root), managed)
+                # Repeating advance at the same state performs nothing new.
+                result = operator.advance()
+                sequence = gp.load_snapshot(h.paths)['sequence']
+                repeat = operator.advance()
+                self.assertEqual((repeat['performed'], gp.load_snapshot(h.paths)['sequence']), ([], sequence))
+                self.assertEqual([i['id'] for i in repeat['work']], [i['id'] for i in result['work']])
+
+
+if __name__ == '__main__':
+    unittest.main()

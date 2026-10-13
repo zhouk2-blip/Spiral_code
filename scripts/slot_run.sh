@@ -93,9 +93,15 @@ fi
 "$evaluator_py" -B scripts/graph_policy.py execution-started --run-tag "$run_tag" --ticket "$ticket_id" >/dev/null
 if [ "$mode" = --smoke ]; then
   # The first normal smoke evaluation validates the real CUDA and
-  # Candidate-to-Evaluator path. A failure here is an execution failure.
-  bash scripts/run_with_lease.sh "$cpu_cores" "$memory_mb" "$gpu_count" "$node_timeout" \
-    "${command[@]}" --smoke > "$staging/smoke.log" 2>&1
+  # Candidate-to-Evaluator path. A failure here is an execution failure. The
+  # slot state records the outcome for `graph_policy.py advance`.
+  printf '%s\n' smoke_running > ".slots/slot-$N.state"
+  if ! bash scripts/run_with_lease.sh "$cpu_cores" "$memory_mb" "$gpu_count" "$node_timeout" \
+    "${command[@]}" --smoke > "$staging/smoke.log" 2>&1; then
+    printf '%s\n' smoke_failed > ".slots/slot-$N.state"
+    echo "slot_run smoke failed: slot=$N seed=$seed log=$staging/smoke.log" >&2
+    exit 1
+  fi
   printf '%s\n' smoke_passed > ".slots/slot-$N.state"
   echo "slot_run smoke ok: slot=$N seed=$seed batch=$batch"
   exit 0

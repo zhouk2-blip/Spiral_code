@@ -28,19 +28,25 @@ class DiscoveryAndDevelopmentTest(unittest.TestCase):
     def write(self, name, payload):
         path = self.h.repo / name; write_json(path, payload); return path
 
+    def asked(self, ticket_id):
+        """The request advance hands out for one ticket."""
+        return next(item for item in gp.advance_command(self.paths)['work'] if item['ticket_id'] == ticket_id)
+
     def test_a_draft_derives_from_its_bound_method_and_the_loop_asks_in_order(self):
         self.h.settle(gp.plan_command)
         reservation = gp.next_command(self.paths, 0); tid = reservation['ticket']['ticket_id']
-        self.assertEqual(gp.ticket_request(self.paths, 0)['role'], 'idea')
+        (self.h.repo / '.worktrees/slot-0/runs/staging').mkdir(parents=True)
+        (self.paths.slots / 'slot-0.state').write_text('building\n')
+        self.assertEqual(self.asked(tid)['role'], 'idea')
         intent = self.write('intent.json', fixtures.intent(batch_size=reservation['stage_profile']['suggestion_batch_size']))
         with self.assertRaisesRegex(ProtocolError, 'bind-idea first'):
             gp.bind_intent_command(self.paths, tid, intent)
         gp.bind_idea_command(self.paths, tid, self.write('idea.json', PROPOSAL))
-        plan = gp.ticket_request(self.paths, 0)
+        plan = self.asked(tid)
         self.assertEqual((plan['role'], plan['phase']), ('draft', 'plan'))
-        self.assertEqual(read_json(Path(plan['brief']))['focus']['method_proposal'], PROPOSAL)
+        self.assertEqual(read_json(Path(plan['request_path']))['focus']['method_proposal'], PROPOSAL)
         applied = gp.bind_intent_command(self.paths, tid, intent)
-        self.assertEqual(gp.ticket_request(self.paths, 0)['brief'], applied['brief'])
+        self.assertEqual(self.asked(tid)['request_path'], applied['brief'])
 
     def test_apply_carries_the_full_intent_and_constraints_once_compacted(self):
         self.h.run_rounds(4)

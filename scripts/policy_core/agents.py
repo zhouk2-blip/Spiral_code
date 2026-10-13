@@ -69,10 +69,12 @@ class FileAdapter:
         self.requests = Path(root) / "requests"
         self.responses = Path(root) / "responses"
 
-    def __call__(self, role: str, context: Mapping[str, Any]) -> dict[str, Any]:
+    def locate(self, role: str, context: Mapping[str, Any]) -> tuple[Path, Path]:
         key = f"{role}-{canonical_hash(context)[:12]}"
-        request_path = self.requests / f"{key}.json"
-        response_path = self.responses / f"{key}.json"
+        return self.requests / f"{key}.json", self.responses / f"{key}.json"
+
+    def __call__(self, role: str, context: Mapping[str, Any]) -> dict[str, Any]:
+        request_path, response_path = self.locate(role, context)
         if not request_path.is_file():
             write_json(
                 request_path,
@@ -126,7 +128,15 @@ def request(
     if role not in ROLE_PAYLOADS:
         raise AgentContractError(f"unknown research role {role}")
     decision = adapter(role, context)
-    return validate(role, decision, context)
+    try:
+        return validate(role, decision, context)
+    except ProtocolError as exc:
+        # The refusal names the request it answers, so the role can correct its
+        # response in place; the error keeps its own type.
+        if isinstance(adapter, FileAdapter):
+            exc.role = role
+            exc.request_path, exc.response_path = adapter.locate(role, context)
+        raise
 
 
 def validate(

@@ -34,6 +34,64 @@ If the campaign does not exist yet, bootstrap it with
 Bootstrap builds the Evaluator and Candidate environments, verifies the assigned
 GPUs, validates the settings artifact, and creates one Execution Slot per GPU.
 
+## The unified loop: advance
+
+```bash
+python3 scripts/graph_policy.py advance --run-tag RUN_TAG
+```
+
+`advance` decides what happens next from the campaign's saved state and does
+every deterministic step that is ready: it finishes saved plan, round-close and
+binding work, closes a finished round, plans the next one, reserves idle slots,
+binds responses that have arrived and writes the human-gate dossiers. It then
+returns JSON with `status`, `stage`, `campaign_status`, `round`, `open_round`,
+`window`, the `performed` steps, and the outer work:
+
+| `status` | What you do |
+| --- | --- |
+| `work` | Do every item in `work`, then call advance again |
+| `waiting` | Work is underway outside advance (a seed run, a setup); wait, then call again |
+| `human` | The campaign waits at a human gate; apply a decision with `human` |
+| `complete` | The campaign is locked |
+| `unsupported` | This boundary is not driven by advance yet; use the listed `commands` |
+| `blocked` | A step failed or made no progress; `reason` says why |
+| `busy` | Another advance holds this campaign; call again later |
+| `step_limit` | The step bound was reached; call again |
+
+Each work item has a stable `id`; an item you already started comes back with
+the same id until it is done, so never dispatch an id twice.
+
+- `kind: agent`: run `role` against `request_path` and write its JSON to
+  `response_path`. A per-ticket item names `ticket_id`, `slot`, `phase` and the
+  slot `reservation` (ticket and frozen stage profile). `rejection` holds the
+  error a refused response got; give it to the role, which writes a corrected
+  response to the same path. `note` explains a repeated request (a failed smoke,
+  or a bound response that did not finish its phase).
+- `kind: slot`: run `commands` for `slot` (`setup`, `smoke`, one `seed`, or
+  `finalize`) and wait until `done_when`. A seed run continues in the background;
+  until its receipt exists advance reports it under `waiting`.
+
+A missing response is waited for under the same identity. A refused per-ticket
+response returns to its role while the other slots go on. The Anchor Selector
+is waited for; only an abstention or an invalid choice takes the recorded
+fallback. A failed seed is a result: the round still closes. A failed smoke run
+before any formal replica returns the ticket to its apply role, and the new
+implementation record is smoke-tested again.
+
+Advance holds a short per-campaign lock only while it performs deterministic
+steps; it never waits for an agent, a seed or a human. One call performs at most
+`--max-steps` steps (32 by default) and reports a step that would repeat as
+`blocked` rather than retrying it.
+
+Advance drives Discovery, Development up to the lineage-selection gate, and the
+opening of Research in Depth (the profile epoch and the Anchor baseline round).
+Later Research in Depth rounds, exploration-window boundaries, Anchor
+reselection and hidden confirmation are still driven by the commands below; for
+them advance returns `unsupported` with those commands.
+
+The commands below remain the compatibility and debugging entry points. Advance
+calls the same functions, so they never diverge.
+
 ## The round loop
 
 ```text
@@ -148,9 +206,11 @@ Run `scripts/slot_run.sh N RUN_TAG SEED --smoke` once, then for each seed in the
 ticket run `scripts/slot_run.sh N RUN_TAG SEED` followed by
 `scripts/slot_parse.sh N RUN_TAG SEED EXIT_CODE`.
 
-The first smoke validates the real CUDA and Candidate-to-Evaluator path. Seeds
-run one at a time on the slot; the slot belongs to this ticket until it is
-recorded.
+The first smoke validates the real CUDA and Candidate-to-Evaluator path; the
+slot state reads `smoke_running`, then `smoke_passed` or `smoke_failed`. Binding
+an implementation record resets it to `implemented`, so a revised record is
+smoke-tested again. Seeds run one at a time on the slot; the slot belongs to
+this ticket until it is recorded.
 
 ### 6. Molecular assessment
 

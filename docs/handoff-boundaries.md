@@ -45,9 +45,10 @@ Every binding follows the same steps:
 
 All checks run under the campaign lock at the point where the binding is
 written, not only in the normal calling order. `bind-intent` routes a response
-with an `obstacle` field to `plan_obstacle`. `graph_policy.ticket_request(paths,
-slot)` writes the request a reserved ticket awaits before evaluation (idea, then
-plan/apply; blueprint; none for replication or baseline), for a unified Loop.
+with an `obstacle` field to `plan_obstacle`. `graph_policy.py advance` writes the
+request a reserved ticket awaits (idea, then plan/apply; blueprint; molecular and
+analyze after evaluation; none before evaluation for replication or baseline) and
+binds the response found at its `response_path` through the same commands.
 
 ### Three durable states
 
