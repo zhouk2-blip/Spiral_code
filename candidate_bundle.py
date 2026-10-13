@@ -175,6 +175,8 @@ def read_assets(entrypoint: Path) -> list[dict]:
 _SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _HEX64 = re.compile(r"[a-f0-9]{64}")
 _INPUT_KEYS = {"name", "source_node_id", "artifact_id", "content_sha256", "files", "purpose"}
+#: Formats whose content trusted code can check before a Child loads it.
+INHERITABLE_SUFFIXES = {".safetensors", ".json", ".txt"}
 
 
 def _safe_relative(path: object) -> bool:
@@ -190,9 +192,11 @@ def read_preparation_inputs(entrypoint: Path) -> dict | None:
     Each upstream input names a logical ``name``, its ``source_node_id``, the
     fixed Prepared Artifact ``artifact_id`` and ``content_sha256``, the
     ``files`` it uses (safe relative path and SHA-256) and the ``purpose`` it
-    serves in preparation. There is no moving reference such as latest, no
-    machine path, and no self-declared eligibility: whether an upstream artifact
-    may be inherited comes only from its trusted preparation record.
+    serves in preparation, and optionally ``load``: ``{"mode": "full"}`` (the
+    default) or ``{"mode": "partial", "reason": ...}``. There is no moving
+    reference such as latest, no machine path, and no self-declared eligibility:
+    whether an upstream artifact may be inherited comes only from its trusted
+    preparation record.
     """
     path = entrypoint.absolute().parent / PREPARATION_INPUTS
     if path.is_symlink():
@@ -209,8 +213,13 @@ def read_preparation_inputs(entrypoint: Path) -> dict | None:
         raise CandidateBundleError("preparation inputs must be a list")
     names = set()
     for item in payload["inputs"]:
-        if not isinstance(item, dict) or set(item) != _INPUT_KEYS:
-            raise CandidateBundleError("each preparation input names exactly " + ", ".join(sorted(_INPUT_KEYS)))
+        if not isinstance(item, dict) or not _INPUT_KEYS <= set(item) <= _INPUT_KEYS | {"load"}:
+            raise CandidateBundleError("each preparation input names exactly " + ", ".join(sorted(_INPUT_KEYS))
+                                       + " and optionally load")
+        load = item.get("load", {"mode": "full"})
+        if (not isinstance(load, dict) or load.get("mode") not in {"full", "partial"}
+                or set(load) - {"mode", "reason"} or (load["mode"] == "partial" and not str(load.get("reason") or "").strip())):
+            raise CandidateBundleError("preparation input load is {mode: full} or {mode: partial, reason}")
         if not isinstance(item["name"], str) or not _SAFE_NAME.fullmatch(item["name"]) or item["name"] in names:
             raise CandidateBundleError("preparation input names must be safe and unique")
         names.add(item["name"])
@@ -225,6 +234,9 @@ def read_preparation_inputs(entrypoint: Path) -> dict | None:
             if (not isinstance(entry, dict) or set(entry) != {"path", "sha256"} or not _safe_relative(entry["path"])
                     or not isinstance(entry["sha256"], str) or not _HEX64.fullmatch(entry["sha256"])):
                 raise CandidateBundleError("preparation input files need a safe relative path and SHA-256")
+            if Path(entry["path"]).suffix.lower() not in INHERITABLE_SUFFIXES:
+                raise CandidateBundleError("an inherited file must be safetensors, JSON or text, which can be "
+                                           "checked before loading: " + entry["path"])
         if not isinstance(item["purpose"], str) or not item["purpose"].strip():
             raise CandidateBundleError("preparation input purpose is required")
     return payload

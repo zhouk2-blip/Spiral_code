@@ -489,6 +489,19 @@
         },
         "new_assets": {"type": "array", "items": {"type": "string", "minLength": 1}},
         "new_dependencies": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "preparation_inputs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "load", "reason"],
+            "properties": {
+              "name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"},
+              "load": {"enum": ["full", "partial"]},
+              "reason": {"type": "string", "minLength": 10}
+            }
+          }
+        },
         "declared_parameters": {"type": "object", "additionalProperties": {"type": ["string", "number", "boolean"]}},
         "mechanism_ids": {
           "type": "array",

@@ -87,8 +87,9 @@ seed panel, or any evaluator internal.
   preparation (requested by `preparation_inputs.json`): its preparation and
   Objective Sessions run in a bubblewrap namespace sandbox with only declared
   inputs mounted, and only such a preparation's recorded artifact may become an
-  inheritable checkpoint. A hash still proves which bytes were used, not that
-  they never saw benchmark answers.
+  inheritable checkpoint, continued read-only by a Child of the same code
+  ancestry. A hash still proves which bytes were used, not that they never saw
+  benchmark answers. Oracle-fitted state stays in its Objective Session.
 - Smoke uses the deterministic fake oracle and a minimal derived budget, and is
   never a research score. A failed smoke is an execution failure, not an
   isolation certificate.

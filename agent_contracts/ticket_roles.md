@@ -96,10 +96,14 @@ runs at binding and before the Candidate is sealed.
 
 An optional `preparation_inputs.json` asks for a controlled, sandboxed
 preparation whose artifact can later be inherited; see `docs/candidate-bundles.md`.
-Its `inputs` may name upstream checkpoints only by fixed artifact identity and
-content hash. Checkpoint inheritance is not enabled yet: a Candidate that names
-an upstream checkpoint is refused before it is sealed. Never declare a checkpoint
-unlabeled yourself; eligibility comes only from the trusted preparation record.
+Its `inputs` continue an unlabeled checkpoint of the code Parent or one of its
+code ancestors (`focus.artifacts.preparation_sources`), named by fixed artifact
+identity and content hash; add one with `scripts/preparation_inputs.py add`. In
+plan, register each in the intent's `preparation_inputs` with `load` (`full` or
+`partial`) and a reason. In apply, load only the mounted files, and write
+`preparation-load.json` accounting for every upstream parameter. Never declare a
+checkpoint unlabeled yourself; eligibility comes only from the trusted
+preparation record.
 
 ## Catalog identity selection in plan
 

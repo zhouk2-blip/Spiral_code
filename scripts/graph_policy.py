@@ -673,8 +673,40 @@ def check_candidate_changes(paths, snapshot, ticket, intent, view=None):
     return changes
 
 
-def check_preparation_inputs(paths, ticket):
-    """Before sealing: refuse a Candidate whose declared upstream checkpoints cannot be used."""
+def checkpoint_sources(paths, snapshot, node_id):
+    """A node's public search preparations, in the configured search-seed order.
+
+    Hidden confirmation runs are never a source. The first inheritable entry is
+    the default fixed choice; no task, result or hidden seed changes it.
+    """
+    hidden = snapshot['settings']['confirmation_seeds']
+    found = {}
+    for directory in handoffs.accepted_seed_dirs(paths, node_id, hidden):
+        audit = (read_json(directory / 'candidate_execution.json') or {}).get('prepared_artifact') or {}
+        seed = int(directory.name.split('-', 1)[1])
+        if audit.get('artifact_id') and seed not in found:
+            found[seed] = {'seed': seed, 'artifact_id': audit['artifact_id'], 'content_sha256': audit['content_sha256'],
+                           'inheritable': bool((audit.get('preparation') or {}).get('inheritable'))}
+    return [found[seed] for seed in snapshot['settings']['search_seeds'] if seed in found]
+
+
+def _code_ancestry(view, node_id):
+    """A node and its code ancestors, nearest first, stopping at a cycle."""
+    chain = []
+    while node_id and node_id not in chain:
+        chain.append(node_id)
+        node_id = (view['nodes'].get(node_id) or {}).get('parent_id')
+    return chain
+
+
+def check_preparation_inputs(paths, snapshot, ticket):
+    """Before sealing: the declared upstream checkpoints are legal for this ticket and usable.
+
+    A source is the actual code Parent or one of its code ancestors, and the
+    artifact one of that node's public search preparations. The bound intent
+    registers each input and whether it loads fully or partially. Then the
+    shared resolver checks the artifact and its whole upstream chain.
+    """
     import candidate_bundle
     import prepared_artifact
     slot = ticket.get('slot')
@@ -682,8 +714,32 @@ def check_preparation_inputs(paths, ticket):
         return []
     try:
         declaration = candidate_bundle.read_preparation_inputs(paths.repo / '.worktrees' / f'slot-{int(slot)}' / 'optimize.py')
-        return prepared_artifact.require_inputs(declaration, paths.repo / '.candidate-cache')
-    except (candidate_bundle.CandidateBundleError, prepared_artifact.PreparedArtifactError) as exc:
+    except candidate_bundle.CandidateBundleError as exc:
+        raise ProtocolError(str(exc)) from exc
+    inputs = (declaration or {}).get('inputs') or []
+    if not inputs:
+        return []
+    view = paths.ledger().view('campaign', snapshot)
+    reused = reused_node(ticket)
+    intent = ticket.get('research_intent') or (view['nodes'].get(reused) or {}).get('research_intent') or {}
+    parent = (view['nodes'].get(reused) or {}).get('parent_id') if reused else ticket.get('parent_node_id')
+    registered = {item['name']: item['load'] for item in intent.get('preparation_inputs') or []}
+    declared = {item['name']: (item.get('load') or {'mode': 'full'})['mode'] for item in inputs}
+    if registered != declared:
+        raise ProtocolError(f'preparation inputs {declared} differ from the bound intent registration {registered}; '
+                            'register each input and its full or partial load in the intent')
+    ancestry = _code_ancestry(view, parent)
+    for item in inputs:
+        if item['source_node_id'] not in ancestry:
+            raise ProtocolError(f"preparation input {item['name']}: {item['source_node_id']} is not the code Parent "
+                                'or one of its code ancestors')
+        public = {source['artifact_id'] for source in checkpoint_sources(paths, snapshot, item['source_node_id'])}
+        if item['artifact_id'] not in public:
+            raise ProtocolError(f"preparation input {item['name']}: not a public search preparation of "
+                                f"{item['source_node_id']}")
+    try:
+        return prepared_artifact.resolve_inputs(declaration, paths.repo / '.candidate-cache')
+    except prepared_artifact.PreparedArtifactError as exc:
         raise ProtocolError(str(exc)) from exc
 
 
@@ -769,6 +825,13 @@ def _raw_agent_focus(
                 else None
             ),
             "blueprint_versions": str(paths.root / "blueprints"),
+            # Inheritable unlabeled preparations of the code Parent and its
+            # ancestors, default seed first; declare one with
+            # scripts/preparation_inputs.py.
+            "preparation_sources": [
+                {"node_id": node_id, "sources": sources} for node_id in _code_ancestry(view, ticket.get("parent_node_id"))
+                if (sources := [source for source in checkpoint_sources(paths, snapshot, node_id) if source["inheritable"]])
+            ] if role in set(INTENT_ROLE.values()) else [],
             "benchmark_contract": str(paths.repo / "contract.md"),
             "role_contract": str(paths.repo / "agent_contracts" / "research_agents.md"),
         },

@@ -35,6 +35,7 @@ from prepared_artifact import (
     PreparedArtifactPolicyViolation,
     PreparedArtifactSpec,
     PreparedArtifactStore,
+    controlled_record,
 )
 from evaluation_contract import (
     BENCHMARK_OBJECTIVES,
@@ -525,6 +526,9 @@ def main() -> int:
         return write_preflight_failure(output_dir, config, "buggy", "preparation_inputs", str(exc),
                                        args.seed, budget, started)
     controlled = preparation_audit["controlled"]
+    upstream = preparation_audit["upstream"]
+    preparation_audit = {**preparation_audit, "upstream": [
+        {key: value for key, value in item.items() if key != "files"} for item in upstream]}
     program = dataclasses.replace(program, controlled=controlled)
     execution_audit = execution.audit_record()
     execution_audit["candidate_identity"] = candidate_identity
@@ -571,18 +575,14 @@ def main() -> int:
                 device=args.device,
                 timeout_seconds=prepare_timeout,
                 seed=args.seed,
+                upstream=upstream,
             )
         )
         if not controlled:
             return None
-        # Trusted code, not the Candidate, writes what the preparation was
-        # built from and whether its output may be inherited.
-        return {**record, "seed": args.seed, "device": args.device,
-                "inputs": {"data_manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
-                           "dependency_lock_sha256": candidate_identity["dependency_lock_sha256"],
-                           "upstream": []},
-                "eligibility": {"inheritable": True,
-                                "reason": "controlled preparation from fixed inputs and no upstream checkpoint"}}
+        return controlled_record(record, upstream, staging, seed=args.seed, device=args.device,
+                                 data_manifest_sha256=hashlib.sha256(manifest.read_bytes()).hexdigest(),
+                                 dependency_lock_sha256=candidate_identity["dependency_lock_sha256"])
 
     try:
         prepared_artifact: PreparedArtifact = artifact_store.materialize(

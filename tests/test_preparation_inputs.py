@@ -14,8 +14,8 @@ import prepared_artifact
 from candidate_execution import (CandidateExecutionError, CandidateProgram, LocalSubprocessAdapter,
                                  ObjectiveSessionRequest, PrepareRequest)
 from prepared_artifact import PreparedArtifactError, PreparedArtifactSpec, PreparedArtifactStore
-from scripts import candidate_snapshot, graph_policy as gp
-from scripts.policy_core import ProtocolError, bundle_changes
+from scripts import candidate_snapshot
+from scripts.policy_core import bundle_changes
 
 SANDBOX = candidate_execution.sandbox_available()
 
@@ -107,8 +107,7 @@ class PreparationInputsTest(unittest.TestCase):
                                                          timeout_seconds=120))
             if not controlled:
                 return None
-            return {**record, 'inputs': {'upstream': []},
-                    'eligibility': {'inheritable': True, 'reason': 'controlled preparation without upstream'}}
+            return prepared_artifact.controlled_record(record, [], staging, seed=0, device='cpu')
         return PreparedArtifactStore(self.cache).materialize(self.spec(entrypoint, controlled), produce), program
 
     # -- 1. ordinary nodes run; the declaration joins every identity ------------------
@@ -123,7 +122,7 @@ class PreparationInputsTest(unittest.TestCase):
         before = candidate_bundle.code_hash(declared)
         self.assertNotEqual(before, candidate_bundle.code_hash(plain))
         weights = {'name': 'encoder', 'source_node_id': 'n-' + 'b' * 12, 'artifact_id': 'a' * 64,
-                   'content_sha256': 'c' * 64, 'files': [{'path': 'model/encoder.pt', 'sha256': 'd' * 64}],
+                   'content_sha256': 'c' * 64, 'files': [{'path': 'model/encoder.safetensors', 'sha256': 'd' * 64}],
                    'purpose': 'initialize the encoder'}
         self.candidate('declared', [weights])
         with_input = candidate_bundle.code_hash(declared)
@@ -155,7 +154,7 @@ class PreparationInputsTest(unittest.TestCase):
 
     def test_a_reference_must_be_fixed_relative_and_carry_no_self_declared_eligibility(self):
         good = {'name': 'encoder', 'source_node_id': 'n-' + 'b' * 12, 'artifact_id': 'a' * 64,
-                'content_sha256': 'c' * 64, 'files': [{'path': 'model/encoder.pt', 'sha256': 'd' * 64}],
+                'content_sha256': 'c' * 64, 'files': [{'path': 'model/encoder.safetensors', 'sha256': 'd' * 64}],
                 'purpose': 'initialize the encoder'}
         for broken in ({**good, 'artifact_id': 'latest'}, {**good, 'files': [{'path': '/abs/encoder.pt', 'sha256': 'd' * 64}]},
                        {**good, 'files': [{'path': '../encoder.pt', 'sha256': 'd' * 64}]}, {**good, 'unlabeled': True}):
@@ -188,14 +187,7 @@ class PreparationInputsTest(unittest.TestCase):
             with self.subTest(message=message), self.assertRaisesRegex(PreparedArtifactError, message):
                 prepared_artifact.resolve_inputs(value, self.cache)
         self.assertEqual(len(prepared_artifact.resolve_inputs(declaration(reference(artifact)), self.cache)), 1)
-        with self.assertRaisesRegex(PreparedArtifactError, 'not enabled yet'):
-            candidate_execution.preparation_plan(declaration(reference(artifact)), self.cache)
-        # The same refusal stops a slot before its Candidate is sealed.
-        worktree = self.repo / '.worktrees/slot-0'; worktree.mkdir(parents=True)
-        (worktree / 'optimize.py').write_text('pass\n')
-        (worktree / candidate_bundle.PREPARATION_INPUTS).write_text(json.dumps(declaration(reference(legacy))))
-        with self.assertRaisesRegex(ProtocolError, 'not inheritable'):
-            gp.check_preparation_inputs(gp.Paths(self.repo, 'campaign'), {'slot': 0})
+        self.assertEqual(len(candidate_execution.preparation_plan(declaration(reference(artifact)), self.cache)['upstream']), 1)
 
     def test_without_a_sandbox_an_ordinary_declaration_runs_uncontrolled_and_inputs_are_refused(self):
         unavailable = {'available': False, 'mechanism': 'bubblewrap', 'reason': 'bwrap is not installed'}
@@ -307,7 +299,7 @@ class ControlledEvaluatorTest(unittest.TestCase):
         self.assertEqual((audit['preparation']['declared'], audit['preparation']['controlled']), (True, True))
         self.assertTrue(audit['prepared_artifact']['preparation']['inheritable'])
         missing = {'name': 'encoder', 'source_node_id': 'n-' + 'a' * 12, 'artifact_id': 'f' * 64,
-                   'content_sha256': 'f' * 64, 'files': [{'path': 'w.pt', 'sha256': 'f' * 64}], 'purpose': 'initialize'}
+                   'content_sha256': 'f' * 64, 'files': [{'path': 'w.safetensors', 'sha256': 'f' * 64}], 'purpose': 'initialize'}
         done, summary, _, output = self.evaluate([missing])
         self.assertEqual((summary['status'], summary['error_kind']), ('buggy', 'preparation_inputs'))
         self.assertIn('is not published', summary['error'])

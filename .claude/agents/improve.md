@@ -40,7 +40,9 @@ model (name or SHA-256) in `new_assets` and every introduced package in
 `new_dependencies`. `lineage_asset_uses` and `cached_assets` show reusable
 evidence and weights; they do not make a model pre-existing. The same check runs
 at binding and before the Candidate is sealed, so a model added during apply
-needs a revised intent first.
+needs a revised intent first. An upstream preparation checkpoint the Candidate
+continues from is registered in `preparation_inputs` (`name`, `load`, `reason`);
+see `agent_contracts/ticket_roles.md`.
 
 Every new review supplies `basis` and `adoptions`. For `literature` or `mixed`,
 each adoption names a matching `sources[].url`, the borrowed element, its code

@@ -36,9 +36,6 @@ MANIFEST_NAME = "prepared-artifact.json"
 CONTROLLED_PREPARATION = "controlled-v1"
 #: What a controlled preparation may read besides the system.
 CONTROLLED_INPUT_KINDS = frozenset({"interpreter", "candidate_bundle", "model_asset", "corpus", "upstream_checkpoint"})
-#: Upstream checkpoints are resolved and checked, but a Candidate that declares
-#: one cannot start until inheritance itself is enabled.
-INHERITANCE_ENABLED = False
 
 
 class PreparedArtifactError(RuntimeError):
@@ -528,39 +525,210 @@ def inheritance_status(artifact: PreparedArtifact) -> tuple[bool, str]:
 def resolve_inputs(declaration: Mapping[str, object] | None, cache_root: Path) -> list[dict[str, object]]:
     """Resolve a Candidate's declared upstream checkpoints, or explain the refusal.
 
-    Each reference must name a published, intact artifact whose content and
-    files match exactly and whose trusted record allows inheritance.
+    The one interface setup, preparation, sealing and audit share. Each
+    reference must name a published, intact artifact whose content and files
+    match exactly, in a format trusted code can check, and whose trusted record
+    allows inheritance; so must every ancestor its record names, without a
+    cycle. Detailed provenance stays in each artifact's manifest.
     """
     resolved = []
     for item in (declaration or {}).get("inputs") or []:
         label = f"preparation input {item['name']}"
+        artifact = _checked_input(item, cache_root, label)
+        own, ancestors = _ancestry(artifact, Path(cache_root), label, (artifact.artifact_id,))
+        resolved.append({
+            "name": item["name"], "source_node_id": item["source_node_id"],
+            "artifact_id": artifact.artifact_id, "content_sha256": artifact.content_sha256,
+            "record_sha256": _canonical_sha256(artifact.preparation),
+            "load": (item.get("load") or {"mode": "full"})["mode"],
+            "files": [{"path": entry["path"], "sha256": entry["sha256"], "location": str(artifact.path / entry["path"])}
+                      for entry in item["files"]],
+            "upstream_preparation_seconds": own + ancestors})
+    return resolved
+
+
+def _checked_input(item, cache_root, label):
+    try:
+        artifact = load(cache_root, item["artifact_id"])
+    except PreparedArtifactError as exc:
+        raise PreparedArtifactError(f"{label}: {exc}") from exc
+    if artifact.content_sha256 != item["content_sha256"]:
+        raise PreparedArtifactError(f"{label}: content differs from the declared content hash")
+    files = {entry["path"]: entry["sha256"] for entry in
+             json.loads((artifact.path / MANIFEST_NAME).read_text(encoding="utf-8"))["files"]}
+    for entry in item["files"]:
+        if files.get(entry["path"]) != entry["sha256"]:
+            raise PreparedArtifactError(f"{label}: {entry['path']} is not in the artifact with the declared hash")
         try:
-            artifact = load(cache_root, item["artifact_id"])
+            _readable_format(artifact.path / entry["path"])
+        except (OSError, ValueError, UnicodeDecodeError) as exc:
+            raise PreparedArtifactError(f"{label}: {entry['path']} is corrupt or unreadable: {exc}") from exc
+    inheritable, reason = inheritance_status(artifact)
+    if not inheritable:
+        raise PreparedArtifactError(f"{label}: not inheritable: {reason}")
+    return artifact
+
+
+def _ancestry(artifact, cache_root, label, path):
+    """This artifact's preparation time and its verified ancestors' preparation time."""
+    total = 0.0
+    for parent in (artifact.preparation.get("inputs") or {}).get("upstream") or []:
+        identity = parent.get("artifact_id")
+        if identity in path:
+            raise PreparedArtifactError(f"{label}: the upstream chain has a cycle at {str(identity)[:12]}")
+        try:
+            upstream = load(cache_root, identity)
         except PreparedArtifactError as exc:
-            raise PreparedArtifactError(f"{label}: {exc}") from exc
-        if artifact.content_sha256 != item["content_sha256"]:
-            raise PreparedArtifactError(f"{label}: content differs from the declared content hash")
-        files = {entry["path"]: entry["sha256"] for entry in
-                 json.loads((artifact.path / MANIFEST_NAME).read_text(encoding="utf-8"))["files"]}
-        for entry in item["files"]:
-            if files.get(entry["path"]) != entry["sha256"]:
-                raise PreparedArtifactError(f"{label}: {entry['path']} is not in the artifact with the declared hash")
-        inheritable, reason = inheritance_status(artifact)
+            raise PreparedArtifactError(f"{label}: ancestor {str(identity)[:12]}: {exc}") from exc
+        if upstream.content_sha256 != parent.get("content_sha256"):
+            raise PreparedArtifactError(f"{label}: ancestor {identity[:12]} no longer has its recorded content")
+        inheritable, reason = inheritance_status(upstream)
         if not inheritable:
-            raise PreparedArtifactError(f"{label}: not inheritable: {reason}")
-        resolved.append({"name": item["name"], "source_node_id": item["source_node_id"],
-                         "artifact_id": artifact.artifact_id, "path": str(artifact.path)})
-    return resolved
+            raise PreparedArtifactError(f"{label}: ancestor {identity[:12]} is not inheritable: {reason}")
+        own, ancestors = _ancestry(upstream, cache_root, label, (*path, identity))
+        total += own + ancestors
+    record = artifact.preparation
+    return float(record.get("finished_unix", 0) or 0) - float(record.get("started_unix", 0) or 0), total
 
 
-def require_inputs(declaration: Mapping[str, object] | None, cache_root: Path) -> list[dict[str, object]]:
-    """Refuse to start a Candidate whose upstream checkpoints cannot be used."""
-    resolved = resolve_inputs(declaration, cache_root)
-    if resolved and not INHERITANCE_ENABLED:
-        raise PreparedArtifactError("checkpoint inheritance is not enabled yet; a Candidate that declares "
-                                    "upstream preparation inputs cannot start")
-    return resolved
+def _readable_format(path: Path) -> None:
+    if path.suffix.lower() == ".safetensors":
+        safetensors_header(path)
+    elif path.suffix.lower() == ".json":
+        json.loads(path.read_text(encoding="utf-8"))
+    else:
+        path.read_text(encoding="utf-8")
 
+
+def safetensors_header(path: Path) -> dict[str, dict[str, object]]:
+    """Parameter names, dtypes and shapes of a safetensors file, checked against its size."""
+    size = path.stat().st_size
+    with path.open("rb") as stream:
+        prefix = stream.read(8)
+        if len(prefix) != 8:
+            raise ValueError("not a safetensors file")
+        length = int.from_bytes(prefix, "little")
+        if length < 2 or 8 + length > size:
+            raise ValueError("safetensors header length is outside the file")
+        header = json.loads(stream.read(length))
+    tensors = {key: value for key, value in header.items() if key != "__metadata__"}
+    data = size - 8 - length
+    for key, value in tensors.items():
+        offsets, shape = value.get("data_offsets"), value.get("shape")
+        if (not isinstance(value.get("dtype"), str) or not isinstance(shape, list)
+                or not all(isinstance(dim, int) and dim >= 0 for dim in shape)
+                or not isinstance(offsets, list) or len(offsets) != 2 or not 0 <= offsets[0] <= offsets[1] <= data):
+            raise ValueError(f"safetensors entry {key} is malformed")
+    return tensors
+
+
+#: The Candidate's account of how its preparation loaded each upstream file.
+LOAD_REPORT = "preparation-load.json"
+
+
+def check_load(upstream: Sequence[Mapping[str, object]], staging: Path) -> dict[str, object] | None:
+    """Hold a Child's published checkpoint to the upstream parameters it says it loaded.
+
+    Every upstream parameter is adopted or discarded; a full load discards none.
+    An adopted parameter must appear in the Child's own safetensors with the
+    upstream dtype and shape, and an adopted vocabulary or configuration file is
+    published unchanged. A mismatch is an incompatible load, never a silent
+    re-initialization.
+    """
+    if not upstream:
+        return None
+    try:
+        report = json.loads((staging / LOAD_REPORT).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise PreparedArtifactPolicyViolation(f"the preparation must report how it loaded its upstream checkpoints in {LOAD_REPORT}") from exc
+    child = {}
+    for path in sorted(staging.rglob("*.safetensors")):
+        try:
+            child.update(safetensors_header(path))
+        except (OSError, ValueError) as exc:
+            raise PreparedArtifactPolicyViolation(f"published checkpoint {path.name} is malformed: {exc}") from exc
+    summary = {}
+    for item in upstream:
+        entry = ((report.get("inputs") or {}).get(item["name"]) or {}).get("files") or {}
+        counts = {"adopted": 0, "discarded": 0}
+        for file in item["files"]:
+            claim = entry.get(file["path"])
+            label = f"upstream {item['name']}/{file['path']}"
+            if not isinstance(claim, dict):
+                raise PreparedArtifactPolicyViolation(f"{label} is missing from {LOAD_REPORT}")
+            if file["path"].endswith(".safetensors"):
+                parameters = safetensors_header(Path(file["location"]))
+                adopted, discarded = set(claim.get("adopted") or []), set(claim.get("discarded") or [])
+                if adopted & discarded or adopted | discarded != set(parameters):
+                    raise PreparedArtifactPolicyViolation(f"{label}: every upstream parameter must be adopted or discarded")
+                if item["load"] == "full" and discarded:
+                    raise PreparedArtifactPolicyViolation(f"{label}: a full load cannot discard {sorted(discarded)[:5]}")
+                if not adopted:
+                    raise PreparedArtifactPolicyViolation(f"{label}: adopts no parameter")
+                for key in sorted(adopted):
+                    expected = (parameters[key]["dtype"], parameters[key]["shape"])
+                    found = child.get(key)
+                    if found is None or (found["dtype"], found["shape"]) != expected:
+                        raise PreparedArtifactPolicyViolation(
+                            f"{label}: adopted parameter {key} is missing or incompatible in the published checkpoint")
+                counts["adopted"] += len(adopted)
+                counts["discarded"] += len(discarded)
+            else:
+                published = staging / file["path"]
+                if claim.get("adopted") is True:
+                    if not published.is_file() or _file_sha256(published) != file["sha256"]:
+                        raise PreparedArtifactPolicyViolation(f"{label}: an adopted representation must be published unchanged")
+                    counts["adopted"] += 1
+                elif item["load"] == "full":
+                    raise PreparedArtifactPolicyViolation(f"{label}: a full load must adopt it")
+                else:
+                    counts["discarded"] += 1
+        summary[item["name"]] = counts
+    return {"report_sha256": _file_sha256(staging / LOAD_REPORT), "inputs": summary}
+
+
+def controlled_record(sandbox: Mapping[str, object], upstream: Sequence[Mapping[str, object]], staging: Path,
+                      **inputs: object) -> dict[str, object]:
+    """The trusted record of one controlled preparation, written by the evaluator.
+
+    It holds what the sandbox mounted, the fixed inputs, how the preparation used
+    each verified upstream checkpoint, the preparation time of this artifact and
+    of its whole upstream chain, and whether the artifact may be inherited.
+    Every search seed of a Child starts from the same fixed upstream artifacts.
+    """
+    seed, device = inputs.pop("seed"), inputs.pop("device")
+    return {**sandbox, "seed": seed, "device": device,
+            "inputs": {**inputs, "upstream": [{key: item[key] for key in (
+                "name", "source_node_id", "artifact_id", "content_sha256", "record_sha256", "load")}
+                for item in upstream]},
+            "load": check_load(upstream, staging),
+            "investment": {"preparation_seconds": float(sandbox["finished_unix"]) - float(sandbox["started_unix"]),
+                           "upstream_preparation_seconds": sum(float(item["upstream_preparation_seconds"])
+                                                               for item in upstream)},
+            "eligibility": {"inheritable": True, "reason": "controlled preparation from fixed inputs"
+                            + (" and verified upstream checkpoints" if upstream else "")}}
+
+
+def retained(cache_root: Path, declarations: Sequence[Mapping[str, object]]) -> set[str]:
+    """Artifacts that archived declarations still depend on, through every ancestor.
+
+    Cache maintenance must keep them; a missing one makes its dependents fail
+    rather than start cold.
+    """
+    keep: set[str] = set()
+    pending = [item["artifact_id"] for declaration in declarations for item in (declaration or {}).get("inputs") or []]
+    while pending:
+        identity = pending.pop()
+        if identity in keep:
+            continue
+        keep.add(identity)
+        try:
+            artifact = load(cache_root, identity)
+        except PreparedArtifactError:
+            continue
+        pending += [parent["artifact_id"] for parent in
+                    ((artifact.preparation or {}).get("inputs") or {}).get("upstream") or []]
+    return keep
 
 def _require_read_only_tree(path: Path, artifact_id: str) -> None:
     for item in (path, *path.rglob("*")):

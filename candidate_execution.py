@@ -62,6 +62,7 @@ class PrepareRequest:
     device: str
     timeout_seconds: float
     seed: int = 0
+    upstream: Sequence[dict[str, Any]] = ()
 
 
 @dataclass(frozen=True)
@@ -231,6 +232,8 @@ class LocalSubprocessAdapter:
             entrypoint = sandbox.entrypoint
             sandbox.read_only(request.corpus, "corpus", name=request.corpus.name)
             sandbox.writable(request.artifact_dir, "artifact")
+            for item in request.upstream:
+                sandbox.upstream(item)
         command = [
             str(request.program.python_executable),
             str(entrypoint),
@@ -473,9 +476,9 @@ def preparation_plan(declaration: dict[str, Any] | None, cache_root: Path) -> di
     """
     sandbox = sandbox_available() if declaration is not None else None
     plan = {"declared": declaration is not None, "controlled": bool(sandbox and sandbox["available"]),
-            "sandbox": sandbox}
+            "sandbox": sandbox, "upstream": []}
     if declaration is not None and declaration["inputs"]:
-        prepared_artifact.require_inputs(declaration, cache_root)
+        plan["upstream"] = prepared_artifact.resolve_inputs(declaration, cache_root)
         if not plan["controlled"]:
             raise prepared_artifact.PreparedArtifactError(
                 "upstream checkpoints need a controlled preparation: " + sandbox["reason"])
@@ -582,6 +585,8 @@ class _Sandbox:
         for name, path in sorted(assets.items()):
             self._read_only.append((Path(path), {"kind": "model_asset", "name": name, "sha256": records[name]}))
         self._writable: list[tuple[Path, dict[str, Any]]] = [(scratch_dir, {"kind": "scratch"})]
+        self._mounts: list[tuple[Path, str]] = []
+        self._inputs: dict[str, dict[str, str]] = {}
         settings = _candidate_settings(device, scratch_dir, assets)
         interpreter = Path(program.python_executable).absolute().parent
         self._environment = {"PATH": f"{interpreter}:/usr/bin:/bin", "LANG": "C.UTF-8", **settings}
@@ -591,13 +596,33 @@ class _Sandbox:
     def read_only(self, path: Path, kind: str, **identity: Any) -> None:
         self._read_only.append((Path(path).resolve(), {"kind": kind, **identity}))
 
+    def upstream(self, item: dict[str, Any]) -> None:
+        """Mount a verified upstream checkpoint's declared files, and nothing else, read-only.
+
+        They appear under ``/preparation-inputs/NAME/``, and
+        ``SPIRAL_PREPARATION_INPUTS`` maps each declared path to its location.
+        """
+        locations = {}
+        for entry in item["files"]:
+            destination = f"/preparation-inputs/{item['name']}/{entry['path']}"
+            self._mounts.append((Path(entry["location"]).resolve(), destination))
+            locations[entry["path"]] = destination
+        self._inputs[item["name"]] = locations
+        self._environment["SPIRAL_PREPARATION_INPUTS"] = json.dumps(self._inputs, sort_keys=True)
+        self._read_only.append((None, {"kind": "upstream_checkpoint", "name": item["name"],
+                                       "artifact_id": item["artifact_id"], "content_sha256": item["content_sha256"],
+                                       "files": sorted(entry["path"] for entry in item["files"])}))
+
     def writable(self, path: Path, kind: str) -> None:
         self._writable.append((Path(path).resolve(), {"kind": kind}))
 
     def argv(self, command: Sequence[str]) -> list[str]:
         argv = _system_binds(self._tool, self._device)
         for path, _ in self._read_only:
-            argv += ["--ro-bind", str(path), str(path)]
+            if path is not None:
+                argv += ["--ro-bind", str(path), str(path)]
+        for source, destination in self._mounts:
+            argv += ["--ro-bind", str(source), destination]
         for path, _ in self._writable:
             argv += ["--bind", str(path), str(path)]
         for key, value in sorted(self._environment.items()):

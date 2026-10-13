@@ -289,9 +289,61 @@ prove isolation. If the sandbox cannot run, a Candidate without upstream inputs
 runs under the cooperative protocol and its artifact is not inheritable, while a
 Candidate with upstream inputs does not start. Artifacts prepared before this
 contract carry no record and are never inheritable; prepare again from fixed
-inputs instead. Upstream inputs are resolved and checked before sealing and
-before preparation, but checkpoint inheritance itself is not enabled yet: a
-Candidate that declares one is refused with an explicit reason.
+inputs instead.
+
+### Inheriting an upstream checkpoint
+
+A Child may continue the unlabeled preparation of its code Parent or of one of
+the Parent's code ancestors:
+
+```bash
+.evaluator-venv/bin/python scripts/preparation_inputs.py sources --run-tag RUN_TAG --slot N
+.evaluator-venv/bin/python scripts/preparation_inputs.py add --run-tag RUN_TAG --slot N \
+  --name encoder --source n-PARENT --file model.safetensors --file vocab.json \
+  --purpose 'continue the unlabeled encoder pretraining' [--partial 'why some parameters are dropped']
+```
+
+`add` takes the source's first inheritable public search preparation in the
+configured search-seed order; no task, result or hidden confirmation run picks
+it. The brief lists the same sources at `focus.artifacts.preparation_sources`.
+The bound intent registers each input in `preparation_inputs` (`name`, `load`:
+`full` or `partial`, `reason`); the declaration and the registration must agree.
+
+Before sealing and again before preparation, one resolver checks every reference
+and, recursively, every ancestor its record names: published and intact, the
+declared content and files, a checkable format (safetensors, JSON or text; a
+pickle is refused), a controlled record that allows inheritance, and no cycle.
+A missing, corrupt, uncontrolled or contaminated link refuses the Child; it never
+starts cold. Only these files are mounted read-only under
+`/preparation-inputs/NAME/`, mapped by `SPIRAL_PREPARATION_INPUTS`; the Parent's
+writable paths are never visible.
+
+The Child's `prepare` loads them, continues unlabeled training or exports them as
+they are, publishes its own artifact, and writes `preparation-load.json`:
+
+```json
+{"inputs": {"encoder": {"files": {
+  "model.safetensors": {"adopted": ["embed.weight"], "discarded": []},
+  "vocab.json": {"adopted": true}}}}}
+```
+
+Every upstream parameter is adopted or discarded; a full load discards none. An
+adopted parameter must appear in the Child's own safetensors with the upstream
+dtype and shape, and an adopted vocabulary or configuration file is published
+unchanged. Otherwise nothing is published and the preparation fails as
+incompatible, instead of silently initializing new weights. The trusted record
+keeps the upstream identities, the load summary and the preparation time of the
+artifact and of its whole chain.
+
+Each search seed prepares its own artifact from the same fixed upstream
+artifacts: they share an initialization and are not independent training
+ancestries. Replicas, replication and confirmation keep the sealed declaration.
+Objective Sessions start from the Child's own artifact, mounted read-only, and
+keep whatever they fit to an objective in their scratch. Copying, renaming or
+re-registering files never makes them inheritable. `preparation_inputs.py
+retained` lists the cached artifacts archived nodes still depend on, through
+every ancestor; cache maintenance must keep them. Large weights stay in the cache
+and out of experiment branches; restoring requires the same fixed artifacts.
 
 ## Freeze and verify an evaluation
 
