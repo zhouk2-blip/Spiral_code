@@ -47,6 +47,7 @@ from scripts.policy_core import (  # noqa: E402
     literature,
     close_recovery,
     site_publication,
+    transactions,
 )
 
 
@@ -195,12 +196,12 @@ def plan_command(paths: Paths) -> dict[str, Any]:
         managed = reviews.enabled(paths.root)
         research_store = None
         research_state = None
+        # Complete a committed round close, including its knowledge work when a
+        # catalog is enabled, before a new plan replaces the closed tickets.
+        if _resume_round_close(paths, snapshot, view) is not None:
+            snapshot = load_snapshot(paths)
+            view = ledger.view('campaign', snapshot)
         if managed:
-            # Complete any post-commit catalog/account work before allowing a
-            # new plan to replace the closed round's tickets.
-            if _resume_round_close(paths, snapshot, view) is not None:
-                snapshot = load_snapshot(paths)
-                view = ledger.view('campaign', snapshot)
             snapshot = _prepare_exploration_window(paths, snapshot, view)
             try:
                 reviews.request_review(paths.root, snapshot, view)
@@ -211,16 +212,18 @@ def plan_command(paths: Paths) -> dict[str, Any]:
             round_pin = read_json(catalog_store.root / 'rounds' / f"round-{snapshot['round'] + 1:04d}.json")
             release = catalog_store.load(round_pin['version']) if round_pin else catalog_store.current()
             view['catalog'] = release
-            transaction = read_json(paths.root / 'catalog/plan_transactions' / f"round-{snapshot['round'] + 1:04d}.json")
-            if transaction and transaction['base_sequence'] == snapshot['sequence']:
-                if transaction.get('research_state'):
-                    research.ResearchStore(paths.root, transaction['research_state']['lineage_id']).save(transaction['research_state'])
-                work_plan = transaction['plan']
-                snapshot = campaign.register_plan(snapshot, work_plan)
-                write_json(paths.plans / f"round-{work_plan['round']:04d}.json", work_plan)
-                commit(paths, snapshot, 'round_planned', {'round': work_plan['round'], 'plan_hash': work_plan['plan_hash']})
-                return work_plan
         snapshot = _prepare_exploration_window(paths, snapshot, view)
+        # A plan saved but not committed is registered as saved: its policy
+        # decision, admitted research cost and tickets are never recomputed.
+        transaction = transactions.read(paths.root, 'plan', snapshot['round'] + 1)
+        if transaction and transaction['base_sequence'] == snapshot['sequence']:
+            if transaction.get('research_state'):
+                research.ResearchStore(paths.root, transaction['research_state']['lineage_id']).save(transaction['research_state'])
+            work_plan = transaction['plan']
+            snapshot = campaign.register_plan(snapshot, work_plan)
+            write_json(paths.plans / f"round-{work_plan['round']:04d}.json", work_plan)
+            commit(paths, snapshot, 'round_planned', {'round': work_plan['round'], 'plan_hash': work_plan['plan_hash']})
+            return work_plan
         decision = None
         require_bottleneck_review = False
         if snapshot["stage"] == "research_in_depth":
@@ -319,10 +322,10 @@ def plan_command(paths: Paths) -> dict[str, Any]:
                 cost = len(snapshot['settings']['search_seeds']) * len(snapshot['settings']['task_ids']) * snapshot['settings']['oracle_budget_per_task']
                 research_state = research_store.admit(work_plan['tickets'], oracle_per_ticket=cost, state=research_state, persist=False)
             work_plan['plan_hash'] = canonical_hash({k: v for k, v in work_plan.items() if k not in {'plan_hash', 'created_at'}})
-            write_json(paths.root / 'catalog/plan_transactions' / f"round-{work_plan['round']:04d}.json",
-                       {'base_sequence': snapshot['sequence'], 'plan': work_plan, 'research_state': research_state})
-            if research_store and research_state:
-                research_store.save(research_state)
+        transactions.write(paths.root, 'plan', work_plan['round'],
+                           {'base_sequence': snapshot['sequence'], 'plan': work_plan, 'research_state': research_state})
+        if research_store and research_state:
+            research_store.save(research_state)
         snapshot = campaign.register_plan(snapshot, work_plan)
         write_json(paths.plans / f"round-{work_plan['round']:04d}.json", work_plan)
         commit(
@@ -886,6 +889,36 @@ def pending_bindings(paths: Paths, snapshot: Mapping[str, Any]) -> list[dict[str
     return unfinished
 
 
+def pending_transactions(paths: Paths, snapshot: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Saved plan, round-close and node-finalization work this run has not finished.
+
+    Repeating the normal command finishes each one: ``plan``, ``close-round``
+    or ``slot_finalize.sh``. ``accepted`` work is saved but not committed;
+    ``committed`` work still owes its follow-up.
+    """
+    unfinished = []
+    upcoming = int(snapshot['round']) + 1
+    plan = transactions.read(paths.root, 'plan', upcoming)
+    if plan and plan['base_sequence'] == snapshot['sequence']:
+        unfinished.append({'kind': 'plan', 'round': upcoming, 'state': handoffs.ACCEPTED,
+                           'path': str(transactions.locate(paths.root, 'plan', upcoming))})
+    current = (snapshot.get('active_plan') or {}).get('round')
+    close = transactions.read(paths.root, 'close', current) if current is not None else None
+    if close and not close.get('result'):
+        state = handoffs.ACCEPTED if snapshot['sequence'] < close['snapshot']['sequence'] else handoffs.COMMITTED
+        unfinished.append({'kind': 'round_close', 'round': current, 'state': state,
+                           'path': str(transactions.locate(paths.root, 'close', current))})
+    for marker in sorted(paths.slots.glob('slot-*.finalized.json')):
+        record = read_json(marker) or {}
+        if record.get('run_tag') == paths.run_tag:
+            ticket = snapshot['tickets'].get(record.get('ticket_id'), {})
+            recorded = ticket.get('status') in campaign.TERMINAL_TICKET_STATES and ticket.get('node_id') == record.get('node_id')
+            unfinished.append({'kind': 'finalization', 'slot': record.get('slot'), 'ticket_id': record.get('ticket_id'),
+                               'phase': record.get('phase'),
+                               'state': handoffs.COMMITTED if recorded else handoffs.ACCEPTED, 'path': str(marker)})
+    return unfinished
+
+
 def _next_request(paths, snapshot, ticket_id, role):
     """Write the fresh request of the next phase while its ticket holds a slot."""
     ticket = snapshot['tickets'][ticket_id]
@@ -1407,13 +1440,10 @@ def close_round_command(paths: Paths) -> dict[str, Any]:
     with campaign_lock(paths):
         snapshot = load_snapshot(paths)
         ledger = paths.ledger()
-        if reviews.enabled(paths.root):
-            recovered = _resume_round_close(paths, snapshot, ledger.view('campaign', snapshot))
-            if recovered is not None:
-                return recovered
-
-        if (snapshot['stage'] == 'research_in_depth' and not snapshot.get('pending_anchor_selection')
-                and snapshot.get('active_plan') and snapshot['active_plan']['round'] <= snapshot['round']):
+        recovered = _resume_round_close(paths, snapshot, ledger.view('campaign', snapshot))
+        if recovered is not None:
+            return recovered
+        if round_closed(snapshot):
             return {'round': snapshot['round'], 'stage': snapshot['stage'],
                     'campaign_status': snapshot['campaign_status'], 'already_closed': True}
 
@@ -1475,24 +1505,29 @@ def close_round_command(paths: Paths) -> dict[str, Any]:
             base_sequence=base_sequence, event='round_closed', detail={'anchors': anchors})
 
 
-def _close_transaction_path(paths, snapshot):
-    round_number = (snapshot.get('active_plan') or {}).get('round')
-    return paths.root / 'catalog/round_transactions' / f'round-{round_number:04d}.json' if round_number is not None else None
+def round_closed(snapshot: Mapping[str, Any]) -> bool:
+    """Whether the registered round has closed, so closing again changes nothing."""
+    return (not snapshot.get('pending_anchor_selection')
+            and int((snapshot.get('active_plan') or {}).get('round', 0)) <= int(snapshot['round']))
 
 
 def _commit_round_close(paths, snapshot, view, results, curate, shortlists, anchors, *, base_sequence, event, detail):
+    """Save the closed round before committing it, then finish its follow-up work.
+
+    The transaction is run control, written with or without a catalog; only the
+    knowledge work in ``_finish_round_close`` depends on the catalog.
+    """
     transaction = {'base_sequence': base_sequence, 'snapshot': snapshot, 'results': results,
                    'curate': curate, 'shortlists': shortlists, 'anchors': anchors,
                    'event': event, 'detail': detail}
-    if reviews.enabled(paths.root):
-        write_json(_close_transaction_path(paths, snapshot), transaction)
+    transactions.write(paths.root, 'close', snapshot['active_plan']['round'], transaction)
     commit(paths, snapshot, event, detail)
     return _finish_round_close(paths, transaction, view)
 
 
 def _resume_round_close(paths, snapshot, view):
-    path = _close_transaction_path(paths, snapshot)
-    transaction = read_json(path) if path else None
+    round_number = (snapshot.get('active_plan') or {}).get('round')
+    transaction = transactions.read(paths.root, 'close', round_number) if round_number is not None else None
     if not transaction:
         return None
     if transaction.get('result'):
@@ -1512,7 +1547,7 @@ def _finish_round_close(paths, transaction, view):
     report = paths.reports / f"round-{snapshot['round']:04d}.json"
     if not report.is_file():
         report = _write_report(paths, snapshot, view, transaction['results'], transaction['curate'], transaction['shortlists'])
-    review_result = None
+    review_result = recovery_path = None
     if reviews.enabled(paths.root):
         _absorb_research_round(paths, snapshot, view)
         curate, recovery_path = close_recovery.resolved_report(paths.root, transaction)
@@ -1520,11 +1555,10 @@ def _finish_round_close(paths, transaction, view):
     result = {'round': snapshot['round'], 'stage': snapshot['stage'],
               'campaign_status': snapshot['campaign_status'], 'anchors': transaction['anchors'],
               'report': str(report), 'catalog_review': review_result}
-    if reviews.enabled(paths.root):
-        if recovery_path:
-            result['curate_recovery'] = str(recovery_path)
-        transaction['result'] = result
-        write_json(_close_transaction_path(paths, snapshot), transaction)
+    if recovery_path:
+        result['curate_recovery'] = str(recovery_path)
+    transaction['result'] = result
+    transactions.write(paths.root, 'close', snapshot['active_plan']['round'], transaction)
     return result
 
 
@@ -1533,7 +1567,8 @@ def repair_close_review_command(paths: Paths, round_number: int, reason: str) ->
         if not reviews.enabled(paths.root):
             raise ProtocolError('round-close source-pin repair requires an enabled catalog')
         snapshot = load_snapshot(paths)
-        transaction = paths.root / 'catalog/round_transactions' / f'round-{round_number:04d}.json'
+        transaction = (transactions.locate(paths.root, 'close', round_number)
+                       or transactions.path(paths.root, 'close', round_number))
         return close_recovery.repair(paths.root, transaction, snapshot,
                                      paths.ledger().view('campaign', snapshot), reason)
 
@@ -1964,6 +1999,7 @@ def status_command(paths: Paths) -> dict[str, Any]:
         },
         "pending_anchor_selection": sorted(snapshot.get("pending_anchor_selection") or {}),
         "pending_bindings": pending_bindings(paths, snapshot),
+        "pending_transactions": pending_transactions(paths, snapshot),
         "saturation_notice": snapshot.get("saturation_notice"),
     }
 

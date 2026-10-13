@@ -223,6 +223,11 @@ resuming a pending close consumes its existing decision without rewriting it.
 Discovery closes without an Anchor Selector. Its Top-K and survivor gates are
 deterministic.
 
+After any interruption, repeat the same command: `plan`, `close-round` or
+`slot_finalize.sh`. Each saves a transaction before it commits and finishes its
+remaining work on retry, with or without a catalog. A closed round is never
+closed twice, and `status` lists unfinished work as `pending_transactions`.
+
 ## Human gates
 
 The campaign stops on its own only at `awaiting_human_selection`. Publish the

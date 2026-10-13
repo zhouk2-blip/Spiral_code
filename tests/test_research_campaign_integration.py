@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest import mock
 
 from scripts import graph_policy
-from scripts.policy_core import agents, contexts, read_json, write_json
+from scripts.policy_core import agents, contexts, read_json, transactions, write_json
 from scripts.policy_core.catalog import CatalogStore
 from scripts.policy_core.research import ResearchStore
 from tests import test_campaign_end_to_end as fixture
@@ -185,7 +185,7 @@ class ManagedCampaignTest(unittest.TestCase):
         self.assertEqual(state['account']['completed_actions'], 3)
         self.assertEqual(state['account']['admitted_actions'], 5)
         self.assertEqual(plan['round'], old_round + 2)
-        closed = read_json(h.paths.root / 'catalog/round_transactions' / f'round-{old_round + 1:04d}.json')
+        closed = transactions.read(h.paths.root, 'close', old_round + 1)
         self.assertTrue(closed['result'])
 
     def test_counterexample_redirects_to_a_combination_without_completing_goal(self):

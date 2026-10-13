@@ -8,7 +8,7 @@ from scripts import graph_policy
 from scripts.policy_core import ProtocolError, agents, contexts, read_json, write_json
 from scripts.policy_core.catalog import sha256
 from scripts.policy_core.research import ResearchStore
-from scripts.policy_core import reviews, close_recovery
+from scripts.policy_core import reviews, close_recovery, transactions
 from tests import test_research_reviews as fixtures
 from tests import test_research_catalog as catalog_fixture
 from tests import test_research_campaign_integration as integration_fixture
@@ -179,7 +179,7 @@ class LegacyCloseIntegrationTest(unittest.TestCase):
         managed.decide = decide
         snapshot = read_json(h.paths.snapshot)
         number = snapshot['round']
-        path = h.paths.root / 'catalog/round_transactions' / f'round-{number:04d}.json'
+        path = transactions.locate(h.paths.root, 'close', number)
         original = read_json(path)
         original_bytes = path.read_bytes()
         state = research.load()

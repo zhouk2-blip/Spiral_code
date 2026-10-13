@@ -85,24 +85,27 @@ remain after the commit. "Retry" names the idempotency key.
 
 | command | frozen identity | commit (event) | written before commit | owed after commit | retry |
 | --- | --- | --- | --- | --- | --- |
-| `plan` | `policy/plans/round-NNNN.json` and `plan_hash`; Search Policy request `requests/search_policy-H.json` | `round_planned`; also `profile_epoch_opened`, `exploration_window_updated`, `exploration_window_ended` | plan file; with a catalog, `catalog/plan_transactions/round-NNNN.json` and the research state | none | non-terminal tickets return the registered plan; a catalog transaction is resumed when `base_sequence` matches |
+| `plan` | `policy/plans/round-NNNN.json` and `plan_hash`; Search Policy request `requests/search_policy-H.json` | `round_planned`; also `profile_epoch_opened`, `exploration_window_updated`, `exploration_window_ended` | plan file; `transactions/plans/round-NNNN.json`; with a catalog, the research state | none | non-terminal tickets return the registered plan; a saved transaction is registered as saved when `base_sequence` matches |
 | `next --slot N` | `.slots/slot-N.ticket.json` (ticket and stage profile) | `ticket_reserved` | reservation file and slot pool claim; brief alias removed | none | the slot's existing reservation is returned |
 | `brief` | immutable request `requests/T-ROLE-PHASE-REV.json`; response `responses/T-ROLE.json` | none | request, slot alias, `requests/T-ROLE.json` alias | none | same content gives the same request path |
 | `bind-idea`, `bind-intent`, `bind-blueprint` | binding journal | `method_proposed`, `intent_bound`, `blueprint_bound` | journal; for a Blueprint, its slot marker, cleanup, stored Blueprint and slot release | next brief and reservation mirror; Blueprint marker removal | same response replays (above) |
 | `execution-started` | ticket flag | `ticket_execution_started` | none | none | the flag is set once |
 | `assemble` | `runs/staging/result.json` | none | result and archived report copies | none | rebuilt from the same staging |
 | `slot_finalize.sh` → `record` | `.slots/slot-N.finalized.json` phases `prepared` → `artifact_published`; `policy/recordings/T.json` | `ticket_recorded` | archive, ledger node, replicas, observation | publication queue entry, worktree removal, slot files, marker removal | the marker resumes its phase; the same result hash replays the recording |
-| `close-round` | Curate and selector requests `requests/ROLE-H.json`; shortlists `shortlists/round-NNNN-L.json` | `round_evidence_closed`, `round_closed` | without a catalog, the Curate cluster update; with a catalog, `catalog/round_transactions/round-NNNN.json` | round report; with a catalog, research absorption, catalog review and close recovery; site publication after the lock | a pending selection resumes from the committed shortlist; a catalog transaction resumes when its sequence matches |
+| `close-round` | Curate and selector requests `requests/ROLE-H.json`; shortlists `shortlists/round-NNNN-L.json` | `round_evidence_closed`, `round_closed` | `transactions/rounds/round-NNNN.json`; without a catalog, the Curate cluster update | round report; with a catalog, research absorption, catalog ingestion/review and close recovery; transaction `result`; site publication after the lock | a pending selection resumes from the committed shortlist; a saved transaction is committed when its sequence matches; a closed round returns its saved result or `already_closed` |
 | `reselect-anchor` | `shortlists/round-NNNN-L[-window-W]-reselect.json`; `reselection_contexts/` | `anchor_reselected` | shortlist and frozen selector context | none | an applied boundary reselection for the round returns `already_applied` |
 | `human` | `human_actions.jsonl` | `human_ACTION` | none | none | none; each action is applied once by the operator |
 
 Two consequences matter for later work:
 
-- Transactions for `plan` and `close-round` exist only with the catalog
-  enabled. Without one, a repeated `close-round` after a completed Discovery or
-  Development close closes the round again. In a temporary campaign, round 1
-  became round 2 with no new tickets. Research in Depth has a guard against
-  this. Batch 02 separates this recovery from the catalog.
+- Plan and round-close transactions are run control. `transactions.py` writes
+  them under `policy/transactions/` with or without a catalog, and reads records
+  from before the separation in place in `catalog/plan_transactions/` and
+  `catalog/round_transactions/`. Catalog ingestion and review receipts, and the
+  bounded source-pin repair in `catalog/round_recoveries/`, remain knowledge
+  work. `graph_policy.pending_transactions` reports unfinished plan, round-close
+  and finalization work: `accepted` when saved but not committed, `committed`
+  when follow-up work is owed.
 - Agent requests issued by `plan` and `close-round` are keyed by the content
   hash of their context through `agents.FileAdapter`. Per-ticket roles use
   `brief`. Both keep their request on disk and read the response from its

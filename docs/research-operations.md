@@ -128,11 +128,18 @@ Do not delete or reset these records to retry an approach. Goal criteria revisio
 reopen the goal and preserve previous criteria. A different question or approach
 does not reset the lineage account. A completed subgoal never completes its parent.
 
-Round-close transactions live in `catalog/round_transactions/`. Retry the normal
-`close-round` command after an interrupted closure, or let the next normal `plan`
-finish its outstanding accounting and catalog work before new tickets are admitted.
-The same transaction cannot apply another Anchor decision or increment the round
-again. Keep its journal and `catalog/ingestions/` receipts when moving a run.
+Plan and round-close transactions are run control, written to
+`policy/transactions/plans/` and `policy/transactions/rounds/` whether or not a
+catalog is enabled. Runs from before this separation keep theirs in
+`catalog/plan_transactions/` and `catalog/round_transactions/`. Those are read
+in place and never rewritten; finishing one writes its completed copy to the
+new directory. Retry the normal `close-round` command after an interrupted
+closure, or let the next normal `plan` finish its outstanding report,
+accounting and catalog work before new tickets are admitted. The same
+transaction cannot apply another Anchor decision or increment the round again,
+and a closed round is never closed twice. `status` lists unfinished plan,
+round-close and node-finalization work as `pending_transactions`. Keep both
+transaction directories and the `catalog/ingestions/` receipts when moving a run.
 An unclosed round cannot switch catalog versions merely because its evaluators
 finished; Curate and Anchor Selector retain the round's pin.
 

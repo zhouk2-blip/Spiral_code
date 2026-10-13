@@ -214,7 +214,10 @@ retain their old contract. See `docs/exploration-windows.md`.
   Child allowances, and budget admission checks still apply.
 - `graph_policy.py close-round` runs Curate, freezes the Eligible Shortlist,
   consults the Anchor Selector, applies the decision or the fallback, advances
-  Layer and stage state, and writes the round report.
+  Layer and stage state, and writes the round report. Plan and close save a
+  run-control transaction before committing, independent of the knowledge
+  catalog, so a retry finishes the remaining work without closing a round,
+  charging a budget or applying an Anchor twice.
 
 ## Slot finalization
 
