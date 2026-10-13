@@ -157,19 +157,21 @@ observable and falsifier, plus true `testable_adjustment` and
 `hard_constraints_satisfied`. Stop refuted or unsupported routes. Read
 `docs/exploration-windows.md` for exact fields, counting and boundary handshakes.
 - Research in Depth selects only at an ended exploration window, via
-`reselect-anchor`, not at each batch close. Candidates are the current formal
-Anchor and all window-produced research nodes, including intermediates and
-descendants. Require complete three-seed, valid-receipt, confirmed-mechanism,
+`reselect-anchor`, not at each batch close. One candidate pool holds the current
+formal Anchor and every window-produced research node, including intermediates
+and descendants. Require complete three-seed, valid-receipt, confirmed-mechanism,
 same-epoch evidence. Read `window_selection.anchor_comparisons`: task regression
 is material only when paired mean loss exceeds both the task margin and twice
 the paired standard error. Task safety cannot be waived; Parent-relative
-anchor_eligibility is not a separate gate. The comparison reference is the formal
-Anchor, not a new mean leader. Within 0.004 use the equivalence layer; within
-0.03, selecting a potential entry requires `potential_basis` with
-`potential_reason`, `next_experiment` and nonempty known `evidence_node_ids`.
-Every claim cites supplied evidence. Fallback uses mean, source complexity and
-node ID. New two-Anchor trials are disabled; only historical frozen decisions
-retain their old contract. See `docs/exploration-windows.md`.
+anchor_eligibility is not a separate gate. A candidate's mean may trail the
+formal Anchor's by at most `score_tolerance` (0.03). `score_floor` stays fixed
+however high the window's best score rises. Return `selection_evidence` with
+`observed_facts`, `unverified_hypotheses` and known `evidence_node_ids`. A node
+below the formal Anchor or the highest-scoring candidate also needs
+`score_tradeoff` and a concrete `follow_up_test`. Every claim cites supplied
+evidence. Fallback uses mean, source complexity and node ID. The two-Anchor
+trial and potential-candidate protocol is retired: its actions are refused and a
+selection it froze cannot change the Anchor. See `docs/exploration-windows.md`.
 - Lifetime action/oracle ceilings are removed; accounting and progress reviews remain.
   Only a human stops Research in Depth. Window completion starts formal selection,
   not a campaign stop. Two unchanged windows with no other eligible candidate

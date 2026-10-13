@@ -32,7 +32,6 @@ def open_window(snapshot):
         'registered_ticket_ids': [], 'tickets': {}, 'status': 'open', 'end_decision': None,
         'ablation_required': False, 'ablation_mechanism_ids': [],
     }
-    lineage['anchor_trial'] = None
     return lineage['exploration_window']
 
 

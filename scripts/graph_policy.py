@@ -1487,7 +1487,9 @@ def close_round_command(paths: Paths) -> dict[str, Any]:
         curate = snapshot.get("last_curate_report")
         decisions: dict[str, Any] = {}
         for lineage_id, shortlist in sorted(pending.items()):
-            if not shortlist['candidates'] and (shortlist.get('depth_selection') or {}).get('rotation_due'):
+            if snapshot['stage'] == 'research_in_depth':
+                # Only the retired protocol froze a selection inside a Depth
+                # round. It closes without a selector and keeps the formal Anchor.
                 decisions[lineage_id] = None
                 continue
             decisions[lineage_id] = _anchor_decision(
@@ -1632,7 +1634,7 @@ def _anchor_context(paths, snapshot, view, lineage_id, shortlist):
 
 
 def reselect_anchor_command(paths: Paths) -> dict[str, Any]:
-    """Resume one frozen boundary selection without advancing the round."""
+    """Select the formal Anchor once at an ended window, without advancing the round."""
     with campaign_lock(paths):
         snapshot = load_snapshot(paths)
         lineage_id = (snapshot.get('research_direction') or {}).get('selected_lineage')
@@ -1643,17 +1645,13 @@ def reselect_anchor_command(paths: Paths) -> dict[str, Any]:
         if applied:
             return {'round': snapshot['round'], 'anchor': lineage['anchor'], 'already_applied': True}
         view = paths.ledger().view('campaign', snapshot)
-        path = paths.shortlists / f"round-{snapshot['round']:04d}-{lineage_id}-reselect.json"
+        if not window:
+            campaign.require_anchor_reselection(snapshot, view)
+        path = paths.shortlists / f"round-{snapshot['round']:04d}-{lineage_id}-window-{window['window_id']:04d}-selection.json"
         shortlist = read_json(path)
-        old_boundary_applied = any(entry.get('boundary_reselection') and entry.get('round') == snapshot['round']
-                                   for entry in lineage.get('anchor_history', []))
-        if shortlist and window.get('window_id') and (
-                (shortlist.get('window_selection') and shortlist['window_selection']['window_id'] != window['window_id'])
-                or (not shortlist.get('window_selection') and old_boundary_applied)):
-            path = paths.shortlists / f"round-{snapshot['round']:04d}-{lineage_id}-window-{window['window_id']:04d}-reselect.json"
-            shortlist = read_json(path)
         if shortlist is None:
             campaign.require_anchor_reselection(snapshot, view)
+            _retire_legacy_selection(paths, snapshot, lineage_id, window, path)
             shortlist = campaign.build_shortlist(snapshot, view, lineage_id=lineage_id, scope_node_ids=[])
             write_json(path, shortlist)
         if not shortlist['candidates']:
@@ -1668,8 +1666,28 @@ def reselect_anchor_command(paths: Paths) -> dict[str, Any]:
         lineage = snapshot['lineages'][lineage_id]
         commit(paths, snapshot, 'anchor_reselected', {'lineage_id': lineage_id,
             'anchor': lineage['anchor'], 'shortlist': str(path), 'boundary_reselection': True})
-        return {'round': snapshot['round'], 'anchor': lineage['anchor'], 'anchor_trial': lineage.get('anchor_trial'),
-                'already_applied': False}
+        return {'round': snapshot['round'], 'anchor': lineage['anchor'], 'already_applied': False}
+
+
+def _retire_legacy_selection(paths, snapshot, lineage_id, window, replacement):
+    """Record that a boundary frozen under the retired protocol will not be consumed.
+
+    Its shortlist, frozen context and any response stay as read-only history; a
+    late answer to that request has no path back into the campaign.
+    """
+    stem = f"round-{snapshot['round']:04d}-{lineage_id}"
+    for name in (f'{stem}-reselect.json', f"{stem}-window-{window['window_id']:04d}-reselect.json"):
+        legacy = paths.shortlists / name
+        record = paths.root / 'protocol_switches' / name
+        if not legacy.is_file() or record.is_file():
+            continue
+        context = paths.root / 'reselection_contexts' / name
+        write_json(record, {'retired_shortlist': str(legacy.relative_to(paths.run)),
+                            'retired_context': str(context.relative_to(paths.run)) if context.is_file() else None,
+                            'replacement': str(replacement.relative_to(paths.run)),
+                            'reason': campaign.RETIRED_SELECTION, 'recorded_at': utc_now()})
+        append_jsonl(paths.events, {'event': 'selection_protocol_switched', 'lineage_id': lineage_id,
+                                    'retired_shortlist': name, 'replacement': replacement.name, 'at': utc_now()})
 
 
 def _round_results(snapshot: Mapping[str, Any], view: Mapping[str, Any]) -> list[dict[str, Any]]:

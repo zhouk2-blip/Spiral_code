@@ -475,7 +475,7 @@ def _check_search_policy(payload: Mapping[str, Any], context: Mapping[str, Any])
 def _check_anchor_decision(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:
     shortlist = context.get("eligible_shortlist") or {}
     candidates = set(shortlist.get("candidates") or [])
-    if shortlist.get('depth_selection') or shortlist.get('window_selection') or payload['action'] in {'start_anchor_trial', 'continue_anchor_trial'}:
+    if shortlist.get('window_selection'):
         from .campaign import validate_anchor_decision
         try:
             validate_anchor_decision(payload, shortlist, {

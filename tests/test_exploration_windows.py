@@ -137,8 +137,10 @@ class ExplorationWindowTest(unittest.TestCase):
         self.batch()
         ending_round = self.snapshot['round']
         ended = campaign.end_exploration_window(self.snapshot, self.view, self.end_decision())
+        self.assertEqual(ended['lineages']['L01']['anchor'], self.anchor, 'closing a batch keeps the formal Anchor')
         shortlist = campaign.build_shortlist(ended, self.view, lineage_id='L01', scope_node_ids=[])
-        selected = campaign.reselect_anchor(ended, self.view, shortlist, fixtures.anchor_decision(action='keep_anchor'))
+        selected = campaign.reselect_anchor(ended, self.view, shortlist, fixtures.window_decision(self.anchor, action='keep_anchor'))
+        self.assertEqual(selected['lineages']['L01']['anchor_history'][-1]['resolution_source'], 'selector')
         self.assertEqual(selected['round'], ending_round)
         self.assertEqual(selected['lineages']['L01']['exploration_window']['window_id'], 2)
         self.assertEqual(selected['lineages']['L01']['exploration_window']['registered_ticket_ids'], [])
@@ -172,7 +174,7 @@ class ExplorationWindowTest(unittest.TestCase):
         for number in [1, 2]:
             self.snapshot = campaign.end_exploration_window(self.snapshot, self.view, self.end_decision('no_supported_routes'))
             shortlist = campaign.build_shortlist(self.snapshot, self.view, lineage_id='L01', scope_node_ids=[])
-            self.snapshot = campaign.reselect_anchor(self.snapshot, self.view, shortlist, fixtures.anchor_decision(action='keep_anchor'))
+            self.snapshot = campaign.reselect_anchor(self.snapshot, self.view, shortlist, fixtures.window_decision(self.anchor, action='keep_anchor'))
             self.assertEqual(self.snapshot['lineages']['L01']['unchanged_empty_windows'], number)
         self.assertIsNotNone(self.snapshot['saturation_notice'])
         self.assertEqual(self.snapshot['campaign_status'], 'research_in_depth')
@@ -207,33 +209,39 @@ class ExplorationWindowTest(unittest.TestCase):
             self.view['nodes'][parent]['research_intent'] = fixtures.intent(literature_review=fixtures.literature_review())
         self.assertEqual(campaign.research_anchor_context(self.snapshot, self.view, 'L01')['used'], 5)
 
-    def test_potential_band_is_relative_to_anchor_and_never_waives_safety(self):
-        identities = self.batch(self.policy([self.anchor, self.anchor]))
-        potential, unsafe = [result['node_id'] for result in identities]
-        self.view['nodes'][potential].update(task_safe=False, anchor_eligibility='rejected')
-        self.view['nodes'][potential]['aggregate_score']['macro_mean'] = 0.57
-        self.view['nodes'][unsafe]['aggregate_score']['macro_mean'] = 0.9
-        for seed in ['0', '1', '2']:
-            self.view['replicas'][unsafe][seed]['per_task_scores'][fixtures.TASKS[0]] = 0.4
+    def test_one_pool_admits_scores_within_tolerance_of_the_formal_anchor(self):
+        edge, below = [result['node_id'] for result in self.batch(self.policy([self.anchor, self.anchor]))]
+        leader = self.batch()[0]['node_id']
+        self.view['nodes'][edge].update(task_safe=False, anchor_eligibility='rejected')
+        self.view['nodes'][edge]['aggregate_score']['macro_mean'] = 0.570
+        self.view['nodes'][below]['aggregate_score']['macro_mean'] = 0.569
+        self.view['nodes'][leader]['aggregate_score']['macro_mean'] = 0.65
         shortlist = campaign.build_shortlist(self.snapshot, self.view, lineage_id='L01', scope_node_ids=[])
-        self.assertIn(potential, shortlist['candidates'])
-        self.assertNotIn(unsafe, shortlist['candidates'])
-        self.assertEqual(shortlist['potential_candidates'][0]['waived_gates'], ['equivalence_margin'])
-        decision = fixtures.anchor_decision(action='select_anchor', selected_anchor=potential)
-        with self.assertRaisesRegex(campaign.CampaignError, 'potential_basis'):
-            campaign.validate_anchor_decision(decision, shortlist, self.view)
-        decision['potential_basis'] = {'potential_reason': 'Evidence supports a measurable low-complexity next intervention.',
-            'next_experiment': 'Test the remaining proposal correlation with one controlled temperature adjustment.',
-            'evidence_node_ids': [potential]}
-        campaign.validate_anchor_decision(decision, shortlist, self.view)
+        self.assertEqual(shortlist['contract'], campaign.DEPTH_SELECTION_CONTRACT)
+        self.assertEqual(sorted(shortlist['candidates']), sorted([self.anchor, edge, leader]))
+        self.assertAlmostEqual(shortlist['score_floor'], 0.57)
+        self.assertIn('score tolerance', {e['node_id']: e['reason'] for e in shortlist['excluded']}[below])
+        for retired in ('potential_candidates', 'potential_margin', 'equivalence_margin', 'depth_selection'):
+            self.assertNotIn(retired, shortlist)
+        self.view['nodes'][leader]['aggregate_score']['macro_mean'] = 0.9
+        higher = campaign.build_shortlist(self.snapshot, self.view, lineage_id='L01', scope_node_ids=[])
+        self.assertEqual((higher['score_floor'], higher['candidates']), (shortlist['score_floor'], shortlist['candidates']))
         for seed in ['0', '1', '2']:
-            self.view['replicas'][unsafe][seed]['per_task_scores'][fixtures.TASKS[0]] = 0.6
-        stronger_leader = campaign.build_shortlist(self.snapshot, self.view, lineage_id='L01', scope_node_ids=[])
-        self.assertIn(potential, stronger_leader['candidates'])
-        self.assertAlmostEqual(stronger_leader['potential_candidates'][0]['gap_to_anchor'], 0.03)
-        self.assertGreater(stronger_leader['potential_candidates'][0]['gap_to_leader'], 0.03)
-        self.view['nodes'][potential]['aggregate_score']['macro_mean'] = 0.56999
-        self.assertNotIn(potential, campaign.build_shortlist(self.snapshot, self.view, lineage_id='L01', scope_node_ids=[])['candidates'])
+            self.view['replicas'][leader][seed]['per_task_scores'][fixtures.TASKS[0]] = 0.4
+        self.assertNotIn(leader, campaign.build_shortlist(self.snapshot, self.view, lineage_id='L01', scope_node_ids=[])['candidates'])
+
+        decision = fixtures.anchor_decision(action='select_anchor', selected_anchor=edge)
+        with self.assertRaisesRegex(campaign.CampaignError, 'selection_evidence'):
+            campaign.validate_anchor_decision(decision, shortlist, self.view)
+        decision = fixtures.window_decision(edge, action='select_anchor', selected_anchor=edge)
+        with self.assertRaisesRegex(campaign.CampaignError, 'score_tradeoff'):
+            campaign.validate_anchor_decision(decision, shortlist, self.view)
+        decision['selection_evidence'].update(
+            score_tradeoff='It trails the leader by 0.08 but carries the only confirmed decoder change.',
+            follow_up_test='Ablate the decoder change on this branch and compare matched three-seed means.')
+        campaign.validate_anchor_decision(decision, shortlist, self.view)
+        campaign.validate_anchor_decision(fixtures.window_decision(leader, action='select_anchor', selected_anchor=leader),
+                                          shortlist, self.view)
 
     def test_window_ablation_can_be_deferred_but_not_omitted(self):
         self.view['nodes'][self.anchor]['retained_mechanisms'] = ['stale-mechanism']
@@ -292,13 +300,13 @@ class ExplorationWindowTest(unittest.TestCase):
             paths = self.write_campaign(directory)
             with self.assertRaises(agents.PendingAgentDecision) as first:
                 graph_policy.reselect_anchor_command(paths)
-            frozen = next(paths.shortlists.glob('*-reselect.json'))
+            frozen = next(paths.shortlists.glob('*-selection.json'))
             before = frozen.read_bytes()
             with self.assertRaises(agents.PendingAgentDecision) as second:
                 graph_policy.reselect_anchor_command(paths)
             self.assertEqual(first.exception.request_path, second.exception.request_path)
             self.assertEqual(frozen.read_bytes(), before)
-            write_json(first.exception.response_path, fixtures.anchor_decision(action='keep_anchor'))
+            write_json(first.exception.response_path, fixtures.window_decision(self.anchor, action='keep_anchor'))
             result = graph_policy.reselect_anchor_command(paths)
             self.assertEqual(result['round'], self.snapshot['round'])
             self.assertTrue(graph_policy.reselect_anchor_command(paths)['already_applied'])
@@ -308,9 +316,40 @@ class ExplorationWindowTest(unittest.TestCase):
             with self.assertRaises(agents.PendingAgentDecision) as next_window:
                 graph_policy.reselect_anchor_command(paths)
             self.assertNotEqual(next_window.exception.request_path, first.exception.request_path)
-            write_json(next_window.exception.response_path, fixtures.anchor_decision(action='keep_anchor'))
+            write_json(next_window.exception.response_path, fixtures.window_decision(self.anchor, action='keep_anchor'))
             graph_policy.reselect_anchor_command(paths)
             self.assertEqual(read_json(paths.snapshot)['lineages']['L01']['exploration_window']['window_id'], 3)
+
+    def test_cutover_retires_a_boundary_frozen_by_the_old_protocol(self):
+        from scripts import graph_policy
+        from scripts.policy_core import agents, read_json, write_json
+        candidate = self.batch()[0]['node_id']
+        self.snapshot = campaign.end_exploration_window(self.snapshot, self.view, self.end_decision())
+        with tempfile.TemporaryDirectory() as directory:
+            paths = self.write_campaign(directory)
+            name = f"round-{self.snapshot['round']:04d}-L01-window-0001-reselect.json"
+            legacy = campaign.build_shortlist(self.snapshot, self.view, lineage_id='L01', scope_node_ids=[])
+            legacy.pop('contract'); legacy['potential_candidates'] = []
+            context = {'role': 'anchor_selector', 'eligible_shortlist': legacy}
+            write_json(paths.shortlists / name, legacy)
+            write_json(paths.root / 'reselection_contexts' / name, context)
+            late = agents.FileAdapter(paths.root).responses / f"anchor_selector-{campaign.canonical_hash(context)[:12]}.json"
+            write_json(late, fixtures.anchor_decision(action='start_anchor_trial', selected_anchor=candidate))
+            retired = {path: path.read_bytes() for path in
+                       (paths.shortlists / name, paths.root / 'reselection_contexts' / name, late)}
+            with self.assertRaises(agents.PendingAgentDecision) as pending:
+                graph_policy.reselect_anchor_command(paths)
+            self.assertNotEqual(pending.exception.response_path, late)
+            record = read_json(paths.root / 'protocol_switches' / name)
+            self.assertIn('retired', record['reason'])
+            self.assertTrue(record['replacement'].endswith('-window-0001-selection.json'))
+            write_json(pending.exception.response_path, fixtures.window_decision(self.anchor, action='keep_anchor'))
+            result = graph_policy.reselect_anchor_command(paths)
+            self.assertEqual(result['anchor'], self.anchor)
+            snapshot = read_json(paths.snapshot)
+            self.assertEqual(snapshot['lineages']['L01']['anchor_history'][-1]['resolution_source'], 'selector')
+            self.assertEqual(snapshot['round'], self.snapshot['round'])
+            self.assertEqual({path: path.read_bytes() for path in retired}, retired)
 
     def test_plan_opens_migrated_window_and_ended_window_blocks_before_request(self):
         from scripts import graph_policy
@@ -344,27 +383,51 @@ class ExplorationWindowTest(unittest.TestCase):
             self.assertEqual(result['window_status'], 'awaiting_selection')
             self.assertEqual(result['round'], 32)
 
-    def test_trial_actions_are_disabled_but_legacy_frozen_decisions_remain_valid(self):
-        self.batch()
+    def test_retired_trial_and_potential_contracts_cannot_change_the_anchor(self):
+        candidate = self.batch()[0]['node_id']
         shortlist = campaign.build_shortlist(self.snapshot, self.view, lineage_id='L01', scope_node_ids=[])
-        entries = [{'node_id': identity, 'score_reason': 'The complete seed panel is comparable to the current Anchor.',
-            'potential_reason': 'Historical evidence justifies a distinct next experiment.',
-            'next_experiment': 'Test the preregistered proposal temperature intervention.',
-            'evidence_node_ids': [identity]} for identity in shortlist['candidates'][:2]]
-        decision = fixtures.anchor_decision(action='start_anchor_trial', selected_anchor=self.anchor, trial_candidates=entries)
+        trial = fixtures.window_decision(candidate, action='start_anchor_trial', selected_anchor=candidate)
+        with self.assertRaisesRegex(campaign.ProtocolError, 'must be one of'):
+            campaign.validate_anchor_decision(trial, shortlist, self.view)
+        legacy = copy.deepcopy(shortlist); legacy.pop('contract')
+        keep = fixtures.window_decision(self.anchor, action='keep_anchor')
         with self.assertRaisesRegex(campaign.CampaignError, 'retired'):
-            campaign.validate_anchor_decision(decision, shortlist, self.view)
-        legacy = copy.deepcopy(shortlist); legacy.pop('window_selection')
-        legacy['depth_selection'] = {'active_anchors': [self.anchor], 'child_limit': 12, 'child_count': 0,
-            'children_by_anchor': {self.anchor: []}, 'rotation_due': False, 'must_rotate': False,
-            'rotation_blocker': None, 'trial': None, 'trial_rounds_after_close': 0, 'trial_rounds_remaining': 2,
-            'trial_must_resolve': False, 'execution_slot_count': 2}
-        frozen = copy.deepcopy(legacy)
-        campaign.validate_anchor_decision(decision, legacy, self.view)
-        self.snapshot['pending_anchor_selection'] = {'L01': legacy}
-        consumed = campaign.close_round(self.snapshot, [], {'L01': decision}, evidence_view=self.view)
-        self.assertEqual(len(consumed['lineages']['L01']['anchor_trial']['anchors']), 2)
-        self.assertEqual(legacy, frozen)
+            campaign.validate_anchor_decision(keep, legacy, self.view)
+        ended = campaign.end_exploration_window(self.snapshot, self.view, self.end_decision())
+        with self.assertRaisesRegex(campaign.CampaignError, 'retired'):
+            campaign.reselect_anchor(ended, self.view, legacy, keep)
+
+        # A selection frozen inside a Depth round by the old protocol closes
+        # without changing the formal Anchor, whatever its late decision says.
+        pending = copy.deepcopy(legacy); pending.pop('window_selection')
+        pending['depth_selection'] = {'active_anchors': [self.anchor, candidate], 'trial': None}
+        frozen = copy.deepcopy(pending)
+        plan = campaign.plan(self.snapshot, self.view, self.policy())
+        self.snapshot = campaign.register_plan(self.snapshot, plan)
+        ticket = plan['tickets'][0]['ticket_id']
+        self.snapshot = campaign.complete_ticket(self.snapshot, ticket, candidate, 'ok', [0, 1, 2])
+        self.snapshot['pending_anchor_selection'] = {'L01': pending}
+        closed = campaign.close_round(self.snapshot, [], {'L01': trial}, evidence_view=self.view)
+        lineage = closed['lineages']['L01']
+        self.assertEqual(lineage['anchor'], self.anchor)
+        self.assertEqual(lineage['anchor_history'][-1]['source'], 'protocol_switch')
+        self.assertEqual(closed['round'], self.snapshot['round'] + 1)
+        self.assertIsNone(closed['pending_anchor_selection'])
+        self.assertEqual(pending, frozen)
+
+        closed['lineages']['L01']['anchor_trial'] = {'anchors': [self.anchor, candidate]}
+        reopened = campaign.open_exploration_window(closed, self.view)['lineages']['L01']
+        self.assertNotIn('anchor_trial', reopened)
+        self.assertEqual(reopened['protocol_switches'][0]['formal_anchor'], self.anchor)
+
+        action = {'action': 'select_anchor', 'selected_anchor': candidate,
+                  'potential_basis': {'potential_reason': 'x' * 30, 'next_experiment': 'y' * 30,
+                                      'evidence_node_ids': [candidate]}}
+        with self.assertRaisesRegex(campaign.ProtocolError, 'potential_basis'):
+            campaign.apply_human_action(ended, action, evidence_view=self.view)
+        action.pop('potential_basis')
+        with self.assertRaisesRegex(campaign.CampaignError, 'selection_rationale'):
+            campaign.apply_human_action(ended, action, evidence_view=self.view)
 
     def test_repeated_close_does_not_reset_or_advance_window(self):
         self.batch()

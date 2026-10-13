@@ -273,7 +273,7 @@ def project_node(
         "paired_delta": (aggregate.get("paired_delta_versus_anchor") or {}).get("macro_mean"),
         "mechanism_result": record.get("mechanism_result"),
         "anchor_eligibility": record.get("anchor_eligibility"),
-        "is_anchor": node_id in set(anchors.values()) or node_id in (lineage.get('anchor_trial') or {}).get('anchors', []),
+        "is_anchor": node_id in set(anchors.values()),
         # The plan, written before the run: the method it builds on and what is
         # new here. A node pre-registered before the field existed has only its
         # mechanism prose, which is carried separately rather than relabelled.
@@ -432,14 +432,13 @@ def layout(nodes: list[dict[str, Any]]) -> None:
 
 
 def anchor_path(snapshot: Mapping[str, Any], nodes: Mapping[str, Any]) -> set[str]:
-    """The inheritance chains behind current Anchors and active trial roots."""
+    """The inheritance chain behind each lineage's formal Anchor."""
     path: set[str] = set()
     for lineage in (snapshot.get("lineages") or {}).values():
-        roots = (lineage.get('anchor_trial') or {}).get('anchors') or [lineage.get('anchor')]
-        for current in roots:
-            while current and current in nodes and current not in path:
-                path.add(current)
-                current = nodes[current].get("parent")
+        current = lineage.get('anchor')
+        while current and current in nodes and current not in path:
+            path.add(current)
+            current = nodes[current].get("parent")
     return path
 
 

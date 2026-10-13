@@ -38,31 +38,10 @@ class DepthAnchorTest(unittest.TestCase):
     def resolve(self, decision, shortlist=None):
         return campaign.resolve_anchor(self.snapshot, self.view, shortlist or self.shortlist(), decision)
 
-    def trial_decision(self, first, second):
-        entries = [{'node_id': nid, 'score_reason': 'Complete matched three-seed mean remains competitive.',
-                    'potential_reason': 'Source evidence supports a distinct generator follow-up.',
-                    'next_experiment': 'Test the registered generator intervention on this branch.',
-                    'evidence_node_ids': [nid]} for nid in [first, second]]
-        return fixtures.anchor_decision(action='start_anchor_trial', selected_anchor=first, trial_candidates=entries)
-
-    def close(self, decision, evaluated):
-        results = [{'node_id': nid, 'lineage_id': 'L01'} for nid in evaluated]
-        self.snapshot = campaign.close_round(self.snapshot, results, evidence_view=self.view)
-        frozen = copy.deepcopy(self.snapshot)
-        self.snapshot = campaign.close_round(self.snapshot, results, {'L01': decision}, evidence_view=self.view)
-        self.lineage = self.snapshot['lineages']['L01']
-        return frozen
-
-    def open_trial(self):
-        a = self.add_node(2, mean=0.596)
-        b = self.add_node(3, mean=0.593)
-        self.close(self.trial_decision(a, b), [a, b])
-        return a, b
-
     def policy(self, parents):
         return fixtures.Campaign.depth_policy(None, self.anchor, portfolio=[{
             'kind': 'ablation', 'role': 'probe_or_ablation', 'parent_node_id': nid,
-            'objective': 'Measure the generator contribution on the selected trial branch.'} for nid in parents])
+            'objective': 'Measure the generator contribution on the selected branch.'} for nid in parents])
 
     def test_development_shortlist_retains_original_shape_and_cap(self):
         for serial in range(2, 9):
@@ -149,37 +128,41 @@ class DepthAnchorTest(unittest.TestCase):
             with self.assertRaisesRegex(ProtocolError, 'assets/dependencies require a literature_review'):
                 graph_policy._check_candidate_literature(paths, self.snapshot, ticket, intent)
 
-    def test_trial_is_unavailable_in_development(self):
+    def test_development_refuses_retired_trial_actions_and_keeps_its_contract(self):
         a = self.add_node(2)
         self.snapshot['stage'] = 'development'
-        sl = campaign.build_shortlist(self.snapshot, self.view, lineage_id='L01', scope_node_ids=[a])
-        self.assertIn('only in Research in Depth', self.resolve(self.trial_decision(self.anchor, a), sl)['rationale'])
+        shortlist = campaign.build_shortlist(self.snapshot, self.view, lineage_id='L01', scope_node_ids=[a])
+        self.assertNotIn('contract', shortlist)
+        trial = fixtures.anchor_decision(action='start_anchor_trial', selected_anchor=a)
+        outcome = self.resolve(trial, shortlist)
+        self.assertEqual(outcome['source'], 'fallback')
+        self.assertIn('must be one of', outcome['rationale'])
 
-    def test_existing_frozen_shortlist_is_consumed_without_rewriting_it(self):
+    def test_a_depth_selection_frozen_by_the_old_protocol_keeps_the_formal_anchor(self):
         self.snapshot['stage'] = 'development'
         old = self.shortlist()
         self.snapshot['stage'] = 'research_in_depth'
         old['stage'] = 'research_in_depth'
         for i in range(2, 16):
-            self.add_node(i)
+            self.add_node(i, mean=0.7)
         self.snapshot['pending_anchor_selection'] = {'L01': old}
         before = copy.deepcopy(old)
-        updated = campaign.close_round(self.snapshot, [], {'L01': fixtures.anchor_decision(action='keep_anchor')}, evidence_view=self.view)
+        decision = fixtures.anchor_decision(action='select_anchor', selected_anchor='n-000000000002')
+        updated = campaign.close_round(self.snapshot, [], {'L01': decision}, evidence_view=self.view)
         self.assertEqual(updated['lineages']['L01']['anchor'], self.anchor)
+        self.assertEqual(updated['lineages']['L01']['anchor_history'][-1]['source'], 'protocol_switch')
         self.assertEqual(old, before)
 
-    def test_dashboard_marks_both_active_anchors_and_their_paths(self):
+    def test_dashboard_marks_only_the_formal_anchor_path(self):
         from dashboard import server
         a = self.add_node(2)
         b = self.add_node(3)
         self.lineage.update(anchor=a, anchor_trial={'anchors': [a, b]})
         graph = {nid: {'parent': node['parent_id']} for nid, node in self.view['nodes'].items()}
-        self.assertTrue({a, b, self.anchor}.issubset(server.anchor_path(self.snapshot, graph)))
-        projected = server.project_node(self.view['nodes'][b], Path('/unused'), {'L01': a}, {'L01': self.lineage})
-        self.assertTrue(projected['is_anchor'])
-        self.lineage['anchor_trial'] = None
+        self.assertEqual(server.anchor_path(self.snapshot, graph), {a, self.anchor})
         projected = server.project_node(self.view['nodes'][b], Path('/unused'), {'L01': a}, {'L01': self.lineage})
         self.assertFalse(projected['is_anchor'])
+        self.assertTrue(server.project_node(self.view['nodes'][a], Path('/unused'), {'L01': a}, {'L01': self.lineage})['is_anchor'])
 
 if __name__ == '__main__':
     unittest.main()

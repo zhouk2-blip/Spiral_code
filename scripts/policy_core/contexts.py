@@ -101,7 +101,6 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
     explicit = list(ticket.get('source_node_ids', [])) + list((ticket.get('research_intent') or {}).get('used_evidence_node_ids', []))
     selected = list(dict.fromkeys([parent, ticket.get('follow_up_of')] + explicit))
     if role == 'search_policy':
-        selected += list(raw.get('anchor_exploration', {}).get('active_anchors', []))
         selected += list(raw.get('exploration_window', {}).get('node_ids', []))
     goal_mechanisms = set()
     direction = snapshot.get('research_direction') or {}
@@ -131,9 +130,6 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
     if release and parent in release['entries']:
         mechanisms.update(release['retained_compositions'].get(parent, []))
         mechanisms.update(release['entries'][parent]['mechanism_ids'])
-    if release and role == 'search_policy':
-        for anchor_id in raw.get('anchor_exploration', {}).get('active_anchors', []):
-            mechanisms.update(release['retained_compositions'].get(anchor_id, []))
     if release:
         mechanisms = {mid for reference in mechanisms for mid in resolve_reference(release, reference)}
     related = []
@@ -204,16 +200,6 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
                 'anchor_id': parent, 'needs_evidence': True, 'owner': 'catalog_review',
                 'reason': 'Inspect retained, modified and removed components before evaluating attribution coverage.',
                 'source': str(policy.parent / 'nodes' / parent / 'optimize.py')})
-        if role == 'search_policy' and raw.get('anchor_exploration', {}).get('trial'):
-            context['catalog']['contribution_gaps_by_anchor'] = {}
-            for anchor_id in raw['anchor_exploration']['active_anchors']:
-                gaps = [contribution_status(release, mid, anchor_id)
-                        for mid in release['retained_compositions'].get(anchor_id, [])]
-                if anchor_id not in release.get('retained_compositions', {}):
-                    gaps = [{'kind': 'composition_review', 'anchor_id': anchor_id,
-                             'needs_evidence': True, 'owner': 'catalog_review',
-                             'reason': 'Inspect this trial branch composition before interpreting contribution.'}]
-                context['catalog']['contribution_gaps_by_anchor'][anchor_id] = gaps
     handoffs = (release or {}).get('handoffs', {})
     ordered_handoffs = sorted(handoffs.items(), key=lambda pair: (
         not bool(set(pair[1].get('source_node_ids', [])) & set(selected)),

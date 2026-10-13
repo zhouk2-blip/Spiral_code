@@ -1948,11 +1948,14 @@
         "round",
         "stage",
         "current_anchor",
-        "candidates",
-        "equivalence_margin",
-        "mean_leader"
+        "candidates"
       ],
       "properties": {
+        "contract": {"const": "depth-single-pool-v1",
+          "description": "Research-in-Depth window selection contract. Development shortlists carry none."},
+        "anchor_mean": {"oneOf": [{"type": "number"}, {"type": "null"}]},
+        "score_tolerance": {"type": "number", "minimum": 0},
+        "score_floor": {"oneOf": [{"type": "number"}, {"type": "null"}]},
         "round": {
           "type": "integer",
           "minimum": 0
@@ -2023,30 +2026,12 @@
             }
           }
         },
-        "depth_selection": {
-          "$ref": "#/$defs/depth_anchor_selection"
-        },
         "window_selection": {
           "type": "object", "additionalProperties": false,
           "required": ["window_id", "anchor_comparisons"],
           "properties": {
             "window_id": {"type": "integer", "minimum": 1},
             "anchor_comparisons": {"type": "object"}
-          }
-        },
-        "potential_margin": {"type": "number", "minimum": 0},
-        "potential_candidates": {
-          "type": "array",
-          "items": {
-            "type": "object", "additionalProperties": false,
-            "required": ["node_id", "gap_to_leader", "waived_gates"],
-            "properties": {
-              "node_id": {"$ref": "#/$defs/node_id"},
-              "gap_to_leader": {"type": "number"},
-              "gap_to_anchor": {"type": "number"},
-              "waived_gates": {"type": "array", "uniqueItems": true,
-                "items": {"enum": ["equivalence_margin", "task_safe", "anchor_eligibility"]}}
-            }
           }
         }
       }
@@ -2071,23 +2056,24 @@
         "injection_disposition"
       ],
       "properties": {
-        "potential_basis": {
-          "type": "object", "additionalProperties": false,
-          "required": ["potential_reason", "next_experiment", "evidence_node_ids"],
-          "properties": {
-            "potential_reason": {"type": "string", "minLength": 20},
-            "next_experiment": {"type": "string", "minLength": 20},
-            "evidence_node_ids": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/node_id"}}
-          }
-        },
         "action": {
           "enum": [
             "select_anchor",
             "keep_anchor",
-            "abstain",
-            "start_anchor_trial",
-            "continue_anchor_trial"
+            "abstain"
           ]
+        },
+        "selection_evidence": {
+          "type": "object", "additionalProperties": false,
+          "description": "Required for a Research-in-Depth window selection. Facts were observed; hypotheses are untested.",
+          "required": ["observed_facts", "unverified_hypotheses", "evidence_node_ids"],
+          "properties": {
+            "observed_facts": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 20}},
+            "unverified_hypotheses": {"type": "array", "items": {"type": "string", "minLength": 20}},
+            "evidence_node_ids": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/node_id"}},
+            "score_tradeoff": {"type": "string", "minLength": 40},
+            "follow_up_test": {"type": "string", "minLength": 40}
+          }
         },
         "selected_anchor": {
           "oneOf": [
@@ -2167,46 +2153,6 @@
         },
         "injection_disposition": {
           "$ref": "#/$defs/injection_disposition"
-        },
-        "trial_candidates": {
-          "type": "array",
-          "minItems": 2,
-          "maxItems": 2,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "node_id",
-              "score_reason",
-              "potential_reason",
-              "next_experiment",
-              "evidence_node_ids"
-            ],
-            "properties": {
-              "node_id": {
-                "$ref": "#/$defs/node_id"
-              },
-              "score_reason": {
-                "type": "string",
-                "minLength": 20
-              },
-              "potential_reason": {
-                "type": "string",
-                "minLength": 20
-              },
-              "next_experiment": {
-                "type": "string",
-                "minLength": 20
-              },
-              "evidence_node_ids": {
-                "type": "array",
-                "minItems": 1,
-                "items": {
-                  "$ref": "#/$defs/node_id"
-                }
-              }
-            }
-          }
         }
       }
     },
@@ -2728,7 +2674,6 @@
         "action"
       ],
       "properties": {
-        "potential_basis": {"$ref": "#/$defs/potential_basis"},
         "selected_anchor": {"$ref": "#/$defs/node_id"},
         "action": {
           "enum": [
@@ -4769,47 +4714,6 @@
         }
       }
     },
-    "anchor_trial": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "anchors",
-        "opened_round",
-        "completed_rounds",
-        "max_rounds"
-      ],
-      "properties": {
-        "anchors": {
-          "type": "array",
-          "minItems": 2,
-          "maxItems": 2,
-          "items": {
-            "$ref": "#/$defs/node_id"
-          }
-        },
-        "opened_round": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "completed_rounds": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 1
-        },
-        "max_rounds": {
-          "const": 2
-        }
-      }
-    },
-    "potential_basis": {
-      "type": "object", "additionalProperties": false,
-      "required": ["potential_reason", "next_experiment", "evidence_node_ids"],
-      "properties": {
-        "potential_reason": {"type": "string", "minLength": 20},
-        "next_experiment": {"type": "string", "minLength": 20},
-        "evidence_node_ids": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/node_id"}}
-      }
-    },
     "exploration_window": {
       "type": "object", "additionalProperties": false,
       "required": ["window_id", "opened_round", "anchor", "profile_epoch", "limit", "registered_ticket_ids", "tickets", "status"],
@@ -4909,88 +4813,6 @@
               "portfolio_positions": {"type": "array", "items": {"type": "integer", "minimum": 1}}
             }
           }
-        }
-      }
-    },
-    "depth_anchor_selection": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "active_anchors",
-        "child_limit",
-        "child_count",
-        "children_by_anchor",
-        "rotation_due",
-        "must_rotate",
-        "rotation_blocker",
-        "trial",
-        "trial_rounds_after_close",
-        "trial_rounds_remaining",
-        "trial_must_resolve",
-        "execution_slot_count"
-      ],
-      "properties": {
-        "active_anchors": {
-          "type": "array",
-          "maxItems": 2,
-          "items": {
-            "$ref": "#/$defs/node_id"
-          }
-        },
-        "child_limit": {
-          "const": 12
-        },
-        "child_count": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "children_by_anchor": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "array",
-            "items": {
-              "$ref": "#/$defs/node_id"
-            }
-          }
-        },
-        "rotation_due": {
-          "type": "boolean"
-        },
-        "must_rotate": {
-          "type": "boolean"
-        },
-        "rotation_blocker": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "trial": {
-          "oneOf": [
-            {
-              "$ref": "#/$defs/anchor_trial"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "trial_rounds_after_close": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 2
-        },
-        "trial_rounds_remaining": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 2
-        },
-        "trial_must_resolve": {
-          "type": "boolean"
-        },
-        "execution_slot_count": {
-          "type": "integer",
-          "minimum": 1
         }
       }
     }

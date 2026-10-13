@@ -73,8 +73,8 @@ opens the next empty window without advancing the round. Retries reuse the froze
 files and an already applied selection is a no-op. Human `select_anchor` remains
 available at a settled boundary without any full-Parent precondition. Human selection
 may recover a historical same-lineage node, but uses the same confirmed-mechanism,
-paired-safety and score-band gates; potential selection also requires
-`potential_basis`. Only human
+paired-safety and score-tolerance gates, and records its `selection_rationale`.
+Only human
 `stop_research_in_depth` stops the stage.
 
 The shortlist covers the formal Anchor and every research node produced in the
@@ -85,14 +85,27 @@ regression requires both a mean loss greater than the task margin and greater
 than twice the sample standard error of the paired differences. Missing pairs
 are ineligible. Historical Parent-relative fields are never rewritten.
 
-Compare means against the formal Anchor: within the configured equivalence
-margin (production 0.004), or within 0.03 with cited `potential_basis`
-(`potential_reason`, `next_experiment`, nonempty `evidence_node_ids`). Task safety
-cannot be waived. Parent-relative `anchor_eligibility` is not a separate gate.
-Potential entries expose `gap_to_anchor` for this gate; the legacy
-`gap_to_leader` and `mean_leader` remain descriptive, not admission thresholds.
-Fallback is highest mean, then lower source complexity, then node ID. New trials
-are disabled; existing frozen shortlists/decisions keep their old validator.
+There is one candidate pool. A node is a candidate when its mean is at least the
+formal Anchor's mean minus `score_tolerance` (0.03); the shortlist records
+`anchor_mean` and the resulting `score_floor`. With an Anchor at 0.600, 0.570 is
+admitted and 0.569 is not, however high the window's best score rises. Task
+safety cannot be waived. Parent-relative `anchor_eligibility` is not a separate
+gate. `mean_leader` is descriptive, not a threshold. The selector returns
+`selection_evidence` (observed facts, untested hypotheses, evidence nodes); a
+choice below the formal Anchor or the highest-scoring candidate also states its
+`score_tradeoff` and `follow_up_test`. Fallback is highest mean, then lower
+source complexity, then node ID; an empty pool promotes nothing and requires
+human `select_anchor` or `stop_research_in_depth`.
+
+Window shortlists carry `contract: depth-single-pool-v1` and are frozen as
+`shortlists/round-NNNN-LINEAGE-window-WWWW-selection.json`. The two-Anchor trial
+and potential-candidate protocol is retired. Its actions and `potential_basis`
+are refused. A boundary frozen under it (`...-reselect.json`) is recorded in
+`policy/protocol_switches/` and left unread, so a late answer cannot reach the
+campaign. A selection it froze inside a Depth round closes with the formal
+Anchor unchanged (`source: protocol_switch`), and a lingering `anchor_trial` is
+retired into the lineage's `protocol_switches`. Completed experiments and logs
+remain as read-only history.
 Two consecutive windows retaining the same Anchor with no other eligible
 candidate emit `saturation_notice`, without stopping automatically.
 

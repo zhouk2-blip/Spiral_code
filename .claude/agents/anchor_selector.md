@@ -22,7 +22,7 @@ The request's `context` holds:
 | --- | --- |
 | `stage` | which stage this decision closes |
 | `current_anchor` | the Anchor this wave started from |
-| `eligible_shortlist` | candidates in identity order, the mean leader, equivalence margin, current Anchor selectability and exclusions; Development offers at most five, Research in Depth offers the window-generated comparable pool |
+| `eligible_shortlist` | candidates in identity order, current Anchor selectability and exclusions; Development adds the mean leader and equivalence margin and offers at most five; Research in Depth adds `contract`, `anchor_mean`, `score_tolerance` and the fixed `score_floor` over the window's one candidate pool |
 | `node_dossiers` | one compact record per candidate, with full records available via `evidence_index`: aggregate score, per-task evidence, activation evidence, retained mechanisms, source complexity |
 | `global_objective` | what the campaign is for and how a node is ranked |
 | `active_layer` | the active Layer and its research questions in Development, null in Research in Depth |
@@ -39,19 +39,21 @@ The shortlist is also written to
 ## Candidate evidence
 
 Research in Depth selects only at an ended exploration window, via
-`reselect-anchor`, not at each batch close. Candidates are the current formal
-Anchor and all window-produced research nodes, including intermediates and
-descendants. Require complete three-seed, valid-receipt, confirmed-mechanism,
+`reselect-anchor`, not at each batch close. One candidate pool holds the current
+formal Anchor and every window-produced research node, including intermediates
+and descendants. Require complete three-seed, valid-receipt, confirmed-mechanism,
 same-epoch evidence. Read `window_selection.anchor_comparisons`: task regression
 is material only when paired mean loss exceeds both the task margin and twice
 the paired standard error. Task safety cannot be waived; Parent-relative
-anchor_eligibility is not a separate gate. The comparison reference is the formal
-Anchor, not a new mean leader. Within 0.004 use the equivalence layer; within
-0.03, selecting a potential entry requires `potential_basis` with
-`potential_reason`, `next_experiment` and nonempty known `evidence_node_ids`.
-Every claim cites supplied evidence. Fallback uses mean, source complexity and
-node ID. New two-Anchor trials are disabled; only historical frozen decisions
-retain their old contract. See `docs/exploration-windows.md`.
+anchor_eligibility is not a separate gate. A candidate's mean may trail the
+formal Anchor's by at most `score_tolerance` (0.03). `score_floor` stays fixed
+however high the window's best score rises. Return `selection_evidence` with
+`observed_facts`, `unverified_hypotheses` and known `evidence_node_ids`. A node
+below the formal Anchor or the highest-scoring candidate also needs
+`score_tradeoff` and a concrete `follow_up_test`. Every claim cites supplied
+evidence. Fallback uses mean, source complexity and node ID. The two-Anchor
+trial and potential-candidate protocol is retired: its actions are refused and a
+selection it froze cannot change the Anchor. See `docs/exploration-windows.md`.
 
 ## What to weigh
 
@@ -64,6 +66,15 @@ retain their old contract. See `docs/exploration-windows.md`.
 - **Headroom.** What concrete follow-up questions does it enable? Name them in
   `enabled_next_questions`.
 
+At a Research-in-Depth window boundary, also weigh the current mean, per-task
+results and uncertainty; structural and mechanism evidence; actual search
+behavior and generated molecules; real differences between candidates; an
+evidence-supported next modification and how it would be tested; and
+complexity, robustness and compute cost. No dimension needs to dominate and no
+future gain is quantified. Structural plausibility is not experimental evidence
+of better molecules, and "another change might help" does not justify a lower
+score.
+
 Return one `anchor_decision` JSON object with action `select_anchor`,
 `keep_anchor` or `abstain`. Continuing research is distinct from formal selection.
 
@@ -72,8 +83,8 @@ Return one `anchor_decision` JSON object with action `select_anchor`,
 - Select only from `eligible_shortlist.candidates`. A node outside it is
   rejected.
 - Every claim cites a supplied node, a Curate finding, an active Layer question,
-  the global objective, or the optional Research Brief. Explain potential with
-  evidence and a specific next experiment. You never see the human's rationale.
+  the global objective, or the optional Research Brief. Keep observed facts and
+  untested hypotheses apart in `selection_evidence`. You never see the human's rationale.
 - `keep_anchor` requires `eligible_shortlist.current_anchor_selectable`.
 - Abstaining is legitimate when the evidence does not separate the candidates.
   The protocol chooses the highest three-seed mean among safe candidates, breaking ties by

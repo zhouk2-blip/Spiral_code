@@ -608,6 +608,16 @@ def anchor_decision(**overrides: Any) -> dict[str, Any]:
     return payload
 
 
+def window_decision(evidence_node_id: str, **overrides: Any) -> dict[str, Any]:
+    """A window-boundary decision that separates observed facts from hypotheses."""
+    payload = anchor_decision(selection_evidence={
+        "observed_facts": ["The complete three-seed panel is task-safe against the formal Anchor."],
+        "unverified_hypotheses": ["A narrower proposal temperature may reduce the remaining correlation."],
+        "evidence_node_ids": [evidence_node_id]})
+    payload.update(overrides)
+    return payload
+
+
 def blueprint(lineage_id: str, *, version: int = 1, **overrides: Any) -> dict[str, Any]:
     def layer(layer_id: str, kind: str, upstream: Sequence[str]) -> dict[str, Any]:
         return {
