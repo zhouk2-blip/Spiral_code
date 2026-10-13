@@ -366,6 +366,7 @@ def plan(
         if window['status'] != 'open' or exploration.used(window) >= exploration.WINDOW_LIMIT:
             raise CampaignError('exploration window is finished; run reselect-anchor before planning')
     round_number = int(snapshot["round"]) + 1
+    reservations, releases = {}, []
     if status == "confirmation_pending":
         tickets = _confirmation_tickets(snapshot, evidence_view, round_number)
         batch = _default_batch_size(snapshot, "research_in_depth")
@@ -376,7 +377,7 @@ def plan(
         tickets = _development_tickets(snapshot, evidence_view, round_number)
         batch = _default_batch_size(snapshot, stage)
     else:
-        tickets = _depth_tickets(snapshot, evidence_view, agent_decision, round_number)
+        tickets, reservations, releases = _depth_tickets(snapshot, evidence_view, agent_decision, round_number)
         batch = _default_batch_size(snapshot, stage)
 
     if not tickets:
@@ -405,6 +406,10 @@ def plan(
         work_plan['exploration_window_id'] = window['window_id']
         work_plan['window_ablation_mechanisms'] = window['ablation_mechanism_ids']
         work_plan['window_ablation_requires_target'] = window.get('ablation_requires_target', False)
+        if reservations:
+            work_plan['window_reservations'] = reservations
+        if releases:
+            work_plan['window_releases'] = releases
     work_plan["plan_hash"] = canonical_hash(
         {key: value for key, value in work_plan.items() if key not in {"plan_hash", "created_at"}}
     )
@@ -962,7 +967,7 @@ def _depth_tickets(
                     "frozen C-stage oracle batch and timeout profile"
                 ),
             )
-        ]
+        ], {}, []
 
     if agent_decision is None:
         raise CampaignError("Research in Depth planning requires an Agent Search Policy")
@@ -973,18 +978,15 @@ def _depth_tickets(
     admitted = policy["portfolio"][:capacity]
     if not admitted:
         raise CampaignError("the Agent Search Policy admitted no research position")
+    window = lineage['exploration_window']
     try:
-        window = lineage['exploration_window']
-        remaining = exploration.WINDOW_LIMIT - exploration.used(window)
-        if sum(position['kind'] in exploration.COUNTED_KINDS for position in admitted) > remaining:
-            raise CampaignError(f'exploration window has {remaining} remaining positions')
+        if sum(position['kind'] in exploration.COUNTED_KINDS for position in admitted) > (
+                exploration.WINDOW_LIMIT - exploration.committed(window)) and not any(
+                position.get('approach_id') in (window.get('reservations') or {}) for position in admitted):
+            raise CampaignError(f'exploration window has {exploration.WINDOW_LIMIT - exploration.committed(window)} remaining positions')
         for position in admitted:
             exploration.check_continuation(position, lineage['anchor'], view, epoch['epoch'])
         exploration.check_recoveries(admitted, snapshot, view)
-        if (sum(position['kind'] in exploration.COUNTED_KINDS for position in admitted) == remaining
-                and not exploration.ablation_satisfied(window, view)
-                and not any(exploration.is_contribution_attempt(window, position) for position in admitted)):
-            raise CampaignError('last window positions must include the required contribution ablation')
     except ProtocolError as exc:
         raise CampaignError(str(exc)) from exc
 
@@ -1023,7 +1025,50 @@ def _depth_tickets(
             except ProtocolError as exc:
                 raise CampaignError(str(exc)) from exc
         tickets.append(ticket)
-    return tickets
+    # Final identities first: reservations name their initial experiment.
+    tickets = _order_tickets(tickets, round_number)
+    reservations, releases = _reservation_changes(policy, tickets, lineage)
+    try:
+        # Charge a trial copy exactly as registration will, then keep room for an
+        # outstanding contribution obligation whenever the window becomes fully committed.
+        trial = copy.deepcopy(snapshot)
+        committed = exploration.committed(exploration.register(trial, tickets, reservations, releases))
+        if (committed >= exploration.WINDOW_LIMIT and not exploration.ablation_satisfied(window, view)
+                and not any(exploration.is_contribution_attempt(window, ticket) for ticket in tickets)):
+            raise CampaignError('last window positions must include the required contribution ablation')
+    except ProtocolError as exc:
+        raise CampaignError(str(exc)) from exc
+    return tickets, reservations, releases
+
+
+def _reservation_changes(policy, tickets, lineage):
+    """Break-in reservations a first external introduction requests, and routes that release theirs.
+
+    A reservation is granted only with the route's initial experiment and only
+    once per approach across windows; the window ledger rejects a re-introduced
+    identity under another name.
+    """
+    updates = policy.get('research_updates') or {}
+    already = exploration.reserved_approaches(lineage)
+    reservations = {}
+    for approach in updates.get('approaches', []):
+        introduction = approach.get('external_introduction')
+        approach_id = approach['approach_id']
+        if not introduction or approach_id in already:
+            continue
+        initial = [t for t in tickets if t.get('approach_id') == approach_id and t['kind'] in exploration.COUNTED_KINDS]
+        if not initial:
+            continue
+        reservations[approach_id] = {'identity': exploration.identity(introduction), 'goal_id': approach['goal_id'],
+                                     'reserved': introduction['reserved_followups'],
+                                     'initial_ticket_id': initial[0]['ticket_id'],
+                                     'reason': introduction['reservation_reason']}
+    held = (lineage.get('exploration_window') or {}).get('reservations') or {}
+    ended = {t['id'] for t in updates.get('transitions', []) if t['status'] == 'ended'}
+    completed = {t['id'] for t in updates.get('transitions', []) if t['status'] in {'answered', 'achieved'}}
+    releases = sorted(approach_id for approach_id, reservation in held.items() if reservation['status'] == 'active'
+                      and (approach_id in ended or reservation.get('goal_id') in completed))
+    return reservations, releases
 
 
 def _reject_policy_overreach(
@@ -1968,7 +2013,8 @@ def register_plan(snapshot: Mapping[str, Any], work_plan: Mapping[str, Any]) -> 
             window = exploration.open_window(updated)
             if work_plan.get('exploration_window_id') not in (None, window['window_id']):
                 raise CampaignError('plan targets a different exploration window')
-            exploration.register(updated, work_plan['tickets'])
+            exploration.register(updated, work_plan['tickets'], work_plan.get('window_reservations'),
+                                 work_plan.get('window_releases', []))
             window['ablation_mechanism_ids'] = sorted(set(window['ablation_mechanism_ids']) |
                                                      set(work_plan.get('window_ablation_mechanisms', [])))
             window['ablation_required'] = bool(window['ablation_mechanism_ids'])

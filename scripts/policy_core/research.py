@@ -27,6 +27,10 @@ def evidence_revision(entry: Mapping[str, Any]) -> str:
     })
 
 
+#: Evidence-backed reasons to end a route that is still breaking in an external method.
+STOP_CATEGORIES = {'hard_constraint_unsatisfiable', 'core_mechanism_refuted', 'goal_completed', 'no_supported_adjustment'}
+
+
 class ResearchStore:
     def __init__(self, policy: Path, lineage_id: str, config: Mapping[str, Any] | None = None):
         self.policy = Path(policy)
@@ -151,6 +155,14 @@ class ResearchStore:
                 self._completion(obj, transition, evidence, catalog_version)
             elif ident in routes and status in {'answered', 'achieved'}:
                 raise ProtocolError('end an approach with a reason; assess the goal separately')
+            if ident in routes and status == 'ended' and obj.get('external_introduction'):
+                basis = transition.get('stop_basis') or {}
+                if (basis.get('category') not in STOP_CATEGORIES or not basis.get('evidence_node_ids')
+                        or set(basis['evidence_node_ids']) - set(evidence)):
+                    raise ProtocolError('ending an externally introduced route needs a stop_basis citing evidence: '
+                                        'an unsatisfiable hard constraint, a refuted core mechanism, a completed '
+                                        'goal or no supported adjustment; a low score alone does not end it')
+                obj['stop_basis'] = copy.deepcopy(basis)
             obj['status'] = status
             obj['status_reason'] = transition['reason']
             if transition.get('assessment'):

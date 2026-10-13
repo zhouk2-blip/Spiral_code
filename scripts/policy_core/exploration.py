@@ -51,10 +51,69 @@ def sync_tickets(snapshot):
             ticket.get('status') in {'completed', 'failed'} or ticket.get('completed_seeds'))
 
 
-def used(window):
-    return sum(entry['kind'] in COUNTED_KINDS and not (
+def _spends(entry):
+    """A registered improve/ablation spends a position unless cancelled before execution."""
+    return entry['kind'] in COUNTED_KINDS and not (
         entry['status'] == 'cancelled' and not entry.get('execution_started'))
-        for entry in window['tickets'].values())
+
+
+def used(window):
+    return sum(_spends(entry) for entry in window['tickets'].values())
+
+
+# -- break-in reservations ----------------------------------------------------
+#
+# The first introduction of an external method or pretrained model may hold
+# 2-3 follow-up positions for its route. They come out of the same twenty: the
+# window commits its spent positions plus every unredeemed reservation. A
+# follow-up redeems one reservation and is charged once; cancelling it before
+# execution returns the reservation while the route is active. Ending the route,
+# completing its goal or closing the window releases what is left. The method's
+# stable identity is remembered across windows, so renaming or re-introducing
+# it never earns another reservation.
+
+def identity(introduction):
+    """Stable anchors of an external method: its source URLs and model hashes."""
+    anchors = sorted({url.rstrip('/').lower() for url in introduction.get('source_urls', [])}
+                     | set(introduction.get('asset_sha256', [])))
+    if not anchors:
+        raise ProtocolError('an external introduction needs source URLs or model hashes as its identity')
+    return anchors
+
+
+def redeemed(window, reservation):
+    return [tid for tid in reservation['redeemed_ticket_ids'] if _spends(window['tickets'][tid])]
+
+
+def outstanding(window):
+    return sum(max(0, reservation['reserved'] - len(redeemed(window, reservation)))
+               for reservation in (window.get('reservations') or {}).values()
+               if reservation['status'] == 'active')
+
+
+def committed(window):
+    """Spent positions plus positions held for unredeemed break-in follow-ups."""
+    return used(window) + outstanding(window)
+
+
+def introduced_identities(lineage):
+    """Every identity that already received a reservation, in any window of the lineage."""
+    windows = [*lineage.get('exploration_history', []), lineage.get('exploration_window') or {}]
+    return {anchor: {'approach_id': approach_id, 'window_id': window.get('window_id')}
+            for window in windows for approach_id, reservation in (window.get('reservations') or {}).items()
+            for anchor in reservation['identity']}
+
+
+def reserved_approaches(lineage):
+    windows = [*lineage.get('exploration_history', []), lineage.get('exploration_window') or {}]
+    return {approach_id for window in windows for approach_id in (window.get('reservations') or {})}
+
+
+def release(window, approach_id, reason, status='released'):
+    reservation = (window.get('reservations') or {}).get(approach_id)
+    if reservation and reservation['status'] == 'active':
+        reservation.update(status=status, release_reason=reason,
+                           released_unused=max(0, reservation['reserved'] - len(redeemed(window, reservation))))
 
 
 def context(snapshot, view, lineage_id):
@@ -65,7 +124,11 @@ def context(snapshot, view, lineage_id):
     sync_tickets(state)
     window = copy.deepcopy(lineage['exploration_window'])
     window['used'] = used(window)
-    window['remaining'] = max(0, WINDOW_LIMIT - window['used'])
+    window['reserved_followups'] = {approach_id: {'reserved': r['reserved'], 'redeemed': len(redeemed(window, r)),
+                                                  'outstanding': max(0, r['reserved'] - len(redeemed(window, r))),
+                                                  'status': r['status']}
+                                    for approach_id, r in (window.get('reservations') or {}).items()}
+    window['remaining'] = max(0, WINDOW_LIMIT - committed(window))
     window['node_ids'] = sorted({entry['node_id'] for entry in window['tickets'].values()
                                 if entry.get('node_id') and entry['kind'] in COUNTED_KINDS | {'recovery'}})
     window['pending_ticket_ids'] = sorted(identity for identity, entry in window['tickets'].items()
@@ -74,22 +137,47 @@ def context(snapshot, view, lineage_id):
     return window
 
 
-def register(snapshot, tickets):
+def register(snapshot, tickets, reservations=None, releases=()):
+    """Charge new tickets and break-in reservations against the window's twenty positions."""
     window = open_window(snapshot)
     sync_tickets(snapshot)
     if window['status'] != 'open':
         raise ProtocolError('exploration window awaits reselect-anchor; no new tickets may be registered')
     if len({ticket['ticket_id'] for ticket in tickets}) != len(tickets):
         raise ProtocolError('duplicate ticket identities in window registration')
+    before = committed(window)
+    held = window.setdefault('reservations', {})
+    for approach_id in releases:
+        release(window, approach_id, 'its route ended or its goal was completed')
     new = [ticket for ticket in tickets if ticket['ticket_id'] not in window['tickets']]
-    added = sum(ticket['kind'] in COUNTED_KINDS for ticket in new)
-    if used(window) + added > WINDOW_LIMIT:
-        raise ProtocolError(f'exploration window has {WINDOW_LIMIT - used(window)} remaining positions; requested {added}')
     for ticket in new:
-        identity = ticket['ticket_id']
-        window['tickets'][identity] = copy.deepcopy(ticket)
+        identity_ = ticket['ticket_id']
+        window['tickets'][identity_] = copy.deepcopy(ticket)
         if ticket['kind'] in COUNTED_KINDS:
-            window['registered_ticket_ids'].append(identity)
+            window['registered_ticket_ids'].append(identity_)
+    known = introduced_identities(selected_lineage(snapshot))
+    for approach_id, request in sorted((reservations or {}).items()):
+        if approach_id in held:
+            continue
+        clash = sorted(set(request['identity']) & set(known))
+        if clash:
+            earlier = known[clash[0]]
+            raise ProtocolError(f"external method {clash[0]} already received its break-in reservation under "
+                                f"approach {earlier['approach_id']} in window {earlier['window_id']}; renaming or "
+                                "re-introducing it does not grant another")
+        if request['reserved'] not in (2, 3) or request['initial_ticket_id'] not in {t['ticket_id'] for t in new}:
+            raise ProtocolError('a break-in reservation holds 2-3 follow-ups and registers with its initial experiment')
+        held[approach_id] = {**copy.deepcopy(request), 'approach_id': approach_id,
+                             'redeemed_ticket_ids': [], 'status': 'active'}
+    for ticket in new:
+        reservation = held.get(ticket.get('approach_id'))
+        if (ticket['kind'] in COUNTED_KINDS and reservation and reservation['status'] == 'active'
+                and ticket['ticket_id'] != reservation['initial_ticket_id']
+                and len(redeemed(window, reservation)) < reservation['reserved']):
+            reservation['redeemed_ticket_ids'].append(ticket['ticket_id'])
+    if committed(window) > WINDOW_LIMIT:
+        raise ProtocolError(f'exploration window has {WINDOW_LIMIT - before} remaining positions after '
+                            f'reserved break-in follow-ups; requested {committed(window) - before}')
     return window
 
 
@@ -261,6 +349,11 @@ def paired_comparison(snapshot, view, node_id, anchor_id):
 def finish_window(snapshot, shortlist, outcome):
     lineage = selected_lineage(snapshot)
     window = lineage['exploration_window']
+    sync_tickets(snapshot)
+    for approach_id in sorted(window.get('reservations') or {}):
+        release(window, approach_id, 'the exploration window closed', status='settled_at_close')
+    window['reservation_settlement'] = {approach_id: r.get('released_unused', 0)
+                                        for approach_id, r in (window.get('reservations') or {}).items()}
     window.update(status='closed', closed_round=snapshot['round'], selected_anchor=lineage['anchor'])
     lineage.setdefault('exploration_history', []).append(copy.deepcopy(window))
     barren = lineage['anchor'] == window['anchor'] and not (set(shortlist['candidates']) - {window['anchor']})

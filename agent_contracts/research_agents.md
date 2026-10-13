@@ -420,7 +420,15 @@ with result citations, interpretation, obstacle, concrete change, expected
 observable and falsifier, a `constraint_basis` explaining why the hard
 constraints can be met, plus true `testable_adjustment` and
 `hard_constraints_satisfied`. Stop refuted or unsupported routes. A `recovery`
-position applies only to a technical failure that left the mechanism untested. Read
+position applies only to a technical failure that left the mechanism untested.
+A first external method or pretrained model records `external_introduction`
+(stable source URLs/model hashes, basis, adaptation issues, current capability,
+discriminating questions, observables, stop conditions and 2-3 reserved
+follow-ups) on its approach. Reservations come out of the window's twenty,
+redeem once per follow-up, return on unstarted cancellation, and release when the
+route ends, its goal completes or the window closes. Renaming or re-introducing
+never resets them. Ending such a route needs a `stop_basis` citing evidence; a low
+score alone is not one. Round goals need not be framed as bottlenecks. Read
 `docs/exploration-windows.md` for exact fields, counting and boundary handshakes.
 
 Stagnation (`no new supported learning or performance progress`) or a recorded

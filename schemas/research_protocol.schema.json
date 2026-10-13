@@ -2607,6 +2607,8 @@
         "exploration_window_id": {"type": "integer", "minimum": 1},
         "window_ablation_mechanisms": {"type": "array", "items": {"type": "string"}},
         "window_ablation_requires_target": {"type": "boolean"},
+        "window_reservations": {"type": "object"},
+        "window_releases": {"type": "array", "items": {"type": "string"}},
         "run_tag": {
           "type": "string",
           "minLength": 1
@@ -3402,6 +3404,23 @@
         "reason"
       ],
       "properties": {
+        "external_introduction": {
+          "type": "object", "additionalProperties": false,
+          "description": "The first introduction of an external literature method or pretrained model, and its bounded break-in plan.",
+          "required": ["source_urls", "basis", "adaptation_issues", "current_capability", "discriminating_questions", "observables", "stop_conditions", "reserved_followups", "reservation_reason"],
+          "properties": {
+            "source_urls": {"type": "array", "items": {"type": "string", "pattern": "^https://", "minLength": 12}},
+            "asset_sha256": {"type": "array", "items": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+            "basis": {"type": "string", "minLength": 20},
+            "adaptation_issues": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 10}},
+            "current_capability": {"type": "string", "minLength": 20},
+            "discriminating_questions": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 10}},
+            "observables": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 5}},
+            "stop_conditions": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 10}},
+            "reserved_followups": {"enum": [2, 3]},
+            "reservation_reason": {"type": "string", "minLength": 20}
+          }
+        },
         "approach_id": {
           "type": "string",
           "minLength": 1
@@ -3579,6 +3598,16 @@
               "reason"
             ],
             "properties": {
+              "stop_basis": {
+                "type": "object", "additionalProperties": false,
+                "description": "Required to end an approach that holds a break-in reservation; a low score alone is not a stop basis.",
+                "required": ["category", "evidence_node_ids", "reason"],
+                "properties": {
+                  "category": {"enum": ["hard_constraint_unsatisfiable", "core_mechanism_refuted", "goal_completed", "no_supported_adjustment"]},
+                  "evidence_node_ids": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/node_id"}},
+                  "reason": {"type": "string", "minLength": 20}
+                }
+              },
               "id": {
                 "type": "string",
                 "minLength": 1
@@ -4730,6 +4759,8 @@
         "ablation_required": {"type": "boolean"},
         "ablation_mechanism_ids": {"type": "array", "items": {"type": "string"}},
         "ablation_requires_target": {"type": "boolean"},
+        "reservations": {"type": "object", "description": "Break-in reservations for externally introduced methods, keyed by approach_id."},
+        "reservation_settlement": {"type": ["object", "null"]},
         "closed_round": {"type": "integer", "minimum": 0},
         "selected_anchor": {"$ref": "#/$defs/node_id"}
       }

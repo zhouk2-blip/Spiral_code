@@ -96,6 +96,37 @@ Recovery is different: it repairs a technical failure that left the mechanism
 untested, never a refuted mechanism. Trusted code binds the original intent and
 signature, with at most two recovery registrations per failed original node.
 
+### Round goals and external break-in
+
+Set each round's goal from the whole campaign: results, score trends, findings
+and open opportunities. A goal may be performance, a mechanism check, model
+adaptation, an alternative method or an integration problem; it need not be a
+bottleneck. Keep using `policy_summary`, `portfolio`, goals and approaches. A due
+`bottleneck_review` still comes first.
+
+When a position first introduces an external literature method or pretrained
+model, record `external_introduction` on its existing approach in
+`research_updates`: `source_urls` and/or `asset_sha256` (its stable identity),
+`basis`, `adaptation_issues`, `current_capability`, `discriminating_questions`,
+`observables`, `stop_conditions`, `reserved_followups` (2 or 3) and
+`reservation_reason`. The initial position carries that `approach_id`. The window
+then holds the reserved follow-ups out of its twenty: the initial node and every
+reservation must fit, together with an outstanding contribution ablation, and
+other routes cannot use reserved capacity. A follow-up with the same `approach_id`
+redeems one reservation; one cancelled before execution returns it. Renaming,
+re-introducing or rebuilding the approach never earns another reservation, and a
+new window does not grant one again. Once tasks settle, schedule the unredeemed
+follow-ups that evidence supports first; each still needs a testable
+`continuation`, and without direct evidence perform a review first.
+
+A low first score, or a node below the Anchor bar, does not end the route alone.
+End an externally introduced route only with a transition `stop_basis` whose
+`category` is `hard_constraint_unsatisfiable`, `core_mechanism_refuted`,
+`goal_completed` or `no_supported_adjustment`, citing `evidence_node_ids`. Ending
+the route or completing its goal releases unused reservations, and so does closing
+the window. Further investment after the reservations needs new evidence. Recovery
+is counted separately.
+
 ## What to do
 
 1. Read the Anchor's evidence and global family navigation. Expand mechanisms

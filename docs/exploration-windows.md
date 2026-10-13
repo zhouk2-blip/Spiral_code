@@ -24,6 +24,26 @@ including smoke. Repeated smoke/debug attempts on that ticket add no positions.
 Replication, baseline, replicas within a node, historical reuse, and in-ticket
 debugging do not spend positions. Oracle use continues to be accounted separately.
 
+### Break-in reservations
+
+The first introduction of an external literature method or pretrained model may
+reserve 2-3 follow-up positions for its route, declared as `external_introduction`
+on the existing approach and registered with the initial experiment. The window
+commits its spent positions plus every unredeemed reservation (`remaining` is
+twenty minus both). Registration is refused when the initial node, its
+reservations and an outstanding contribution ablation do not fit. Other routes
+cannot use reserved capacity. A route follow-up redeems a reservation and is
+charged once; replaying a registration charges nothing; cancellation before
+execution returns the reservation while the route is active; a failure stays
+spent. Ending the route (with an evidence-backed `stop_basis`), completing its
+goal or closing the window releases what is left, recorded as
+`reservation_settlement` in the window history. The identity (source URLs and
+model hashes) is remembered across windows, so renaming, re-introducing or
+rebuilding the approach earns nothing new. The window shows
+`reserved_followups` per approach. This plan and budget live on the approach and
+in the window ledger; there is no separate scheduler. Approaches exist when the
+catalog is enabled; without one, positions carry no approach and no reservation.
+
 Recovery nodes do not spend the twenty positions. At most two may be registered
 against an original failed node, across windows and recovery chains. Recovery
 applies only to a technical failure that left the mechanism untested: a failed
