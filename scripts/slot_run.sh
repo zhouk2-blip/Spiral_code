@@ -58,6 +58,9 @@ if [ -s "$node_wheelhouse/manifest.json" ]; then
 fi
 "$evaluator_py" scripts/wheelhouse.py verify-lock "$candidate_staging/requirements.lock" \
   "${wheelhouse_args[@]}" >/dev/null
+# Models and dependencies introduced relative to the code Parent must be
+# registered and reviewed before anything is sealed or evaluated.
+"$evaluator_py" -B scripts/slot_receipts.py check --slot "$N" --run-tag "$run_tag" --seed "$seed" --ready --changes >/dev/null
 if [ "$mode" != --smoke ]; then
   "$evaluator_py" scripts/candidate_snapshot.py "$WT" "$stage" "$repo/.candidate-assets"
 fi

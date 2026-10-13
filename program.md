@@ -289,7 +289,9 @@ In Research in Depth, the selected lineage is the starting algorithm and ancestr
 The Agent may change or replace its method from observed bottlenecks, retaining
 single-Parent history and lifetime investment. Literature review is triggered by
 stagnation, a progress blocker, a literature-based portfolio position, method
-change or new external assets/dependencies. Stagnation requires a planning
+change or external assets/dependencies introduced relative to the code Parent.
+`slot_run.sh` rechecks the actual Candidate before sealing; an unregistered model
+added during apply stops the run until a revised intent is bound. Stagnation requires a planning
 `bottleneck_review` first; mapped positions inherit it and improve can reuse its
 id/path. New reviews record basis, exact adoptions and deviations. Iterative Review and structured continuation bound multi-step research
 inside the shared window; there is no literature-specific follow-up count. See the improve/search_policy

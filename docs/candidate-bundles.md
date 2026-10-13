@@ -26,8 +26,26 @@ official releases and implementations. Otherwise review is optional. A supplied
 - `conclusion`: what to adopt, adapt or reject, and why the conditions fit.
 
 An empty source list is valid after a real search with no useful findings. Never
-invent citations. A reused review names a recorded node or the ticket's frozen
-`search_policy_review` and explains continued applicability. Literature/mixed
+invent citations. A reused review names the node that actually holds a recorded
+review, or the ticket's frozen `search_policy_review`. The system reads cited
+nodes from the evidence index and offers the nearest review on the Parent's code
+ancestry as `inherited_literature`; missing records, review-less nodes and cyclic
+ancestry are refused. A reused review carries only the cited reviews' sources, and
+each adoption states its `applicability` to the current node, because a historical
+source proves only that the source exists.
+
+New models and dependencies are measured against the actual code Parent's
+archived bundle (`parent_changes`), never against the lineage: a model a sibling
+used is still introduced on this branch. Models are compared by name, content,
+purpose and provenance (added, replaced, reconfigured, renamed, removed);
+declarations are compared with declarations and locks with locks. Added,
+replaced or re-purposed models, new or re-specified declarations and newly locked
+packages need the review; removals, renames and lock version drift do not. The
+intent registers what it introduces in `new_assets` and `new_dependencies`. The
+same rule runs at binding and, through `slot_receipts.py check --changes`, before
+the Candidate is sealed, so apply cannot add an unregistered model. Cached weights
+(`cached_assets`) and other branches' use (`lineage_asset_uses`) are reusable
+evidence, not a substitute for the Parent comparison. Literature/mixed
 basis requires an adoption; internal-evidence basis requires empty adoptions and
 `internal_evidence_reason`. Historical intents remain readable without new fields.
 

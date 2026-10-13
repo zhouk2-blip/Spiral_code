@@ -46,7 +46,8 @@ perform Iterative Review before proposing the next experiment. Retain B1/B3:
 bottleneck-triggered reviews, exact basis/adoptions/deviations and frozen planning
 review reuse. A paper is not automatic permission to continue. There is no
 literature-specific two-follow-up allowance; continuation and the shared window
-budget govern bounded iteration. Legacy follow-up fields remain readable.
+budget govern bounded iteration. `literature_follow_up` is no longer part of the
+intent contract; no recorded node uses it.
 
 ## Closing and selection
 

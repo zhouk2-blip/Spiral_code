@@ -112,7 +112,10 @@ seed panel, or any evaluator internal.
   a progress blocker, a literature-based position, a method change or new external
   assets/dependencies. Other intents may omit it; supplied reviews are validated.
   Reviews record actual queries, sources, applicability, basis, adopted elements
-  and deviations, or reuse a recorded node/planning review. Internal-evidence
+  and deviations, or reuse the review a cited node actually holds (or the frozen
+  planning review) and state its current applicability. Introduced models and
+  dependencies are measured against the code Parent at binding and before the
+  seal, and the intent registers them. Internal-evidence
   basis requires empty adoptions and a reason. A confirmed literature/mixed recipe
   may continue with an evidence-backed structured continuation inside the shared
   exploration window. No literature-specific follow-up limit applies. If no

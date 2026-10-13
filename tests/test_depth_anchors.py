@@ -126,7 +126,7 @@ class DepthAnchorTest(unittest.TestCase):
             intent = fixtures.intent()
             intent.pop('literature_review')
             with self.assertRaisesRegex(ProtocolError, 'assets/dependencies require a literature_review'):
-                graph_policy._check_candidate_literature(paths, self.snapshot, ticket, intent)
+                graph_policy.check_candidate_changes(paths, self.snapshot, ticket, intent)
 
     def test_development_refuses_retired_trial_actions_and_keeps_its_contract(self):
         a = self.add_node(2)

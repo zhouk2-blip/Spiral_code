@@ -23,7 +23,7 @@ def node_summary(node: Mapping[str, Any], limit: int = 500) -> dict[str, Any]:
         summary['literature_review'] = copy.deepcopy(intent['literature_review'])
     if intent.get('method_change'):
         summary['method_change'] = copy.deepcopy(intent['method_change'])
-    for key in ('declared_parameters', 'literature_follow_up', 'continuation'):
+    for key in ('declared_parameters', 'continuation'):
         if intent.get(key):
             summary[key] = copy.deepcopy(intent[key])
     summary['research_intent'] = excerpt({k: intent[k] for k in ('mechanism', 'observed_bottleneck',

@@ -239,6 +239,11 @@ class LiteratureContractTest(unittest.TestCase):
         self.context['search_policy_review'] = review
         payload = fixtures.intent(literature_review=fixtures.literature_review())
         payload['literature_review'].update(status='reused', queries=[])
+        payload['literature_review']['source_review_refs'] = [review['review_id']]
+        with self.assertRaisesRegex(ProtocolError, 'applicability'):
+            agents.validate('improve', payload, self.context)
+        payload['literature_review']['adoptions'][0]['applicability'] = (
+            'The current Parent shows the same unconverged proposals this source addresses.')
         for reference in (review['review_id'], review['path']):
             payload['literature_review']['source_review_refs'] = [reference]
             agents.validate('improve', payload, self.context)

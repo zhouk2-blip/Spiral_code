@@ -48,6 +48,7 @@ from scripts.policy_core import (  # noqa: E402
     close_recovery,
     site_publication,
     transactions,
+    bundle_changes,
 )
 
 
@@ -483,8 +484,9 @@ def agent_context(paths, snapshot, ticket, role, ledger, view, *, node_id=None):
         if ticket.get(key):
             result[key] = ticket[key]
     if result['allow_method_replacement']:
-        result.update(_external_additions(paths, ticket, view))
+        result.update(_parent_changes(paths, ticket, view))
         result['require_literature_review'] = literature.review_required({}, result)
+        result['inherited_literature'] = literature.inherited_review(ticket.get('parent_node_id'), result)
     result['require_layered_evidence'] = bool(ticket.get('catalog_version') and ticket['kind'] in INTENT_ROLE and role == 'analyze')
     if role in {'analyze', 'molecular'}:
         parent_id = result['comparison_parent_id']
@@ -531,45 +533,52 @@ def agent_context(paths, snapshot, ticket, role, ledger, view, *, node_id=None):
     return result
 
 
-def _external_additions(paths, ticket, view):
-    """Read candidate declarations against the archived lineage repertoire."""
+def _parent_changes(paths, ticket, view):
+    """Model and dependency changes of the slot's Candidate against its actual code Parent.
+
+    Lineage history only reports which other nodes already carry an introduced
+    model and whether its weights are cached; neither makes it pre-existing here.
+    """
     slot = ticket.get('slot')
     if slot is None:
         return {}
     candidate = paths.repo / '.worktrees' / f'slot-{int(slot)}'
-
-    def declarations(directory):
-        assets = read_json(directory / 'assets.json', {}).get('assets', [])
-        identities = {asset['sha256'] for asset in assets}
-        dependencies = set()
-        for filename in ('requirements.in', 'requirements.lock'):
-            path = directory / filename
-            if path.is_file():
-                dependencies.update(line.split('#', 1)[0].strip() for line in path.read_text().splitlines()
-                                    if line.split('#', 1)[0].strip())
-        return identities, dependencies
-
-    assets, dependencies = declarations(candidate)
-    known_assets, known_dependencies = set(), set()
-    for node_id, node in view['nodes'].items():
-        if node.get('lineage_id') == ticket['lineage_id']:
-            node_assets, node_dependencies = declarations(paths.run / 'nodes' / node_id)
-            known_assets.update(node_assets)
-            known_dependencies.update(node_dependencies)
-    return {'new_assets': sorted(assets - known_assets), 'new_dependencies': sorted(dependencies - known_dependencies)}
+    parent = paths.run / 'nodes' / str(ticket.get('parent_node_id') or '')
+    changes = bundle_changes.parent_changes(candidate, parent if ticket.get('parent_node_id') and parent.is_dir() else None)
+    new_assets, new_dependencies = bundle_changes.introduced(changes)
+    introduced = changes['assets']['added'] + changes['assets']['replaced']
+    return {'parent_changes': changes, 'new_assets': new_assets, 'new_dependencies': new_dependencies,
+            'lineage_asset_uses': bundle_changes.lineage_uses(paths.run, view, ticket['lineage_id'], changes,
+                                                              exclude={ticket.get('parent_node_id')}),
+            'cached_assets': sorted(entry['name'] for entry in introduced if entry.get('sha256')
+                                    and (paths.repo / '.candidate-assets/objects' / entry['sha256']).is_dir())}
 
 
-def _check_candidate_literature(paths, snapshot, ticket, intent):
+def check_candidate_changes(paths, snapshot, ticket, intent, view=None):
+    """One rule at intent binding and before formal evaluation.
+
+    In Research in Depth an improve Candidate that introduces a model or a
+    dependency relative to its code Parent needs a valid literature review, and
+    its bound intent must register what it introduces. Apply cannot add a model
+    that planning never registered; removal alone triggers nothing.
+    """
     if ticket['stage'] != 'research_in_depth' or ticket['kind'] != 'improve':
-        return
-    view = paths.ledger().view('campaign', snapshot)
-    additions = _external_additions(paths, ticket, view)
-    if additions.get('new_assets') or additions.get('new_dependencies'):
-        review = (intent or {}).get('literature_review')
-        if not review:
-            raise ProtocolError('new Candidate assets/dependencies require a literature_review before evaluation')
-        literature.check_review(review, {'search_policy_review': ticket.get('search_policy_review'),
-            'evidence_view': view}, set(view['nodes']))
+        return None
+    view = view or paths.ledger().view('campaign', snapshot)
+    changes = _parent_changes(paths, ticket, view)
+    if not changes or not (changes['new_assets'] or changes['new_dependencies']):
+        return changes
+    review = (intent or {}).get('literature_review')
+    if not review:
+        raise ProtocolError('new Candidate assets/dependencies require a literature_review before evaluation')
+    literature.check_review(review, {'search_policy_review': ticket.get('search_policy_review'),
+                                     'evidence_view': view}, set(view['nodes']))
+    missing = bundle_changes.unregistered(changes['parent_changes'], intent)
+    if missing:
+        raise ProtocolError(f'Candidate introduces {missing} that the bound intent does not register in '
+                            'new_assets/new_dependencies; return to planning and bind a revised intent '
+                            'before formal evaluation')
+    return changes
 
 
 def molecular_digest(
@@ -1005,6 +1014,7 @@ class IntentHandoff(Handoff):
         if (handoffs.formal_evaluation_started(paths, ticket)
                 and canonical_hash(ticket.get('research_intent')) != canonical_hash(intent)):
             raise ProtocolError('cannot change the registered intent after evaluation evidence exists')
+        check_candidate_changes(paths, snapshot, ticket, intent)
         return {'research_intent': intent, 'mechanism_ids': mechanism_ids, 'role': role,
                 'result': {'ticket_id': ticket['ticket_id'], 'research_intent': intent}}
 
@@ -1261,7 +1271,7 @@ def _assemble(paths, slot):
         intent = target.get("research_intent")
     if intent is None:
         raise ProtocolError(f"ticket {ticket['ticket_id']} has no bound Research Intent")
-    _check_candidate_literature(paths, snapshot, ticket, intent)
+    check_candidate_changes(paths, snapshot, ticket, intent)
     analysis, _ = handoffs.report(paths, ticket, 'analyze')
     molecular, _ = handoffs.report(paths, ticket, 'molecular')
     result = execution.completed_result(
@@ -1313,7 +1323,7 @@ def record_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, 
         target = read_json(paths.root / 'nodes' / f'{reused_node(ticket)}.json', {})
         intent = ticket.get('research_intent') or target.get('research_intent')
         result = handoffs.validate_result(paths, snapshot, ticket, result, intent, frozen)
-        _check_candidate_literature(paths, snapshot, ticket, intent)
+        check_candidate_changes(paths, snapshot, ticket, intent)
         if result.get('role') != execution._node_role(ticket):
             raise ProtocolError('result role differs from the frozen intervention')
 

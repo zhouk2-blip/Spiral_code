@@ -16,7 +16,7 @@ from scripts.policy_core import handoffs
 from evaluation_contract import EvaluationContractError, validate_candidate_evaluation_payload
 
 
-def inspect_slot(repo, run_tag, slot, *, seed=None, exit_code=None, ticket_id=None, ready=False):
+def inspect_slot(repo, run_tag, slot, *, seed=None, exit_code=None, ticket_id=None, ready=False, changes=False):
     paths = gp.Paths(repo.resolve(), run_tag)
     with gp.campaign_lock(paths):
         snapshot = gp.load_snapshot(paths)
@@ -28,6 +28,9 @@ def inspect_slot(repo, run_tag, slot, *, seed=None, exit_code=None, ticket_id=No
             raise ProtocolError('seed is outside the frozen ticket panel')
         if ready and ticket['kind'] in gp.INTENT_ROLE and not ticket.get('research_intent'):
             raise ProtocolError('bind the Research Intent before evaluating this ticket')
+        if changes:
+            # The last check before sealing: actual Candidate files, same rule as binding.
+            gp.check_candidate_changes(paths, snapshot, ticket, ticket.get('research_intent'))
         if exit_code is None:
             return reserved
         if seed is None or not 0 <= exit_code <= 255:
@@ -74,12 +77,14 @@ def main():
     parser.add_argument('--exit-code', type=int)
     parser.add_argument('--ticket')
     parser.add_argument('--ready', action='store_true', help='Require the intent before launching evaluation.')
+    parser.add_argument('--changes', action='store_true',
+                        help='Check introduced models/dependencies against the code Parent before sealing.')
     args = parser.parse_args()
     if args.command == 'parse' and args.exit_code is None:
         parser.error('parse requires --exit-code')
     result = inspect_slot(args.repo, args.run_tag, args.slot, seed=args.seed,
                           exit_code=args.exit_code if args.command == 'parse' else None,
-                          ticket_id=args.ticket, ready=args.ready)
+                          ticket_id=args.ticket, ready=args.ready, changes=args.changes)
     print(json.dumps(result, indent=2))
 
 

@@ -460,6 +460,7 @@
                   "source_url": {"type": "string", "pattern": "^https://", "minLength": 12},
                   "borrowed_element": {"type": "string", "minLength": 10},
                   "implementation_change": {"type": "string", "minLength": 10},
+                  "applicability": {"type": "string", "minLength": 20},
                   "deviations": {"type": "array", "items": {
                     "type": "object", "additionalProperties": false,
                     "required": ["paper_setting", "adopted_setting", "reason"],
@@ -489,19 +490,6 @@
         "new_assets": {"type": "array", "items": {"type": "string", "minLength": 1}},
         "new_dependencies": {"type": "array", "items": {"type": "string", "minLength": 1}},
         "declared_parameters": {"type": "object", "additionalProperties": {"type": ["string", "number", "boolean"]}},
-        "literature_follow_up": {
-          "type": "object", "additionalProperties": false,
-          "required": ["source_node_id", "change_type", "adopted_setting", "rationale"],
-          "properties": {
-            "source_node_id": {"$ref": "#/$defs/node_id"},
-            "change_type": {"enum": ["restore_deviation", "adjust_parameter"]},
-            "adoption_index": {"type": "integer", "minimum": 0},
-            "deviation_index": {"type": "integer", "minimum": 0},
-            "parameter": {"type": "string", "minLength": 1},
-            "adopted_setting": {"type": "string", "minLength": 1},
-            "rationale": {"type": "string", "minLength": 20}
-          }
-        },
         "mechanism_ids": {
           "type": "array",
           "items": {

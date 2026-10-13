@@ -97,12 +97,17 @@ alone is not an implementation blocker.
 In Research in Depth, require `literature_review` when stagnation or a progress
 blocker is recorded, the ticket has `literature_basis`, or the intervention has
 `method_change`, new external assets or dependencies. Declare planned additions
-in `new_assets` and `new_dependencies`; actual bundle additions are also checked.
+in `new_assets` and `new_dependencies`. Introduced models and dependencies are
+measured against the actual code Parent, not the lineage: a sibling's model is
+new on this branch, a changed purpose counts, and removal alone needs no search.
+The same rule checks the plan at binding and the actual files before sealing.
 Otherwise review is optional, and any provided review is validated. It records
 `status` (`searched` or `reused`), actual `queries`, `sources` (title, HTTPS URL,
-finding, applicability), `source_node_ids` and `conclusion`. Reuse cites recorded
-node reviews or the frozen `search_policy_review` id/path in `source_review_refs`
-and explains why its conditions still fit. Empty search results are honest evidence.
+finding, applicability), `source_node_ids` and `conclusion`. Reuse cites the node
+that actually holds a recorded review, read from the evidence index and found along
+code ancestry when the Parent has none, or the frozen `search_policy_review` id/path
+in `source_review_refs`. It carries only those reviews' sources, and each adoption
+states its `applicability` here. Empty search results are honest evidence.
 
 New reviews require `basis` and `adoptions`. A `literature` or `mixed` basis
 requires at least one adoption: `source_url` matching a source, `borrowed_element`,
@@ -115,9 +120,10 @@ against implementation and observed activation, distinguishing it from score gai
 Before each improvement determine whether evidence supports a specific testable
 change. Otherwise perform Iterative Review using B1/B3 basis, adoptions and
 deviations. Literature origin is not permission to continue. There is no
-literature-specific follow-up count; preserve the ticket's `continuation` in the
-intent and use the shared 20-position window. Stop a refuted mechanism or an
-unsupported adjustment. Continue/stop the existing research_state approach.
+literature-specific follow-up contract (`literature_follow_up` is refused); preserve
+the ticket's `continuation` in the intent and use the shared 20-position window.
+Stop a refuted mechanism or an unsupported adjustment. Continue/stop the existing
+research_state approach.
 Recovery is different: reuse the exact original bound intent and signature,
 with at most two recovery registrations per failed original node.
 
