@@ -9,6 +9,7 @@ from . import canonical_hash, read_json
 from .catalog import CatalogStore, contribution_status, excerpt, settings, resolve_reference
 from .research import ResearchStore
 from . import catalog_maintenance as maintenance
+from . import knowledge
 
 
 def node_summary(node: Mapping[str, Any], limit: int = 500) -> dict[str, Any]:
@@ -153,6 +154,8 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
         # accessible at the indexed original observation and published artifacts.
         for brief, original in zip(context['new_observations'], raw.get('new_observations', [])):
             brief['research_intent'] = original.get('research_intent')
+            # Curate cites Analyze by default; it revises an interpreted claim explicitly.
+            brief['analysis_interpreted'] = bool((original.get('activation_evidence') or {}).get('evidence_interpretation'))
     selected = [nid for nid in dict.fromkeys(selected) if nid in nodes]
     cluster_ids = {(view.get('observations', {}).get(nid) or {}).get('cluster_id') for nid in selected}
     context['evidence_view'] = {
@@ -206,7 +209,8 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
     ordered_handoffs = sorted(handoffs.items(), key=lambda pair: (
         not bool(set(pair[1].get('source_node_ids', [])) & set(selected)),
         -(pair[1].get('source', {}).get('round') or 0), pair[0]))
-    context['handoff'] = {k: excerpt(v, 700) for k, v in ordered_handoffs[:config['context_related_nodes']]}
+    # Planning reads one finding record per ID, whatever shape history stored it in.
+    context['handoff'] = {k: excerpt(knowledge.as_finding(k, v), 700) for k, v in ordered_handoffs[:config['context_related_nodes']]}
     context['evidence_index']['handoff_ids'] = sorted(handoffs)
     if parent in nodes:
         context['parent_intent'] = nodes[parent].get('research_intent')

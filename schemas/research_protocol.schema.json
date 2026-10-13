@@ -1692,10 +1692,25 @@
       "description": "Curate output. It summarises evidence and cannot change selection state.",
       "additionalProperties": false,
       "required": [
-        "cluster_updates",
         "saturation"
       ],
       "properties": {
+        "findings": {
+          "type": "array",
+          "description": "Cross-experiment findings, one record each; planning cites their IDs.",
+          "items": {"type": "object", "additionalProperties": false,
+            "required": ["kind", "content", "source_node_ids", "conditions", "status"],
+            "properties": {
+              "finding_id": {"type": "string", "pattern": "^h-[0-9a-f]{16}$"},
+              "kind": {"enum": ["lesson", "open_question", "removable_mechanism"]},
+              "content": {"type": "string", "minLength": 10},
+              "source_node_ids": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/node_id"}},
+              "conditions": {"type": "array", "items": {"type": "string", "minLength": 1}},
+              "status": {"enum": ["open", "addressed", "superseded"]},
+              "mechanism_ids": {"type": "array", "items": {"type": "string", "minLength": 1}},
+              "reason": {"type": "string", "minLength": 1}
+            }}
+        },
         "cluster_updates": {
           "type": "array",
           "items": {
@@ -3201,6 +3216,8 @@
         "scope"
       ],
       "properties": {
+        "finding_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^h-[0-9a-f]{16}$"},
+          "description": "Curate findings this research object answers or builds on."},
         "goal_id": {
           "type": "string",
           "minLength": 1
@@ -3414,6 +3431,8 @@
         "reason"
       ],
       "properties": {
+        "finding_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^h-[0-9a-f]{16}$"},
+          "description": "Curate findings this research object answers or builds on."},
         "external_introduction": {
           "type": "object", "additionalProperties": false,
           "description": "The first introduction of an external literature method or pretrained model, and its bounded break-in plan.",
@@ -3778,6 +3797,21 @@
         "reason"
       ],
       "properties": {
+        "revisions": {
+          "type": "array",
+          "description": "Explicit revisions of a node's Analyze claim in the catalog view; the node report is unchanged.",
+          "items": {"type": "object", "additionalProperties": false,
+            "required": ["node_id", "layer", "previous_status", "revised", "evidence", "reason", "conditions"],
+            "properties": {
+              "node_id": {"$ref": "#/$defs/node_id"},
+              "layer": {"enum": ["execution", "direct_behavior", "downstream_behavior", "score", "contribution"]},
+              "previous_status": {"type": "string", "minLength": 1},
+              "revised": {"$ref": "#/$defs/evidence_claim"},
+              "evidence": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+              "reason": {"type": "string", "minLength": 20},
+              "conditions": {"type": "array", "items": {"type": "string", "minLength": 1}}
+            }}
+        },
         "reason": {
           "type": "string",
           "minLength": 1

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from . import ProtocolError, canonical_hash, read_json, utc_now, write_json
-from . import agents, contexts, catalog_maintenance as maintenance
+from . import agents, contexts, knowledge, catalog_maintenance as maintenance
 from .catalog import CatalogStore, settings
 
 
@@ -116,18 +116,13 @@ def finish_round(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str, A
     # used in their provenance paths, including an explicit empty handoff map.
     review = copy.deepcopy(report.get('catalog_review') or {})
     review.setdefault('reason', f"Incremental Curate ingestion at round {snapshot['round']}")
-    handoffs = {}
-    for kind in ('open_questions', 'removable_mechanisms', 'lessons'):
-        for item in report.get(kind, []):
-            identity = {k: v for k, v in item.items() if k not in {'status', 'reason', 'handoff_id'}} if isinstance(item, dict) else item
-            key = (item.get('handoff_id') if isinstance(item, dict) else None) or 'h-' + canonical_hash({'kind': kind, 'item': identity})[:16]
-            handoffs[key] = {'kind': kind, 'content': item,
-                'status': item.get('status', 'open') if isinstance(item, dict) else 'open',
-                'source_node_ids': (item.get('source_node_ids') or item.get('node_ids') or []) if isinstance(item, dict) else [],
-                'source': {'round': snapshot['round'], 'curate_hash': canonical_hash(report),
-                           'path': 'policy/catalog/curate/' + canonical_hash(report) + '.json'},
-                'when_to_read': 'Use in next planning and progress review; preserve applicability conditions.'}
-    review.setdefault('handoffs', {}).update(handoffs)
+    # One finding record per lesson, open question or removable mechanism; the
+    # planning handoff is a view of these records, cited by the same IDs.
+    findings = {identifier: {**finding, 'source': {'round': snapshot['round'], 'curate_hash': canonical_hash(report),
+                                                   'path': 'policy/catalog/curate/' + canonical_hash(report) + '.json'},
+                             'when_to_read': 'Use in next planning and progress review; preserve applicability conditions.'}
+                for identifier, finding in knowledge.findings_from_report(report).items()}
+    review.setdefault('handoffs', {}).update(findings)
     # A retry after semantic review must not reapply the older incremental
     # interpretation over the reviewer's newer conclusion.
     receipt_path = store.root / 'ingestions' / (canonical_hash({'round': snapshot['round'], 'report': report}) + '.json')

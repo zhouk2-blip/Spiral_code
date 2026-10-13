@@ -429,19 +429,30 @@ def _check_curate(payload: Mapping[str, Any], context: Mapping[str, Any]) -> Non
             "cannot select an Anchor, close a Layer, or modify a score"
         )
     offered = {str(item["node_id"]) for item in (context.get("new_observations") or [])}
-    if offered and (context.get('catalog') or {}).get('version'):
+    managed = bool((context.get('catalog') or {}).get('version'))
+    if not managed and 'cluster_updates' not in payload:
+        raise AgentContractError('without a catalog, Mechanism Clusters remain the knowledge record; return cluster_updates')
+    review = payload.get('catalog_review') or {}
+    interpreted = {str(item['node_id']) for item in (context.get('new_observations') or []) if item.get('analysis_interpreted')}
+    replaced = sorted(set(review.get('interpretations') or {}) & interpreted)
+    if replaced:
+        raise AgentContractError(f'nodes {replaced} already carry an Analyze interpretation; cite it, or change a '
+                                 'claim through catalog_review.revisions with the evidence and reason')
+    if {revision['node_id'] for revision in review.get('revisions', [])} - (_known_nodes(context) | offered):
+        raise AgentContractError('Curate revises unknown nodes')
+    if offered and managed:
         review = payload.get('catalog_review') or {}
         receipts = (review.get('coverage') or {}).get('nodes', {})
         if offered - set(receipts):
             raise AgentContractError('catalog-enabled Curate must record processing coverage for every new node')
     known = _known_nodes(context) | offered
-    for kind in ('lessons', 'open_questions', 'removable_mechanisms'):
+    for kind in ('lessons', 'open_questions', 'removable_mechanisms', 'findings'):
         for item in payload.get(kind, []):
             if isinstance(item, dict) and set(item.get('source_node_ids', [])) - known:
                 raise AgentContractError('Curate handoff cites unknown source nodes')
     if not offered:
         return
-    claimed = [node for update in payload["cluster_updates"] for node in update["node_ids"]]
+    claimed = [node for update in payload.get("cluster_updates", []) for node in update["node_ids"]]
     if len(claimed) != len(set(claimed)):
         raise AgentContractError("one observation cannot belong to two Mechanism Clusters")
     unknown = sorted(set(claimed) - offered)
@@ -472,9 +483,9 @@ def _check_search_policy(payload: Mapping[str, Any], context: Mapping[str, Any])
         invented = sorted(set(payload["cited_evidence_node_ids"]) - known)
         if invented:
             raise AgentContractError(f"Agent Search Policy cites unknown nodes {invented}")
-    clusters = _known_clusters(context)
-    if clusters:
-        unknown = sorted(set(payload.get("curate_findings_used") or []) - clusters)
+    findings = _known_clusters(context) | set((context.get('evidence_index') or {}).get('handoff_ids', []))
+    if findings:
+        unknown = sorted(set(payload.get("curate_findings_used") or []) - findings)
         if unknown:
             raise AgentContractError(f"Agent Search Policy cites unknown Curate findings {unknown}")
     if not context.get("active_round_injection") and payload["injection_disposition"]["status"] not in {

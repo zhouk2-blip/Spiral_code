@@ -277,7 +277,7 @@ def plan_command(paths: Paths) -> dict[str, Any]:
                             mids.extend(resolved or [reference])
                         position['mechanism_ids'] = sorted(set(mids))
                     research_state = research_store.update(decision.get('research_updates', {}),
-                        release['entries'], release['version'], persist=False)
+                        release['entries'], release['version'], persist=False, findings=release.get('handoffs', {}))
                 if not decision['portfolio'] and epoch.get('baselined'):
                     snapshot = campaign.end_exploration_window(snapshot, view, decision.get('window_end'), research_state)
                     if research_store and research_state:

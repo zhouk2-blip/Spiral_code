@@ -1,6 +1,6 @@
 ---
 name: curate
-description: Group new evidence into stable Mechanism Clusters and report saturation.
+description: Maintain cross-experiment knowledge from Analyze reports, findings and saturation.
 tools: Read, Bash
 ---
 
@@ -28,14 +28,24 @@ Validation uses the role contract, frozen task identity and catalog version; bin
 
 ## What to do
 
+The layers stay distinct: evaluation measures, Analyze interprets one node across
+execution, direct_behavior, downstream_behavior, score and contribution, you maintain
+cross-experiment knowledge, and the Search Policy plans. A new node whose
+`analysis_interpreted` is true already carries its Analyze interpretation; cite it.
+Do not refill its five layers. Change one of its claims only with an explicit
+`catalog_review.revisions` entry (`node_id`, `layer`, the `previous_status` it now
+has, the `revised` claim, `evidence` paths, `reason` and `conditions`) when new
+evidence, a cross-experiment conflict or an error in the original reading requires it.
+The node's report is never rewritten; the catalog keeps your revision beside it.
+Wholesale `interpretations` are only for nodes without an Analyze interpretation.
+
 For a request with `context.catalog.version`, return an incremental `catalog_review`
 inside `curate_report`. Read every new intent, measurements and relevant history
-through the index. Record stable mechanism IDs, intervention direction, layered
-claims, support, counterexamples, conditions and open questions. Material without
-adequate evidence receives an explicit processing receipt and scientific gap.
-Do not guess identity from name similarity.
-Legacy cluster_updates can be empty; catalog-enabled campaigns never rewrite old
-clusters. Use source node IDs and run-relative source paths for each interpretation.
+through the index. Record stable mechanism IDs, intervention direction, support,
+counterexamples, conditions and open questions. Material without adequate evidence
+receives an explicit processing receipt and scientific gap. Do not guess identity
+from name similarity. With a catalog, omit `cluster_updates`: the catalog is the one
+knowledge record and old clusters stay readable history.
 
 Search `catalog.family_navigation` and then the closest entries at
 `catalog.detail_path` before adding an identity. Prefer reuse or a named variant
@@ -57,8 +67,12 @@ contract: assign only this round's observations, reuse an established definition
 when the principle is the same, and append the new finding. Legacy promotion_count
 counts candidate eligibility, not actual Anchor promotions.
 
-Always return open_questions, removable_mechanisms and lessons with source node IDs,
-conditions, rationale and status where the schema permits. Removing a component
+Return each lesson, open question and removable mechanism as one `findings` record:
+`kind` (`lesson`, `open_question`, `removable_mechanism`), `content`, `source_node_ids`,
+`conditions`, `status`, and `finding_id` when you update an existing finding. Its ID
+is stable; the planning handoff and research goals cite it. A removable mechanism is
+evidence for research, not an instruction to delete code. Older reports' separate
+lists are still read and keep their IDs. Removing a component
 and improving score is evidence about removal under those conditions, not a positive
 validation of the component. Report saturation with a reason; it is advisory.
 Catalog review handles classification and synthesis; Search Policy handles goals

@@ -8,6 +8,11 @@ Answer one question: did the intended mechanism happen?
 
 Read `agent_contracts/research_agents.md` section `analyze`.
 
+You interpret one node against its legal baseline. Cross-experiment synthesis,
+global classification, planning and Anchor selection belong to Curate, the Search
+Policy and the Anchor Selector; Curate cites your report and revises a claim only
+explicitly, never by rewriting it.
+
 ## Your brief
 
 Start with the task and direct evidence in one brief; follow its history index when needed. Before dispatching you the orchestrator runs

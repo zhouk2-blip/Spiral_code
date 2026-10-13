@@ -16,6 +16,7 @@ from typing import Any, Mapping
 
 from . import ProtocolError, canonical_hash, finite_float, read_json, utc_now, write_json, validate_payload
 from . import catalog_maintenance as maintenance
+from . import knowledge
 
 LAYERS = ('execution', 'direct_behavior', 'downstream_behavior', 'score', 'contribution')
 STATUSES = {'not_measured', 'undetermined', 'supported', 'counterexample', 'mixed', 'not_applicable'}
@@ -263,7 +264,7 @@ class CatalogStore:
             stale = (changed or old.get('interpretation_stale', False)) and nid not in review.get('interpretations', {})
             if not override and old:
                 override = {k: copy.deepcopy(old[k]) for k in ('direction', 'claims', 'falsifier_layers',
-                            'interpretation_status', 'contribution', 'conditions', 'open_questions') if k in old}
+                            'interpretation_status', 'contribution', 'conditions', 'open_questions', 'revisions') if k in old}
             if not override and analysis.get('evidence_interpretation') and not stale:
                 override = copy.deepcopy(analysis['evidence_interpretation'])
             mids = assignments.get(nid) or intent.get('mechanism_ids')
@@ -337,6 +338,8 @@ class CatalogStore:
                 'contribution': override.get('contribution', {'conclusion': 'unresolved', 'target_mechanism_ids': [],
                     'composition': [], 'required_conditions': [], 'reason': 'not inferred from activation or score alone'}),
                 'open_questions': override.get('open_questions', []),
+                # Explicit Curate revisions of this node's original Analyze claims.
+                'revisions': copy.deepcopy((old if nid in review.get('interpretations', {}) else override).get('revisions', [])),
                 'interpretation_status': 'needs_review' if stale else override.get('interpretation_status', 'needs_review'),
                 'interpretation_revision': (canonical_hash(override) if nid in review.get('interpretations', {})
                     else old.get('interpretation_revision', canonical_hash(override))),
@@ -344,6 +347,7 @@ class CatalogStore:
                         (['sources changed since previous interpretation; semantic review required'] if stale else []) +
                         ([] if score['paired_complete'] or not node.get('parent_id') else ['incomplete matched Parent panel']),
             }
+        knowledge.apply_revisions(entries, review, canonical_hash(review) if review else None)
         current_mappings = {}
         for nid, entry in entries.items():
             for alias in [nid, entry['original'].get('signature'), entry['original'].get('cluster_id'),

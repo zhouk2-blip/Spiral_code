@@ -215,6 +215,11 @@ artifacts, and the run logs.
 `possible_failure_causes`, optionally `applicability_conditions`,
 `mechanism_signature`, and `retained_mechanisms`.
 
+You interpret one node against its legal baseline. Cross-experiment synthesis,
+global classification, planning and Anchor selection belong to Curate, the Search
+Policy and the Anchor Selector; Curate cites your report and revises a claim only
+explicitly, never by rewriting it.
+
 You answer exactly one question: **did the intended mechanism happen, and did it
 change the predicted intermediate behaviour?**
 
@@ -378,10 +383,14 @@ stays closed through the mapping, and the waves it consumed stay consumed.
 
 **Receives** the round's new immutable observations and the affected clusters.
 
-**Returns** `curate_report`: `cluster_updates` (each with `cluster_id`,
-`stable_definition`, `node_ids`, `summary_append`, optional
-`applicability_summary`), `saturation` (`status` and `reason`), optionally
-`removable_mechanisms` and `open_questions`.
+**Returns** `curate_report`: `saturation` (`status` and `reason`), `findings`
+(one record per lesson, open question or removable mechanism, with a stable ID,
+sources, conditions and status), and with a catalog an incremental `catalog_review`
+that cites each node's Analyze interpretation and changes a claim only through an
+explicit `revisions` entry. Without a catalog it also returns `cluster_updates`
+(each with `cluster_id`, `stable_definition`, `node_ids`, `summary_append`, optional
+`applicability_summary`), the legacy knowledge record. Analyze reports are never
+rewritten; the Search Policy and research goals cite findings by ID.
 
 `node_ids` names the observations from this round that the cluster claims.
 Membership is stated, never inferred: one observation belongs to one cluster,

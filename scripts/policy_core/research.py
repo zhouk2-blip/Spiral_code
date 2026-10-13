@@ -68,7 +68,7 @@ class ResearchStore:
         return reasons
 
     def update(self, changes: Mapping[str, Any], evidence: Mapping[str, Any], catalog_version: str,
-               *, persist: bool = True) -> dict[str, Any]:
+               *, persist: bool = True, findings: Mapping[str, Any] | None = None) -> dict[str, Any]:
         state = self.load()
         change_id = canonical_hash({'changes': changes, 'catalog': catalog_version})
         if any(event.get('change_id') == change_id for event in state['history']):
@@ -77,6 +77,10 @@ class ResearchStore:
         if self.review_due(state) and not changes.get('review'):
             raise ProtocolError('a due progress review must record a decision and reason')
         revised = set()
+        for supplied in [*changes.get('goals', []), *changes.get('approaches', [])]:
+            # A research object built on a Curate finding cites that finding's stable ID.
+            if findings is not None and set(supplied.get('finding_ids', [])) - set(findings):
+                raise ProtocolError('research object cites an unknown Curate finding')
         for supplied in changes.get('goals', []):
             g = copy.deepcopy(supplied); gid = g['goal_id']
             for key in ('question', 'global_relation', 'sources', 'criteria', 'scope'):
