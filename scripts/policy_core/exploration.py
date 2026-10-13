@@ -9,6 +9,8 @@ from . import ProtocolError, finite_float
 
 WINDOW_LIMIT = 20
 RECOVERY_LIMIT = 2
+#: Plan obstacles one direction (Parent and approach, or objective) may return per window.
+OBSTACLE_LIMIT = 2
 COUNTED_KINDS = {'improve', 'ablation'}
 TERMINAL = {'completed', 'failed', 'cancelled'}
 
@@ -44,7 +46,7 @@ def sync_tickets(snapshot):
         if identity not in window['tickets']:
             continue
         entry = window['tickets'][identity]
-        for key in ('status', 'node_id', 'execution_started', 'execution_status', 'completed_seeds'):
+        for key in ('status', 'node_id', 'execution_started', 'execution_status', 'completed_seeds', 'plan_obstacle'):
             if key in ticket:
                 entry[key] = copy.deepcopy(ticket[key])
         entry['execution_started'] = bool(entry.get('execution_started') or
@@ -232,6 +234,17 @@ def recovery_source(node_id, view):
             raise ProtocolError(f'recovery chain node {current} does not carry the original bound intent of {origin}')
         current = node['parent_id']
     return origin, intent
+
+
+def check_obstacles(positions, window):
+    """Bound re-planning: a direction stopped twice by plan obstacles must change."""
+    def direction(entry):
+        return entry.get('parent_node_id'), entry.get('approach_id') or entry.get('objective')
+    stopped = [direction(entry) for entry in window['tickets'].values() if entry.get('plan_obstacle')]
+    for position in positions:
+        if stopped.count(direction(position)) >= OBSTACLE_LIMIT:
+            raise ProtocolError(f'{OBSTACLE_LIMIT} plan obstacles already stopped this direction in the window; '
+                                'revise its scope or drop it')
 
 
 def recovery_origin(node_id, view):

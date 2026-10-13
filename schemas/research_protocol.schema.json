@@ -2168,6 +2168,14 @@
         "injection_disposition"
       ],
       "properties": {
+        "obstacle_dispositions": {
+          "type": "array",
+          "description": "One decision for every plan obstacle returned since the last plan.",
+          "items": {"type": "object", "additionalProperties": false, "required": ["ticket_id", "decision", "reason"],
+            "properties": {"ticket_id": {"type": "string", "minLength": 1},
+                           "decision": {"enum": ["revise_scope", "drop_direction", "retry_with_evidence"]},
+                           "reason": {"type": "string", "minLength": 20}}}
+        },
         "bottleneck_review": {"$ref": "#/$defs/bottleneck_review"},
         "window_end": {"$ref": "#/$defs/window_end"},
         "policy_summary": {
@@ -4779,6 +4787,19 @@
         "hard_constraints_satisfied": {"type": "boolean"},
         "constraint_basis": {"type": "string", "minLength": 20,
           "description": "Why the hard constraints can be met, citing evidence; required for new plans."}
+      }
+    },
+    "plan_obstacle": {
+      "type": "object", "additionalProperties": false,
+      "description": "A plan-phase answer when the frozen task cannot be designed as registered. It ends the unstarted ticket and returns to planning.",
+      "required": ["obstacle", "explanation", "evidence_node_ids", "requested_change", "blocked_fields"],
+      "properties": {
+        "obstacle": {"enum": ["infeasible", "insufficient_evidence", "requires_scope_change"]},
+        "explanation": {"type": "string", "minLength": 40},
+        "evidence_node_ids": {"type": "array", "items": {"$ref": "#/$defs/node_id"}},
+        "requested_change": {"type": "string", "minLength": 20},
+        "blocked_fields": {"type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {"enum": ["parent", "goal", "mechanism_targets", "continuation", "layer_scope", "literature", "assets", "budget", "other"]}}
       }
     },
     "recovery_repair": {

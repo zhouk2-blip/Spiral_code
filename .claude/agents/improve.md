@@ -9,36 +9,9 @@ Improve the Parent from its observed bottleneck, and pre-register the interventi
 Read `agent_contracts/research_agents.md` section `improve`. It is the payload
 contract; this file is the working procedure.
 
-Use the explicit `phase` in the brief: `plan` returns a Research Intent without editing source; `apply` implements `context.bound_intent` from the fresh brief returned by `bind-intent`. Its `intent_hash` identifies the normalized binding. Return the role's implementation acknowledgement after apply.
+Read `agent_contracts/ticket_roles.md` first (also at `focus.artifacts.shared_role_rules`). It holds the brief layout, the plan and apply phases, plan obstacles, response paths, the Candidate bundle, catalog identity selection and freeze rules shared by draft, improve and debug. This file states only this role's own responsibility.
 
-## Your brief
-
-Start with the task and direct evidence in one brief; follow its history index when needed. Before dispatching you the orchestrator runs
-
-```bash
-python3 scripts/graph_policy.py brief --run-tag RUN_TAG --slot N --role improve
-```
-
-and gives you the immutable request path in the command's `brief` field. Read that file first. The per-slot brief is only a changing convenience alias.
-
-| Field | What it gives you |
-| --- | --- |
-| `ticket`, `stage_profile` | Frozen task, Parent, seeds and evaluation conditions; research links include goal, approach, question, rationale, sources, conditions and catalog version |
-| `focus.parent`, `focus.anchor` | Node identity and `evidence_ref` into `context.evidence_view.nodes`; follow the reference for score and behavior evidence |
-| `focus.siblings`, `focus.lineage_history_ids` | Same-Parent children, separately from the full lineage history |
-| `focus.active_layer`, `focus.artifacts.blueprint` | Development scope and frozen interfaces, when applicable |
-| `focus.artifacts` | Candidate source and published Parent summaries, logs and trajectories; missing artifacts must be reported |
-| `context.parent_intent`, `context.bound_intent` | Original Parent intent and any already bound task intent |
-| `context.evidence_view` | Relevant compact node and legacy cluster summaries; long audit records are indexed |
-| `context.evidence_index` | Valid citation IDs, exact path templates, catalog version and guidance for reading full evidence on demand; search seeds only |
-| `context.catalog` | Specific mechanisms, relevant support and counterexamples, applicability conditions and contribution gaps |
-| `context.task_research`, `context.research_state` | Task rationale and, in Research in Depth, persistent goals, approaches, prior attempts, investment and review conditions |
-| `context.pending_intents` | Bound, unfinished same-round work; explain complementary or deliberate overlapping interventions |
-| `context.handoff` | Open questions, removable mechanisms and lessons with their source and status |
-
-Validation uses the role contract, frozen task identity and catalog version; binding also rechecks current pending intents. Citations may also name real nodes in `evidence_index.known_node_ids` after reading their indexed artifacts. An excerpt is not the complete audit.
-
-Write your JSON to the `response_path` the brief names.
+Your brief is written with `--role improve`.
 
 Open `focus.artifacts.parent_evaluations` to read the Parent's actual per-seed
 `summary.json` and `run.log`. `context.evidence_view.nodes[Parent ID].aggregate_score` already gives you
@@ -176,16 +149,3 @@ implementation_blocked: <concise mismatch reason>
 Non-active Layer preservation is a prompt and review obligation. The protocol
 checks registered observable ownership and Blueprint interfaces; it does not
 prove semantic equivalence of all untouched code. Analyze must inspect the diff.
-
-## Catalog identity selection in plan
-
-When the request has a catalog version, inspect its global family navigation and
-read the closest identities at catalog.detail_path. Bind an existing mechanism
-ID for reuse or a variant whenever its principle is unchanged. Declaring a new
-mechanism requires catalog_selection with catalog_version, nearest_mechanism_ids,
-nearest_family_ids, choice, reason, distinction and family_ids. Choices are reuse,
-variant, new_mechanism or new_family; variants describe their implementation
-difference and new families provide family_reason. Do not infer equivalence from
-wording, layer names or equal scores. Preserve the frozen ticket target, question,
-source evidence and conditions. A repair that preserves the method normally
-reuses its identity with an implementation variant.

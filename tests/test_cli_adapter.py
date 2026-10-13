@@ -144,6 +144,18 @@ class CliAdapterTest(unittest.TestCase):
         reserved = self.run_cli("next", "--run-tag", self.run_tag, "--slot", "0")
         ticket = reserved["ticket"]
 
+        # A draft derives its root design from the bound method proposal.
+        proposal = self.repo / "idea.json"
+        proposal.write_text(json.dumps({
+            "method_name": "latent-diffusion-bo",
+            "method_thesis": "steer a latent diffusion proposal loop with a calibrated surrogate",
+            "method_tags": {"paradigm": "bayesian-optimization", "representation": "selfies",
+                            "proposal_mechanism": "latent-diffusion"},
+            "differentiation": "differs from the graph-edit lineage by sampling a latent prior",
+            "first_improvement_direction": "calibrate the surrogate variance before acquisition",
+        }))
+        self.run_cli("bind-idea", "--run-tag", self.run_tag, "--ticket", ticket["ticket_id"],
+                     "--input", str(proposal))
         intent_path = self.repo / "intent.json"
         intent_path.write_text(json.dumps(fixtures.intent()))
         self.run_cli("bind-intent", "--run-tag", self.run_tag, "--ticket", ticket["ticket_id"],

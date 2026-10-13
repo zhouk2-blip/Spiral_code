@@ -178,6 +178,15 @@ def ticket_role(ticket):
     return 'blueprint' if ticket['kind'] == 'blueprint' else INTENT_ROLE.get(str(ticket['kind']))
 
 
+def due_role(snapshot, ticket):
+    """The role a reserved ticket awaits before evaluation, or None."""
+    if ticket['kind'] == 'blueprint':
+        return None if ticket.get('status') == 'completed' else 'blueprint'
+    if ticket['kind'] == 'draft' and not snapshot['lineages'][str(ticket['lineage_id'])].get('method_proposal'):
+        return 'idea'
+    return INTENT_ROLE.get(str(ticket['kind']))
+
+
 def request_phase(ticket, role):
     """Intent roles plan, then apply the bound intent; other roles assess."""
     if role in set(INTENT_ROLE.values()):

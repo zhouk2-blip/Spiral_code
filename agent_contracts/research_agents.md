@@ -74,7 +74,10 @@ implementation commits to that the published method leaves open.
 profile.
 
 **May not** run a formal evaluation, choose seeds, or edit infrastructure outside
-the Candidate bundle in its worktree.
+the Candidate bundle in its worktree. A draft intent is refused until the lineage's
+method proposal is bound. Plan/apply phases, plan obstacles, the apply context
+and the Candidate rules shared with improve and debug are in
+`agent_contracts/ticket_roles.md`.
 
 ## `improve` — one coherent intervention on top of a Parent
 
@@ -466,8 +469,8 @@ Anchor baseline.
 ## `anchor_selector` — choose the next Anchor
 
 **Receives** `current_anchor`, `eligible_shortlist`, `stage`, `global_objective`,
-`active_layer`, `optional_research_brief`, `must_preserve`, `node_dossiers`,
-`curate_view`, and the active Round Injection. `active_layer` is populated during
+`active_layer`, `optional_research_brief`, `must_preserve`, `evidence_view` (candidate
+nodes and Mechanism Clusters), and the active Round Injection. `active_layer` is populated during
 Development and null in Research in Depth; `optional_research_brief` is null when
 the human supplied none. It receives no Blueprint in Research in Depth, and never
 the Selection Rationale.

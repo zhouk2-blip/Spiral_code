@@ -327,9 +327,13 @@ class EndToEndCampaignTest(unittest.TestCase):
             for path in sorted((self.paths.root / "requests").glob("anchor_selector-*.json"))
         )
         context = request["context"]
-        for field in ("current_anchor", "eligible_shortlist", "stage", "global_objective",
-                      "node_dossiers", "curate_view"):
+        for field in ("current_anchor", "eligible_shortlist", "stage", "global_objective", "evidence_view"):
             self.assertIn(field, context, f"the selector payload is missing {field}")
+        # Candidates and Mechanism Clusters come from the one evidence view, not duplicate copies.
+        self.assertTrue(set(context["eligible_shortlist"]["candidates"]) <= set(context["evidence_view"]["nodes"]))
+        self.assertTrue(context["evidence_view"]["clusters"])
+        for retired in ("node_dossiers", "curate_view"):
+            self.assertNotIn(retired, context)
         self.assertIsNotNone(context["active_layer"], "Development populates the active Layer")
         self.assertNotIn("selection_rationale", context)
 

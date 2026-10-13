@@ -50,6 +50,7 @@ from scripts.policy_core import (  # noqa: E402
     site_publication,
     transactions,
     bundle_changes,
+    exploration,
 )
 
 
@@ -253,6 +254,10 @@ def plan_command(paths: Paths) -> dict[str, Any]:
                         execution_slot_count=snapshot["settings"]["execution_slot_count"],
                         role_weights=snapshot["settings"]["deep_research_default_role_weights"],
                         open_profile_epoch=not epoch,
+                        plan_obstacles=[{'ticket_id': t['ticket_id'], 'parent_node_id': t.get('parent_node_id'),
+                                         'approach_id': t.get('approach_id'), 'objective': t.get('objective'),
+                                         **t['plan_obstacle']}
+                                        for t in snapshot['tickets'].values() if t.get('plan_obstacle')],
                         allowed_oracle_batches=snapshot["settings"][
                             "suggestion_batch_size_by_stage"
                         ]["research_in_depth"]["agent_choice"],
@@ -349,6 +354,8 @@ def next_command(paths: Paths, slot: int) -> dict[str, Any]:
             raise ProtocolError('slot still belongs to another run; reconcile its owner first')
         if (paths.slots / f'slot-{slot}.blueprint.json').exists():
             raise ProtocolError('slot has an interrupted Blueprint binding; repeat bind-blueprint first')
+        if (paths.slots / f'slot-{slot}.cleanup.json').exists():
+            raise ProtocolError('slot has an interrupted plan-obstacle binding; repeat bind-intent first')
         if (paths.slots / f'slot-{slot}.finalized.json').exists() or (paths.repo / '.worktrees' / f'slot-{slot}').exists():
             raise ProtocolError('slot has unfinished cleanup; finalize its previous ticket first')
         snapshot, ticket = campaign.reserve_ticket(snapshot, slot)
@@ -704,7 +711,8 @@ def agent_focus(paths, snapshot, ticket, role, view):
         focus['artifacts']['candidate_directory'] = _node_dir(paths, parent)
         focus['artifacts']['candidate_assets'] = _node_file(paths, parent, 'assets.json')
         focus['artifacts']['candidate_dependencies'] = _node_file(paths, parent, 'requirements.in')
-    return contexts.compact_focus(focus)
+    focus['artifacts']['shared_role_rules'] = str(paths.repo / 'agent_contracts' / 'ticket_roles.md')
+    return focus
 
 
 def _node_file(paths: Paths, node_id: Any, name: str) -> str | None:
@@ -777,17 +785,18 @@ def _write_brief(paths, snapshot, reservation, role=None):
             reservation.get("profile_epoch"),
         )
     context = agent_context(paths, snapshot, ticket, resolved, ledger, view, node_id=node_id)
+    phase = handoffs.request_phase(ticket, resolved)
     brief = {
         "role": resolved,
         "payload_kind": agents.ROLE_PAYLOADS[resolved],
         "ticket": {k: v for k, v in ticket.items() if k != 'research_intent'},
         "stage_profile": reservation["stage_profile"],
+        # The one compaction of this request's focus.
         "focus": contexts.compact_focus(agent_focus(paths, snapshot, ticket, resolved, view), context),
-        "context": context,
+        "context": contexts.apply_context(context) if phase == 'apply' else context,
         "response_path": str(handoffs.response_path(paths.root, ticket['ticket_id'], resolved)),
         "requested_at": utc_now(),
     }
-    phase = handoffs.request_phase(ticket, resolved)
     brief['phase'] = phase
     brief['run_tag'] = paths.run_tag
     brief['intent_hash'] = canonical_hash(ticket['research_intent']) if ticket.get('research_intent') else None
@@ -848,7 +857,7 @@ class Handoff:
         """Do the idempotent work owed after commit; return the next request."""
         return None
 
-    def owes(self, paths, snapshot, ticket_id):
+    def owes(self, paths, snapshot, ticket_id, record=None):
         """Whether a binding with a journaled outcome still owes follow-up work."""
         return False
 
@@ -872,7 +881,7 @@ def bind_handoff(paths: Paths, name: str, ticket_id: str, input_path: Path) -> d
         journal = handoffs.BindingJournal(paths.root / handoff.journal, ticket_id, handoff.payload_key)
         record = journal.replay(fingerprint)
         replayed = record is not None and handoff.committed(snapshot, ticket, record)
-        if replayed and record.get('outcome') and not handoff.owes(paths, snapshot, ticket_id):
+        if replayed and record.get('outcome') and not handoff.owes(paths, snapshot, ticket_id, record):
             return {**record['outcome'], 'already_bound': True}
         if not replayed:
             record = journal.accept(fingerprint, response, handoff.accept(
@@ -902,7 +911,7 @@ def pending_bindings(paths: Paths, snapshot: Mapping[str, Any]) -> list[dict[str
             record = handoffs.BindingJournal(path.parent, path.stem, handoff.payload_key).record
             if not handoff.committed(snapshot, ticket, record):
                 state = handoffs.ACCEPTED
-            elif not record.get('outcome') or handoff.owes(paths, snapshot, path.stem):
+            elif not record.get('outcome') or handoff.owes(paths, snapshot, path.stem, record):
                 state = handoffs.COMMITTED
             else:
                 continue
@@ -1007,6 +1016,8 @@ class IntentHandoff(Handoff):
 
     def accept(self, paths, snapshot, ticket, response, current, resume):
         handoffs.active_ticket(paths, snapshot, ticket['ticket_id'])
+        if ticket['kind'] == 'draft' and not snapshot['lineages'][str(ticket['lineage_id'])].get('method_proposal'):
+            raise ProtocolError('a draft derives its root design from the bound method proposal; bind-idea first')
         role = INTENT_ROLE.get(str(ticket['kind']))
         if role is None:
             raise ProtocolError(
@@ -1113,7 +1124,8 @@ def _catalog_intent(paths, ticket, intent):
     return intent
 
 
-def _cleanup_blueprint_slot(paths, ticket):
+def _cleanup_unevaluated_slot(paths, ticket):
+    """Free a slot whose ticket ends before any evaluation; refuse if evaluation began."""
     slot = ticket.get('slot')
     if slot is None:
         return
@@ -1199,7 +1211,7 @@ class BlueprintHandoff(Handoff):
         if read_json(marker, owner) != owner:
             raise ProtocolError('Blueprint cleanup marker belongs to another task')
         write_json(marker, owner)
-        _cleanup_blueprint_slot(paths, ticket)
+        _cleanup_unevaluated_slot(paths, ticket)
         paths.ledger().store_blueprint(record['blueprint'])
         ticket['status'] = 'completed'
         if ticket.get('slot') is not None:
@@ -1219,7 +1231,7 @@ class BlueprintHandoff(Handoff):
             self._marker(paths, snapshot['tickets'][ticket_id]).unlink()
         return None
 
-    def owes(self, paths, snapshot, ticket_id):
+    def owes(self, paths, snapshot, ticket_id, record=None):
         marker = self._marker(paths, snapshot['tickets'][ticket_id])
         return read_json(marker) == {'run_tag': paths.run_tag, 'ticket_id': ticket_id}
 
@@ -1230,8 +1242,76 @@ class BlueprintHandoff(Handoff):
         return {**result, 'next_request': next_request}
 
 
+class PlanObstacleHandoff(Handoff):
+    """A plan that cannot design the frozen task returns it to planning, structured.
+
+    The unstarted ticket is cancelled, so its window position is refunded, and
+    the obstacle reaches the next Agent Search Policy, which must dispose of it.
+    Nothing is silently swapped for a different experiment. Research in Depth
+    only, where a Search Policy plans; apply-phase obstacles belong to the
+    implementation record.
+    """
+
+    name, payload_key, journal = 'plan_obstacle', 'plan_obstacle', 'obstacle_bindings'
+
+    @staticmethod
+    def _marker(paths, slot):
+        return paths.slots / f'slot-{slot}.cleanup.json'
+
+    def accept(self, paths, snapshot, ticket, response, current, resume):
+        if resume is None or read_json(paths.slots / f"slot-{ticket['slot']}.ticket.json"):
+            handoffs.active_ticket(paths, snapshot, ticket['ticket_id'])
+        else:
+            # Cleanup ran before an interrupted commit; the journal is the authority.
+            owner = read_json(paths.slots / f"slot-{ticket['slot']}.json", {})
+            if owner.get('ticket_id') not in (None, ticket['ticket_id']):
+                raise ProtocolError('the obstacle slot has been reassigned; preserve its current owner')
+        if ticket['stage'] != 'research_in_depth' or ticket['kind'] not in {'improve', 'ablation', 'recovery'}:
+            raise ProtocolError('plan obstacles return Research-in-Depth tasks to the Agent Search Policy; '
+                                'other stages keep their deterministic plan')
+        if ticket.get('research_intent'):
+            raise ProtocolError('an intent is already bound; report implementation obstacles in the apply result')
+        if ticket.get('execution_started') or handoffs.formal_evaluation_started(paths, ticket):
+            raise ProtocolError('evaluation has started; this ticket can no longer return to planning')
+        obstacle = validate_payload('plan_obstacle', dict(response), label='plan obstacle')
+        known = set(paths.ledger().view('campaign', snapshot)['nodes'])
+        if set(obstacle['evidence_node_ids']) - known:
+            raise ProtocolError('plan obstacle cites unknown evidence nodes')
+        return {'plan_obstacle': obstacle, 'slot': ticket['slot'],
+                'result': {'ticket_id': ticket['ticket_id'], 'status': 'cancelled', 'plan_obstacle': obstacle}}
+
+    def committed(self, snapshot, ticket, record):
+        return ticket.get('status') == 'cancelled' and ticket.get('plan_obstacle') == record['plan_obstacle']
+
+    def commit(self, paths, snapshot, ticket_id, record):
+        snapshot = campaign.advance(snapshot)
+        ticket = snapshot['tickets'][ticket_id]
+        marker, owner = self._marker(paths, record['slot']), {'run_tag': paths.run_tag, 'ticket_id': ticket_id}
+        if read_json(marker, owner) != owner:
+            raise ProtocolError('slot cleanup marker belongs to another task')
+        write_json(marker, owner)
+        _cleanup_unevaluated_slot(paths, ticket)
+        ticket.update(status='cancelled', cancel_reason='plan_obstacle', plan_obstacle=record['plan_obstacle'])
+        execution.SlotPool(paths.slots, snapshot['settings']['assigned_gpu_ids']).release(int(record['slot']))
+        snapshot['slot_reservations'].pop(str(record['slot']), None)
+        exploration.sync_tickets(snapshot)
+        commit(paths, snapshot, 'plan_obstacle_recorded', {
+            'ticket_id': ticket_id, 'obstacle': record['plan_obstacle']['obstacle'],
+            'blocked_fields': record['plan_obstacle']['blocked_fields']})
+        return snapshot
+
+    def follow_up(self, paths, snapshot, ticket_id, record):
+        if self.owes(paths, snapshot, ticket_id, record):
+            self._marker(paths, record['slot']).unlink()
+        return None
+
+    def owes(self, paths, snapshot, ticket_id, record=None):
+        slot = (record or {}).get('slot', snapshot['tickets'][ticket_id].get('slot'))
+        return read_json(self._marker(paths, slot)) == {'run_tag': paths.run_tag, 'ticket_id': ticket_id}
+
+
 HANDOFFS = {handoff.name: handoff for handoff in
-            (MethodProposalHandoff(), IntentHandoff(), BlueprintHandoff())}
+            (MethodProposalHandoff(), IntentHandoff(), BlueprintHandoff(), PlanObstacleHandoff())}
 
 
 def bind_idea_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, Any]:
@@ -1239,7 +1319,23 @@ def bind_idea_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[st
 
 
 def bind_intent_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, Any]:
-    return bind_handoff(paths, 'research_intent', ticket_id, input_path)
+    """Bind a plan response: a Research Intent, a recovery repair, or a plan obstacle."""
+    response, _ = handoffs.read_response(input_path)
+    return bind_handoff(paths, 'plan_obstacle' if 'obstacle' in response else 'research_intent', ticket_id, input_path)
+
+
+def ticket_request(paths: Paths, slot: int) -> dict[str, Any] | None:
+    """Write the agent request a reserved ticket awaits before evaluation, if any.
+
+    The entry point a unified Loop calls: a draft first needs its method
+    proposal, then each intent role plans and applies; a Blueprint ticket asks
+    its role once; a replication or baseline needs no agent.
+    """
+    with campaign_lock(paths):
+        snapshot = load_snapshot(paths)
+        reservation = handoffs.reservation(paths, snapshot, slot)
+        role = handoffs.due_role(snapshot, reservation['ticket'])
+        return _write_brief(paths, snapshot, reservation, role) if role else None
 
 
 def bind_blueprint_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, Any]:
@@ -1665,8 +1761,7 @@ def _anchor_context(paths, snapshot, view, lineage_id, shortlist):
         active_layer=_active_layer(snapshot, lineage_id, view),
         optional_research_brief=campaign.research_direction(snapshot)['optional_research_brief'],
         must_preserve=campaign.research_direction(snapshot)['must_preserve'],
-        node_dossiers={node_id: view['nodes'][node_id] for node_id in shortlist['candidates']},
-        curate_view=view['clusters'], active_round_injection=snapshot.get('active_injection'),
+        active_round_injection=snapshot.get('active_injection'),
     ), paths.root, snapshot, view=view)
 
 

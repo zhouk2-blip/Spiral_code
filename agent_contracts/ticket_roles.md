@@ -1,0 +1,100 @@
+# Ticket roles: shared rules for draft, improve and debug
+
+Every per-ticket research role reads this file. Its brief also names it at
+`focus.artifacts.shared_role_rules`. Each role file keeps only that role's own
+responsibility; idea and blueprint keep their separate contracts.
+
+## The brief
+
+Start with the task and direct evidence in one brief; follow its history index
+when needed. Before dispatching you the orchestrator runs
+
+```bash
+python3 scripts/graph_policy.py brief --run-tag RUN_TAG --slot N --role ROLE
+```
+
+and gives you the immutable request path in the command's `brief` field. Read
+that file first. The per-slot brief is only a changing convenience alias. Write
+your JSON to the `response_path` the brief names.
+
+| Field | What it gives you |
+| --- | --- |
+| `ticket`, `stage_profile` | Frozen task, Parent, seeds and evaluation conditions; research links include goal, approach, question, rationale, sources, conditions and catalog version |
+| `focus.parent`, `focus.anchor` | Node identity and `evidence_ref` into `context.evidence_view.nodes`; follow the reference for score and behavior evidence |
+| `focus.siblings`, `focus.lineage_history_ids` | Same-Parent children, separately from the full lineage history |
+| `focus.active_layer`, `focus.artifacts.blueprint` | Development scope and frozen interfaces, when applicable |
+| `focus.artifacts` | Candidate source and published Parent summaries, logs and trajectories; missing artifacts must be reported |
+| `context.parent_intent`, `context.bound_intent` | Original Parent intent and any already bound task intent |
+| `context.evidence_view` | Relevant compact node and legacy cluster summaries; long audit records are indexed |
+| `context.evidence_index` | Valid citation IDs, exact path templates, catalog version and guidance for reading full evidence on demand; search seeds only |
+| `context.catalog` | Specific mechanisms, relevant support and counterexamples, applicability conditions and contribution gaps |
+| `context.task_research`, `context.research_state` | Task rationale and, in Research in Depth, persistent goals, approaches, prior attempts, investment and review conditions |
+| `context.pending_intents` | Bound, unfinished same-round work; explain complementary or deliberate overlapping interventions |
+| `context.handoff` | Open questions, removable mechanisms and lessons with their source and status |
+
+Validation uses the role contract, frozen task identity and catalog version;
+binding also rechecks current pending intents. Citations may also name real nodes
+in `evidence_index.known_node_ids` after reading their indexed artifacts. An
+excerpt is not the complete audit.
+
+## Plan, then apply
+
+Use the explicit `phase` in the brief.
+
+**plan** returns a Research Intent without editing source. The ticket is frozen:
+the Agent Search Policy, Blueprint or Discovery gate already chose the goal,
+Parent, intervention direction, combination and continuation. Add only the
+experiment design it leaves open: which algorithm behavior changes, the mechanism
+and its path of effect, the implementation scope, the observables and how they are
+measured, the falsifier, and the dependencies, assets and exact literature
+adoptions the implementation needs. Do not choose another Parent, restate the
+round's portfolio or rewrite the frozen goal. Changing a frozen field is refused.
+
+If the direction is infeasible, the evidence is insufficient, or the design would
+need a different frozen scope, do not substitute another experiment. In Research
+in Depth return a `plan_obstacle` instead of an intent: `obstacle`
+(`infeasible`, `insufficient_evidence` or `requires_scope_change`),
+`explanation`, `evidence_node_ids`, `requested_change` and `blocked_fields`.
+Binding it cancels the unstarted ticket and returns it to the Agent Search Policy,
+which must dispose of it; a direction stopped by two obstacles in one window must
+change. Elsewhere, state the limitation in the intent's applicability conditions.
+
+**apply** implements `context.bound_intent` from the fresh brief returned by
+`bind-intent`, even if you wrote the plan. Its `intent_hash` identifies the
+normalized binding. The apply brief carries the complete bound intent and its
+constraints; planning history stays in `evidence_index` to read when the
+implementation needs it. Fill in implementation details the intent leaves open;
+never re-plan its mechanism, goal or falsifier. If the implementation would change
+the method, mechanism, observables or applicability conditions, return to planning
+and bind a revised intent before formal evaluation. Return the role's
+implementation acknowledgement after apply.
+
+## Candidate package and dependencies
+
+The worktree owns `optimize.py`, `external/`, its model-asset manifest and
+dependency declaration. Read `docs/candidate-bundles.md` before introducing
+external code, model weights or changing packages. Use the trusted dependency and
+asset tools; formal evaluation is offline and freezes the complete package across
+replicas. Models and dependencies introduced relative to the code Parent are
+registered in the intent's `new_assets` and `new_dependencies`; the same check
+runs at binding and before the Candidate is sealed.
+
+## Catalog identity selection in plan
+
+When the request has a catalog version, inspect its global family navigation and
+read the closest identities at catalog.detail_path. Bind an existing mechanism
+ID for reuse or a variant whenever its principle is unchanged. Declaring a new
+mechanism requires catalog_selection with catalog_version, nearest_mechanism_ids,
+nearest_family_ids, choice, reason, distinction and family_ids. Choices are reuse,
+variant, new_mechanism or new_family; variants describe their implementation
+difference and new families provide family_reason. Do not infer equivalence from
+wording, layer names or equal scores. Preserve the frozen ticket target, question,
+source evidence and conditions. A repair that preserves the method normally
+reuses its identity with an implementation variant.
+
+## Freeze rules
+
+A bound intent may be revised only before formal evaluation; each revision is
+journaled and the earlier one is kept. The Candidate seal before the first formal
+replica freezes the intent, the bundle and its dependency lock. Re-sending an
+already accepted response binds nothing new.

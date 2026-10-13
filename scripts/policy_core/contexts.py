@@ -104,8 +104,10 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
         selected += list(raw.get('exploration_window', {}).get('node_ids', []))
     goal_mechanisms = set()
     direction = snapshot.get('research_direction') or {}
-    if role == 'search_policy' and direction.get('selected_lineage'):
-        persistent = ResearchStore(policy, direction['selected_lineage'], config).load()
+    # One research snapshot per context build; a later build re-reads changed state.
+    research = ResearchStore(policy, direction['selected_lineage'], config) if direction.get('selected_lineage') else None
+    persistent = research.load() if research and (role == 'search_policy' or snapshot.get('stage') == 'research_in_depth') else None
+    if role == 'search_policy' and persistent is not None:
         open_goals = {gid: g for gid,g in persistent['goals'].items() if g['status'] in {'open','blocked'}}
         goal_sources = [nid for g in open_goals.values() for nid in g.get('sources', [])]
         for route in persistent['approaches'].values():
@@ -243,10 +245,8 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
                            | {'lifecycle':v.get('lifecycle','active'), 'replaced_by':v.get('replaced_by',[])}
                            for k, v in release['mechanisms'].items()},
             'statistics': release['statistics']}
-    direction = snapshot.get('research_direction') or {}
-    if snapshot.get('stage') == 'research_in_depth' and direction.get('selected_lineage'):
-        research = ResearchStore(policy, direction['selected_lineage'], config)
-        state = research.load()
+    if snapshot.get('stage') == 'research_in_depth' and persistent is not None:
+        state = persistent
         context['research_state'] = {k: excerpt(state[k], config['context_text_limit']) for k in ('goals', 'approaches', 'account', 'blocker')}
         context['research_state']['experiments'] = {k: v for k, v in state['experiments'].items()
             if v['status'] == 'admitted' or v.get('node_id') in selected}
@@ -262,16 +262,40 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
             context['require_bottleneck_review'] = bottleneck_due(context['research_state'])
         context['research_state']['review_settings'] = {k: config[k] for k in ('progress_review_interval_actions', 'stagnation_review_actions',
             'max_goal_dependency_depth', 'max_goals', 'max_approaches')}
-    if role == 'anchor_selector':
-        context['node_dossiers'] = {nid: node_summary(n) for nid, n in raw.get('node_dossiers', {}).items()}
-        context['curate_view'] = context['evidence_view']['clusters']
     return context
+
+
+#: What apply needs besides its brief's focus: the complete bound intent and the
+#: constraints it must keep. Planning history stays indexed in evidence_index.
+APPLY_KEYS = ('role', 'bound_intent', 'parent_intent', 'evidence_index', 'evaluation_conditions', 'task_research',
+              'suggestion_batch_size', 'minimum_mean_effect', 'blueprint', 'active_layer', 'stage',
+              'comparison_parent_id', 'continuation', 'literature_basis', 'search_policy_review',
+              'recovery_intent', 'recovery_repair', 'inherited_literature', 'parent_changes', 'new_assets',
+              'new_dependencies', 'lineage_asset_uses', 'cached_assets', 'require_literature_review',
+              'allow_method_replacement')
+
+
+def apply_context(context: Mapping[str, Any]) -> dict[str, Any]:
+    """Narrow a planning context to implementation, never truncating the bound intent."""
+    result = {key: copy.deepcopy(context[key]) for key in APPLY_KEYS if key in context}
+    intent = context.get('bound_intent') or {}
+    direct = ({context.get('comparison_parent_id')} | set(intent.get('used_evidence_node_ids', []))
+              | set((intent.get('literature_review') or {}).get('source_node_ids', []))) - {None}
+    nodes = (context.get('evidence_view') or {}).get('nodes', {})
+    result['evidence_view'] = {'scope': 'apply', 'nodes': {nid: copy.deepcopy(node) for nid, node in nodes.items()
+                                                          if nid in direct}, 'clusters': {}}
+    result['catalog'] = {key: (context.get('catalog') or {})[key] for key in ('version', 'detail_path')
+                         if key in (context.get('catalog') or {})}
+    result['history_note'] = ('Planning history, questions and research state are indexed in evidence_index; '
+                              'read a referenced record when the implementation needs it.')
+    return result
 
 
 def compact_focus(focus: dict[str, Any], context: Mapping[str, Any] | None = None) -> dict[str, Any]:
     result = copy.deepcopy(focus)
     for key in ('parent', 'anchor'):
-        if result.get(key):
+        # Idempotent: an already compact entry is never summarized again.
+        if result.get(key) and not {'detail_note', 'evidence_ref', 'same_as'} & set(result[key]):
             result[key] = node_summary(result[key])
     if focus.get('parent') and focus.get('anchor') and focus['parent']['node_id'] == focus['anchor']['node_id']:
         result['anchor'] = {'node_id': focus['anchor']['node_id'], 'same_as': 'focus.parent'}

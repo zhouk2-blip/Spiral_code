@@ -856,8 +856,7 @@ global_objective
 active_layer
 optional_research_brief
 must_preserve
-node_dossiers
-curate_view
+evidence_view       # candidate nodes and Mechanism Clusters
 active_round_injection
 ```
 

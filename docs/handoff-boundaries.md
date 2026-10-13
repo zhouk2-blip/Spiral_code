@@ -16,6 +16,7 @@ Three agent responses become campaign state through one service,
 | `method_proposal` | `idea` | `draft` | `lineages[L].method_proposal` | draft `plan` brief | `policy/idea_bindings/T.json` |
 | `research_intent` | `draft`/`improve`/`debug` | `draft`, `improve`, `ablation`, `recovery` | `tickets[T].research_intent`, status `running` | role `apply` brief | `policy/intent_bindings/T.json` |
 | `layer_blueprint` | `blueprint` | `blueprint` | Blueprint version, Layer state; ticket `completed`, slot released | none (the next `plan`) | `policy/blueprint_bindings/T.json` |
+| `plan_obstacle` | `improve`/`debug` plan in Research in Depth | `improve`, `ablation`, `recovery` before an intent is bound | ticket `cancelled` with its obstacle, slot released, window position refunded | none (the next `plan` must dispose of it) | `policy/obstacle_bindings/T.json` |
 
 Every binding follows the same steps:
 
@@ -42,7 +43,10 @@ Every binding follows the same steps:
    for a Blueprint.
 
 All checks run under the campaign lock at the point where the binding is
-written, not only in the normal calling order.
+written, not only in the normal calling order. `bind-intent` routes a response
+with an `obstacle` field to `plan_obstacle`. `graph_policy.ticket_request(paths,
+slot)` writes the request a reserved ticket awaits before evaluation (idea, then
+plan/apply; blueprint; none for replication or baseline), for a unified Loop.
 
 ### Three durable states
 

@@ -29,6 +29,12 @@ class ResearchHandoffTest(unittest.TestCase):
 
     def bind(self, slot=0, supplied=None):
         r = read_json(self.paths.slots / f'slot-{slot}.ticket.json')
+        lineage = gp.load_snapshot(self.paths)['lineages'][r['ticket']['lineage_id']]
+        if r['ticket']['kind'] == 'draft' and not lineage.get('method_proposal'):
+            # A draft derives its root design from the bound method proposal.
+            from tests.test_shared_handoffs import PROPOSAL
+            idea = self.h.repo / f'idea-{slot}.json'; write_json(idea, PROPOSAL)
+            gp.bind_idea_command(self.paths, r['ticket']['ticket_id'], idea)
         layer = r['ticket'].get('layer_id')
         intent = supplied or fixtures.intent(
             observables=(f'{layer}_entropy' if layer else 'acquisition_entropy',),

@@ -114,6 +114,14 @@ Bind before running anything:
 A rejected decision is a contract failure, not a retry prompt. Read the error,
 give it back to the subagent, and let it correct the decision.
 
+`bind-idea` comes first for a draft: its intent is refused until the method
+proposal is bound. In Research in Depth a plan may return a structured
+`plan_obstacle` instead of an intent; `bind-intent` then cancels the unstarted
+ticket, frees its slot and refunds its window position, and the next
+`search_policy` request lists it in `plan_obstacles` for an
+`obstacle_dispositions` decision. The shared rules for draft, improve and debug
+are in `agent_contracts/ticket_roles.md`.
+
 After `bind-intent`, dispatch apply with the fresh immutable `brief` path returned
 by that command. It contains the normalized bound intent; keep the earlier plan
 request as history.

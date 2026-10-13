@@ -987,6 +987,7 @@ def _depth_tickets(
         for position in admitted:
             exploration.check_continuation(position, lineage['anchor'], view, epoch['epoch'])
         exploration.check_recoveries(admitted, snapshot, view)
+        exploration.check_obstacles(admitted, window)
     except ProtocolError as exc:
         raise CampaignError(str(exc)) from exc
 

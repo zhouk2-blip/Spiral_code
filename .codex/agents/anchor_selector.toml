@@ -20,12 +20,12 @@ The request's `context` holds:
 | `stage` | which stage this decision closes |
 | `current_anchor` | the Anchor this wave started from |
 | `eligible_shortlist` | candidates in identity order, current Anchor selectability and exclusions; Development adds the mean leader and equivalence margin and offers at most five; Research in Depth adds `contract`, `anchor_mean`, `score_tolerance` and the fixed `score_floor` over the window's one candidate pool |
-| `node_dossiers` | one compact record per candidate, with full records available via `evidence_index`: aggregate score, per-task evidence, activation evidence, retained mechanisms, source complexity |
+| `evidence_view.nodes` | one compact record per candidate, with full records available via `evidence_index`: aggregate score, per-task evidence, activation evidence, retained mechanisms, source complexity |
 | `global_objective` | what the campaign is for and how a node is ranked |
 | `active_layer` | the active Layer and its research questions in Development, null in Research in Depth |
 | `optional_research_brief` | the human's persistent guidance, or absent when they supplied none |
 | `must_preserve` | validated hard constraints the human set, or an empty list |
-| `curate_view` | the Mechanism Clusters, which is what `curate_findings_used` must cite |
+| `evidence_view.clusters` | the Mechanism Clusters, which is what `curate_findings_used` must cite |
 | `active_round_injection` | the human's one-round advisory context, or null |
 
 Validation uses the role contract, frozen task identity and catalog version; binding also rechecks current pending intents.

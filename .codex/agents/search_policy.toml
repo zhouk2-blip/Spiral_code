@@ -93,6 +93,15 @@ Recovery is different: it repairs a technical failure that left the mechanism
 untested, never a refuted mechanism. Trusted code binds the original intent and
 signature, with at most two recovery registrations per failed original node.
 
+### Plan obstacles
+
+`plan_obstacles` lists tickets whose plan returned a structured obstacle instead
+of an intent; each was cancelled before execution and its position refunded. Give
+every one an `obstacle_dispositions` entry: `ticket_id`, `decision`
+(`revise_scope`, `drop_direction` or `retry_with_evidence`) and `reason`. A
+direction (Parent with its approach, or objective) stopped by two obstacles in a
+window must be revised or dropped.
+
 ### Round goals and external break-in
 
 Set each round's goal from the whole campaign: results, score trends, findings

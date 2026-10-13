@@ -396,7 +396,8 @@ class ResearchStore:
             node = nodes.get(ticket.get('node_id'), {})
             # Missing receipts cannot refund consumed capacity after a failure.
             spent = int(node.get('oracle_usage') if node.get('oracle_usage') is not None else
-                        (0 if ticket.get('status') == 'cancelled' and ticket.get('slot') is None else experiment['reserved_oracle']))
+                        (0 if ticket.get('status') == 'cancelled' and (ticket.get('slot') is None or not ticket.get('execution_started'))
+                         else experiment['reserved_oracle']))
             by_seed = (replicas or {}).get(ticket.get('node_id'), {})
             receipt_seeds = [by_seed.get(str(seed)) for seed in ticket.get('seeds', [])]
             exact_receipts = bool(receipt_seeds) and all(

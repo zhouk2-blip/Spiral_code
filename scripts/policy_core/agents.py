@@ -451,6 +451,12 @@ def _check_curate(payload: Mapping[str, Any], context: Mapping[str, Any]) -> Non
 
 def _check_search_policy(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:
     known = _known_nodes(context)
+    obstacles = {item['ticket_id'] for item in context.get('plan_obstacles') or []}
+    disposed = [item['ticket_id'] for item in payload.get('obstacle_dispositions') or []]
+    if set(disposed) - obstacles or len(disposed) != len(set(disposed)):
+        raise AgentContractError('obstacle_dispositions must name each returned plan obstacle once')
+    if obstacles - set(disposed):
+        raise AgentContractError(f'dispose of every returned plan obstacle first: {sorted(obstacles - set(disposed))}')
     if payload.get('window_end'):
         from .exploration import check_end_decision
         if payload['portfolio']:
