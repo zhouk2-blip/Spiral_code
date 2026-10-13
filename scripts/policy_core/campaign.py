@@ -1718,6 +1718,9 @@ def _close_confirmation(
     completed_results: Sequence[Mapping[str, Any]],
     view: Mapping[str, Any],
 ) -> dict[str, Any]:
+    # The confirmation batch is an ordinary round: it closes, so a failed hidden
+    # seed can be planned again and knowledge ingestion sees a settled boundary.
+    snapshot = _close_tickets(snapshot)
     seeds = list(snapshot["settings"]["confirmation_seeds"])
     record = snapshot.get("confirmation") or {"completed_seeds": []}
     for result in completed_results:

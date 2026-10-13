@@ -61,7 +61,8 @@ C. Research in Depth
 ## Architecture
 
 ```text
-scripts/graph_policy.py           thin CLI and orchestration adapter
+scripts/graph_policy.py           thin CLI and orchestration adapter; `advance` drives every stage
+scripts/policy_core/loop.py       what happens next, read from saved state; advance's result shape
 scripts/policy_core/campaign.py   settings, stages, protocol, shortlist, human actions
 scripts/policy_core/evidence.py   nodes, replicas, statistics, Curate ledger, dossiers
 scripts/policy_core/agents.py     research-agent dispatch, contracts, validation
@@ -72,7 +73,8 @@ tests/                            one tree exercising those four interfaces
 
 Research agents never guess where evidence lives. Every per-ticket role reads
 one brief written by `graph_policy.py brief`, and the campaign-wide roles read
-the request document that `plan` and `close-round` write. The brief carries the
+the request document that `advance` writes through `plan`, `close-round` and
+`reselect-anchor`. The brief carries the
 ticket, the frozen stage profile, the lineage's nodes with their three-seed
 evidence, the active Layer, the Mechanism Clusters, resolved artifact paths, and
 the exact context the protocol will validate the decision against.
@@ -120,7 +122,7 @@ Candidate code receives only public protocol inputs and permitted feedback.
 | Who | Owns | Does not own |
 | --- | --- | --- |
 | Research Graph Protocol | provenance, comparable evaluation, stage gates, evidence rules, resource boundaries, deterministic eligibility | scientific hypotheses or a fixed exploration direction |
-| Agent Search Policy | Anchor choice within the shortlist, hypotheses, the experiment portfolio, the deep-research oracle feedback batch, slot allocation, follow-up direction | scores, seeds, oracle budgets, stage gates, human-only actions |
+| Agent research roles | Search Policy: goals, hypotheses, the experiment portfolio and its Parents, the deep-research oracle feedback batch, ending a window; Anchor Selector: the formal Anchor within the frozen shortlist at a window boundary; Curate: cross-experiment knowledge | scores, seeds, oracle budgets, stage gates, human-only actions, the order of work |
 | Human Control | entry to deep research, the Research Brief, one-round context, budgets, stopping, final nomination | rewriting completed evidence or a frozen round |
 
 ## Running a campaign
@@ -129,9 +131,9 @@ Candidate code receives only public protocol inputs and permitted feedback.
 # 1. Inside a Slurm allocation, on branch agent/root with a clean tree.
 bash scripts/bootstrap.sh run_tag=NAME settings=campaign_settings.example.json
 
-# 2. Drive the loop as described in program.md.
-python3 scripts/graph_policy.py status --run-tag NAME
-python3 scripts/graph_policy.py plan   --run-tag NAME
+# 2. Drive the loop as described in program.md: do the work advance returns, then call it again.
+python3 scripts/graph_policy.py status  --run-tag NAME
+python3 scripts/graph_policy.py advance --run-tag NAME
 ```
 
 Copy `campaign_settings.example.json` and edit it before a real campaign. Every
@@ -179,8 +181,8 @@ bash scripts/publish_site.sh --dry-run       # export and show the change, no co
 scrontab scripts/publish_site.scrontab       # log: .scratch/publish_site.log
 ```
 
-Once the `site/` checkout exists, every successful `graph_policy.py close-round`
-also runs `publish_site.sh`, so the page follows the campaign round by round as
+Once the `site/` checkout exists, every successful round close (through
+`advance` or `close-round`) also runs `publish_site.sh`, so the page follows the campaign round by round as
 the experiment branches do; its outcome is reported as `site_publication` and
 logged to `.scratch/publish_site.log`. A failed publish never fails the close.
 `SPIRAL_SITE_PUBLISH=0` disables it. An export that only restamps `generated_at`

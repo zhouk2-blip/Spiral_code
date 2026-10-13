@@ -52,10 +52,9 @@ An empty search result can support an explicitly internal-evidence intervention.
 
 Before each improvement determine whether evidence supports a specific testable
 change. Otherwise perform Iterative Review using B1/B3 basis, adoptions and
-deviations. Literature origin is not permission to continue. There is no
-literature-specific follow-up contract; `literature_follow_up` is refused. Preserve
-the ticket's `continuation` in the intent and use the shared 20-position window. Stop a refuted mechanism or an
-unsupported adjustment. Continue/stop the existing research_state approach.
+deviations. Literature origin is not permission to continue. Iteration on a route
+preserves the ticket's `continuation` in the intent and uses the shared 20-position
+window. Stop a refuted mechanism or an unsupported adjustment. Continue/stop the existing research_state approach.
 Recovery is different: it repairs a technical failure that left the mechanism
 untested, never a refuted mechanism. Trusted code binds the original intent and
 signature, with at most two recovery registrations per failed original node.

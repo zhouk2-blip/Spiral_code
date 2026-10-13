@@ -2,6 +2,9 @@
 """CLI and orchestration adapter for the Agent-Directed Research Graph Protocol.
 
 This file wires the command line to the four deep modules and owns nothing else.
+``advance`` is the normal entry: it decides the next step from saved state and
+runs the same command functions the other subcommands expose for compatibility
+and debugging.
 Campaign rules live in ``policy_core.campaign``, evidence in
 ``policy_core.evidence``, research-agent dispatch in ``policy_core.agents``, and
 slots and receipts in ``policy_core.execution``.
@@ -2842,14 +2845,15 @@ def build_parser() -> argparse.ArgumentParser:
     initialize = command("init", help="validate and freeze the campaign settings artifact")
     initialize.add_argument("--settings", required=True, type=Path)
     command("sync", help="reconcile slots and durable state after a restart")
-    advancing = command("advance", help="perform every ready deterministic step and return the outer work")
+    advancing = command("advance", help="the normal way to run a campaign: perform every ready deterministic "
+                        "step and return the agent, slot or human work to do next")
     advancing.add_argument("--max-steps", type=int, default=ADVANCE_STEP_LIMIT)
-    command("plan", help="freeze the next work plan for the current boundary")
+    command("plan", help="freeze the next work plan for the current boundary (advance runs this)")
     starting = command('execution-started', help='record the first execution attempt for cancellation accounting')
     starting.add_argument('--ticket', required=True)
-    following = command("next", help="reserve the next ticket for one Execution Slot")
+    following = command("next", help="reserve the next ticket for one Execution Slot (advance runs this)")
     following.add_argument("--slot", required=True, type=int)
-    briefing = command("brief", help="write the brief one per-ticket subagent reads")
+    briefing = command("brief", help="write the brief one per-ticket subagent reads (advance runs this)")
     briefing.add_argument("--slot", required=True, type=int)
     briefing.add_argument("--role", choices=sorted(agents.ROLE_PAYLOADS))
     assemble = command("assemble", help="build one slot's completed result from its replicas")
@@ -2864,15 +2868,16 @@ def build_parser() -> argparse.ArgumentParser:
         sub = command(name, help=help_text)
         sub.add_argument("--ticket", required=True)
         sub.add_argument("--input", required=True, type=Path)
-    command("close-round", help="close the wave or round and select the next Anchor")
+    command("close-round", help="close the wave or round and select the next Anchor (advance runs this)")
     repair = command('repair-close-review', help='repair proven mutable research source pins without rewriting a saved close')
     repair.add_argument('--round', required=True, type=int)
     repair.add_argument('--reason', required=True)
-    command("reselect-anchor", help="select the formal Anchor at an ended exploration-window boundary")
+    command("reselect-anchor", help="select the formal Anchor at an ended exploration-window boundary "
+                                    "(advance runs this)")
     human = command("human", help="apply one human-only campaign action")
     human.add_argument("--input", required=True, type=Path)
-    command("dossiers", help="write the read-only human-gate lineage dossiers")
-    command("confirm", help="publish the hidden confirmation report")
+    command("dossiers", help="write the read-only human-gate lineage dossiers (advance runs this)")
+    command("confirm", help="publish the hidden confirmation report (advance runs this)")
     reporting = command("report", help="write the operational round report")
     reporting.add_argument("--output-dir", type=Path)
     for name, help_text in (

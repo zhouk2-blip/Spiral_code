@@ -109,7 +109,10 @@ class Operator:
             intent = fixtures.intent(observables=(f'{layer}_entropy',) if layer else ('acquisition_entropy',),
                                      batch_size=batch)
             if role == 'debug' and context.get('parent_intent'):
-                intent = context['parent_intent']
+                # A repair keeps the failed node's method; the ticket supplies its own research links.
+                intent = {key: value for key, value in context['parent_intent'].items() if key not in {
+                    'goal_id', 'approach_id', 'question', 'catalog_version', 'source_node_ids', 'conditions',
+                    'rationale', 'mechanism_ids', 'catalog_selection'}}
             if ticket.get('catalog_version'):
                 intent['catalog_selection'] = self.catalog_selection(ticket)
             intent['parallel_rationale'] = 'Each lineage tests its own bound method in parallel.'

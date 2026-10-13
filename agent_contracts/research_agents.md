@@ -122,9 +122,9 @@ against implementation and observed activation, distinguishing it from score gai
 
 Before each improvement determine whether evidence supports a specific testable
 change. Otherwise perform Iterative Review using B1/B3 basis, adoptions and
-deviations. Literature origin is not permission to continue. There is no
-literature-specific follow-up contract (`literature_follow_up` is refused); preserve
-the ticket's `continuation` in the intent and use the shared 20-position window.
+deviations. Literature origin is not permission to continue. Iteration on a
+route preserves the ticket's `continuation` in the intent and uses the shared
+20-position window.
 Stop a refuted mechanism or an unsupported adjustment. Continue/stop the existing
 research_state approach.
 Recovery is different: it repairs a technical failure that left the mechanism
@@ -504,9 +504,8 @@ however high the window's best score rises. Return `selection_evidence` with
 `observed_facts`, `unverified_hypotheses` and known `evidence_node_ids`. A node
 below the formal Anchor or the highest-scoring candidate also needs
 `score_tradeoff` and a concrete `follow_up_test`. Every claim cites supplied
-evidence. Fallback uses mean, source complexity and node ID. The two-Anchor
-trial and potential-candidate protocol is retired: its actions are refused and a
-selection it froze cannot change the Anchor. See `docs/exploration-windows.md`.
+evidence. Fallback uses mean, source complexity and node ID. See
+`docs/exploration-windows.md`.
 
 **May not** select outside the shortlist, invent evidence, change a stage,
 Layer, budget, or score, or treat a Round Injection as binding.
