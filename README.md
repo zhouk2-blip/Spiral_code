@@ -61,8 +61,8 @@ C. Research in Depth
 ## Architecture
 
 ```text
-scripts/graph_policy.py           thin CLI and orchestration adapter; `advance` drives every stage
-scripts/policy_core/loop.py       what happens next, read from saved state; advance's result shape
+scripts/graph_policy.py           CLI and the commands `advance` runs (`AdvancePort`)
+scripts/policy_core/loop.py       `advance`: what happens next, read from saved state, and its result
 scripts/policy_core/campaign.py   settings, stages, protocol, shortlist, human actions
 scripts/policy_core/evidence.py   nodes, replicas, statistics, Curate ledger, dossiers
 scripts/policy_core/agents.py     research-agent dispatch, contracts, validation

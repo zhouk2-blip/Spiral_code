@@ -296,6 +296,20 @@ class AdvanceLoopTest(unittest.TestCase):
         self.assertIn(('bind', f"{refused['ticket_id']}:draft:plan"),
                       [(s['step'], s['target']) for s in operator.advance()['performed']])
 
+    def test_a_refused_analysis_returns_to_its_role_before_finalization(self):
+        h = self.campaign()
+        operator = Operator(h)
+        asked = operator.drive_until(lambda r: any(i.get('role') == 'analyze' for i in r['work']))
+        item = next(i for i in asked['work'] if i.get('role') == 'analyze')
+        report = operator.ticket_answer(item, read_json(Path(item['request_path'])))
+        write_json(Path(item['response_path']), {**report, 'node_id': 'n-000000000000'})
+        returned = next(i for i in operator.advance()['work'] if i['ticket_id'] == item['ticket_id'])
+        self.assertEqual((returned['id'], returned['kind']), (item['id'], 'agent'))
+        self.assertTrue(returned['rejection'])
+        write_json(Path(item['response_path']), report)
+        finalize = next(i for i in operator.advance()['work'] if i['ticket_id'] == item['ticket_id'])
+        self.assertEqual((finalize['kind'], finalize['step']), ('slot', 'finalize'))
+
     def test_the_selector_is_waited_for_and_only_an_invalid_choice_falls_back(self):
         h = self.campaign()
         operator = Operator(h)

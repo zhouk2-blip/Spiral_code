@@ -2184,6 +2184,12 @@ def round_complete(snapshot: Mapping[str, Any]) -> bool:
     )
 
 
+def round_closed(snapshot: Mapping[str, Any]) -> bool:
+    """Whether the registered round has closed, so closing again changes nothing."""
+    return (not snapshot.get('pending_anchor_selection')
+            and int((snapshot.get('active_plan') or {}).get('round', 0)) <= int(snapshot['round']))
+
+
 def note_saturation(snapshot: Mapping[str, Any], report: Mapping[str, Any]) -> dict[str, Any]:
     """Record a saturation warning without ever stopping the stage.
 
