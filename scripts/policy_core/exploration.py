@@ -100,8 +100,11 @@ def check_continuation(position, anchor, view, epoch):
     if parent.get('profile_epoch') != epoch:
         raise ProtocolError('research Parent must belong to the current profile epoch')
     if position['kind'] == 'recovery':
-        if parent.get('execution_status') not in {'buggy', 'retryable', 'failed', 'timeout'}:
-            raise ProtocolError('recovery requires a failed result node')
+        if parent.get('mechanism_result') == 'refuted':
+            raise ProtocolError('a scientifically refuted mechanism is not repaired by recovery; '
+                                'plan any new mechanism as a counted improve')
+        if not technical_failure(parent):
+            raise ProtocolError('recovery requires a technical failure that left the mechanism untested')
         if not parent.get('research_intent') or not parent['research_intent'].get('mechanism_signature'):
             raise ProtocolError('recovery requires the original bound Research Intent and mechanism_signature')
     elif (not (parent.get('aggregate_score') or {}).get('complete') or not parent.get('mechanism_result')):
@@ -111,6 +114,8 @@ def check_continuation(position, anchor, view, epoch):
     continuation = position.get('continuation')
     if not continuation:
         raise ProtocolError('a non-Anchor Parent requires a structured continuation')
+    if not str(continuation.get('constraint_basis') or '').strip():
+        raise ProtocolError('continuation must give its constraint_basis; a boolean claim is not evidence')
     references = continuation['result_node_ids']
     if parent['node_id'] not in references or set(references) - set(view['nodes']):
         raise ProtocolError('continuation must cite its Parent result and known evidence nodes')
@@ -118,6 +123,27 @@ def check_continuation(position, anchor, view, epoch):
         raise ProtocolError('a refuted mechanism route must stop, not continue')
     if continuation['hard_constraints_satisfied'] is not True or not continuation['testable_adjustment']:
         raise ProtocolError('stop a route without a testable adjustment or satisfiable hard constraints')
+
+
+def technical_failure(node):
+    """A failed execution, or an analyzed run whose target mechanism never executed."""
+    if node.get('execution_status') in {'buggy', 'retryable', 'failed', 'timeout'}:
+        return True
+    failure = (node.get('activation_evidence') or {}).get('execution_failure') or {}
+    return node.get('mechanism_result') == 'inconclusive' and failure.get('mechanism_executed') is False
+
+
+def recovery_source(node_id, view):
+    """The original failed node and its bound intent, consistent along the recovery chain."""
+    origin = recovery_origin(node_id, view)
+    intent = copy.deepcopy(view['nodes'][origin].get('research_intent'))
+    current = node_id
+    while current != origin:
+        node = view['nodes'][current]
+        if node.get('research_intent') != intent:
+            raise ProtocolError(f'recovery chain node {current} does not carry the original bound intent of {origin}')
+        current = node['parent_id']
+    return origin, intent
 
 
 def recovery_origin(node_id, view):

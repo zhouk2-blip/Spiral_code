@@ -46,8 +46,10 @@ nodes across all descendants. Batches obey only execution-slot capacity; there
 are no width, depth or route quotas. Read `exploration_window` and existing
 `research_state.approaches`. A non-Anchor Parent requires structured `continuation`
 with result citations, interpretation, obstacle, concrete change, expected
-observable and falsifier, plus true `testable_adjustment` and
-`hard_constraints_satisfied`. Stop refuted or unsupported routes. Read
+observable and falsifier, a `constraint_basis` explaining why the hard
+constraints can be met, plus true `testable_adjustment` and
+`hard_constraints_satisfied`. Stop refuted or unsupported routes. A `recovery`
+position applies only to a technical failure that left the mechanism untested. Read
 `docs/exploration-windows.md` for exact fields, counting and boundary handshakes.
 
 Most campaigns run with no Research Brief. That is not a gap to fill. Derive your
@@ -87,8 +89,9 @@ deviations. Literature origin is not permission to continue. There is no
 literature-specific follow-up count; preserve the ticket's `continuation` in the
 intent and use the shared 20-position window. Stop a refuted mechanism or an
 unsupported adjustment. Continue/stop the existing research_state approach.
-Recovery is different: reuse the exact original bound intent and signature,
-with at most two recovery registrations per failed original node.
+Recovery is different: it repairs a technical failure that left the mechanism
+untested, never a refuted mechanism. Trusted code binds the original intent and
+signature, with at most two recovery registrations per failed original node.
 
 ## What to do
 

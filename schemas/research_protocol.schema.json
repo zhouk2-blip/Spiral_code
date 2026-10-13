@@ -1078,6 +1078,18 @@
             "unevaluable"
           ]
         },
+        "execution_failure": {
+          "type": "object", "additionalProperties": false,
+          "description": "A technical or integration failure. When the target mechanism never executed, mechanism_result is inconclusive, not refuted.",
+          "required": ["kind", "mechanism_executed", "summary", "log_refs"],
+          "properties": {
+            "kind": {"enum": ["import", "load", "path", "interface", "dependency", "resource", "timeout", "other"]},
+            "mechanism_executed": {"type": "boolean"},
+            "summary": {"type": "string", "minLength": 20},
+            "log_refs": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+            "affected_tasks": {"type": "array", "items": {"type": "string", "minLength": 1}}
+          }
+        },
         "possible_failure_causes": {
           "type": "array",
           "items": {
@@ -4733,7 +4745,26 @@
         "expected_observable": {"type": "string", "minLength": 20},
         "falsifier": {"type": "string", "minLength": 20},
         "testable_adjustment": {"type": "boolean"},
-        "hard_constraints_satisfied": {"type": "boolean"}
+        "hard_constraints_satisfied": {"type": "boolean"},
+        "constraint_basis": {"type": "string", "minLength": 20,
+          "description": "Why the hard constraints can be met, citing evidence; required for new plans."}
+      }
+    },
+    "recovery_repair": {
+      "type": "object", "additionalProperties": false,
+      "description": "A Research-in-Depth debug plan. Trusted code binds the original Research Intent; this records only the repair.",
+      "required": ["failure", "repair", "preserves_mechanism", "mechanism_preserved", "remaining_obstacles"],
+      "properties": {
+        "failure": {"type": "object", "additionalProperties": false, "required": ["summary", "log_refs"],
+          "properties": {"summary": {"type": "string", "minLength": 20},
+                         "log_refs": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}}},
+        "repair": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false,
+          "required": ["action", "files"], "properties": {
+            "action": {"type": "string", "minLength": 10},
+            "files": {"type": "array", "items": {"type": "string", "minLength": 1}}}}},
+        "preserves_mechanism": {"type": "boolean"},
+        "mechanism_preserved": {"type": "string", "minLength": 30},
+        "remaining_obstacles": {"type": "array", "items": {"type": "string", "minLength": 10}}
       }
     },
     "window_end": {

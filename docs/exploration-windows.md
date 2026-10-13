@@ -25,17 +25,23 @@ Replication, baseline, replicas within a node, historical reuse, and in-ticket
 debugging do not spend positions. Oracle use continues to be accounted separately.
 
 Recovery nodes do not spend the twenty positions. At most two may be registered
-against an original failed node, across windows and recovery chains. They must
-reuse its exact bound Research Intent and mechanism signature; a new mechanism
-must be registered as a counted improve. Cancelled recovery reservations remain
+against an original failed node, across windows and recovery chains. Recovery
+applies only to a technical failure that left the mechanism untested: a failed
+execution, or an analyzed run whose `execution_failure` says the mechanism never
+executed. A refuted mechanism is never recovered. Trusted code selects the
+original failed source and binds its exact Research Intent and mechanism
+signature, checking that every recovery in the chain carried it; debug returns
+only a `recovery_repair` record. A new mechanism must be registered as a counted
+improve. Cancelled recovery reservations remain
 in the two-attempt audit allowance.
 
 ## Continuation and Iterative Review
 
 A position whose Parent is not the formal Anchor requires `continuation`:
 `result_node_ids` (including that Parent), `interpretation`, `unresolved_obstacle`,
-`change`, `expected_observable`, `falsifier`, `testable_adjustment: true` and
-`hard_constraints_satisfied: true`. The falsifier must say what would refute the
+`change`, `expected_observable`, `falsifier`, `constraint_basis` (why the hard
+constraints can be met; a boolean claim is not evidence), `testable_adjustment: true`
+and `hard_constraints_satisfied: true`. The falsifier must say what would refute the
 adjustment or stop the route. A refuted mechanism, no new testable adjustment,
 or unsatisfiable hard constraint ends the route. Update the existing approaches;
 do not invent a parallel route registry. Continuing an experiment does not confer

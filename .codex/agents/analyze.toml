@@ -50,8 +50,16 @@ has no Parent; report that comparison as unavailable. `context.node_id` is the n
    the observed direction and measurement gaps for each.
 2. Decide `mechanism_result`:
    - `confirmed` if the mechanism ran and the observables moved as predicted;
-   - `refuted` if the mechanism did not activate;
-   - `inconclusive` if the evidence cannot decide.
+   - `refuted` if the mechanism ran and the evidence contradicts it, or a
+     scientific falsifier triggered;
+   - `inconclusive` if the evidence cannot decide, including when an import,
+     load, path, interface or dependency error kept the mechanism from running.
+     Then record `execution_failure` (`kind`, `mechanism_executed: false`,
+     `summary`, and `log_refs` from `context.execution_logs`) and mark the
+     unmeasured observables `unmeasurable` with null values. A program that did
+     not run never refutes a mechanism. A failure in some tasks sets
+     `mechanism_executed: true`, lists `affected_tasks`, and keeps the other
+     tasks' evidence.
 3. Record `implementation_receipt`: where in the source and the logs you can see
    the mechanism executing.
 4. Record `falsifier_status`, `possible_failure_causes`, and the applicability

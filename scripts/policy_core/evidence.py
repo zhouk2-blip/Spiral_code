@@ -144,6 +144,8 @@ class Ledger:
                 "possible_failure_causes": report["possible_failure_causes"],
                 "applicability_conditions": report.get("applicability_conditions", []),
             }
+            if report.get('execution_failure'):
+                node['activation_evidence']['execution_failure'] = report['execution_failure']
             if report.get('evidence_interpretation'):
                 node['activation_evidence']['evidence_interpretation'] = report['evidence_interpretation']
             node["mechanism_result"] = report["mechanism_result"]

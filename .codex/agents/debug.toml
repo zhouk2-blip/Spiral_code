@@ -47,10 +47,21 @@ Write your JSON to the `response_path` the brief names.
 2. Make the smallest change that resolves it.
 3. Preserve the method identity and the bound mechanism exactly.
 
-In Research in Depth, if `context.recovery_intent` is supplied, return that exact
-original bound Research Intent, including its mechanism signature and provenance.
-Do not rewrite its mechanism or approach to describe the repair. Explain the
-minimal repair in the implementation acknowledgement and subsequent analysis.
+In Research in Depth, if `context.recovery_intent` is supplied, the protocol binds
+that original intent itself. In `plan`, return a `recovery_repair`:
+
+```json
+{"failure": {"summary": "...", "log_refs": ["path to the run log you read"]},
+ "repair": [{"action": "...", "files": ["optimize.py"]}],
+ "preserves_mechanism": true,
+ "mechanism_preserved": "why the method and mechanism stay the same",
+ "remaining_obstacles": []}
+```
+
+If the only fix changes the method, mechanism or observables, set
+`preserves_mechanism: false`; binding refuses it and the change must be planned as
+a counted improve. Returning the exact original intent is still accepted; any
+other intent is refused. The apply brief shows `context.recovery_repair`.
 Each failed original node permits at most two recovery nodes across all windows;
 recovery chains cannot reset that allowance. Recovery does not spend window
 research positions, but a new mechanism must be a counted improve ticket.

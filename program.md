@@ -205,8 +205,10 @@ nodes across all descendants. Batches obey only execution-slot capacity; there
 are no width, depth or route quotas. Read `exploration_window` and existing
 `research_state.approaches`. A non-Anchor Parent requires structured `continuation`
 with result citations, interpretation, obstacle, concrete change, expected
-observable and falsifier, plus true `testable_adjustment` and
-`hard_constraints_satisfied`. Stop refuted or unsupported routes. Read
+observable and falsifier, a `constraint_basis` explaining why the hard
+constraints can be met, plus true `testable_adjustment` and
+`hard_constraints_satisfied`. Stop refuted or unsupported routes. A `recovery`
+position applies only to a technical failure that left the mechanism untested. Read
 `docs/exploration-windows.md` for exact fields, counting and boundary handshakes.
 
 close-round curates and records a batch without selecting or resetting the window.

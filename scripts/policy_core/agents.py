@@ -277,6 +277,14 @@ def _check_layer_scope(
 
 
 def _check_analysis(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:
+    failure = payload.get('execution_failure')
+    if failure:
+        if not failure['mechanism_executed'] and payload['mechanism_result'] != 'inconclusive':
+            raise AgentContractError('a mechanism that never executed because of a technical failure is '
+                                     'inconclusive, not refuted or confirmed')
+        logs = context.get('execution_logs')
+        if logs is not None and set(failure['log_refs']) - set(logs):
+            raise AgentContractError('execution_failure must cite actual execution logs it was given')
     if context.get('require_layered_evidence'):
         interpretation = payload.get('evidence_interpretation') or {}
         required = {'execution', 'direct_behavior', 'downstream_behavior', 'score', 'contribution'}

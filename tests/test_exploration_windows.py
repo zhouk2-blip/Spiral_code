@@ -59,7 +59,8 @@ class ExplorationWindowTest(unittest.TestCase):
             'change': 'Increase only the proposal temperature to reduce correlation.',
             'expected_observable': 'Measured pairwise proposal similarity should decrease.',
             'falsifier': 'Stop this route if pairwise similarity does not decrease.',
-            'testable_adjustment': True, 'hard_constraints_satisfied': True}
+            'testable_adjustment': True, 'hard_constraints_satisfied': True,
+            'constraint_basis': 'Only the proposal temperature changes; budget, seeds and interfaces stay fixed.'}
 
     def end_decision(self, reason='evidence_sufficient'):
         return {'reason': reason, 'evidence_node_ids': [self.anchor],

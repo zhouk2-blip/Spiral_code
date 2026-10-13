@@ -124,8 +124,9 @@ literature-specific follow-up contract (`literature_follow_up` is refused); pres
 the ticket's `continuation` in the intent and use the shared 20-position window.
 Stop a refuted mechanism or an unsupported adjustment. Continue/stop the existing
 research_state approach.
-Recovery is different: reuse the exact original bound intent and signature,
-with at most two recovery registrations per failed original node.
+Recovery is different: it repairs a technical failure that left the mechanism
+untested, never a refuted mechanism. Trusted code binds the original intent and
+signature, with at most two recovery registrations per failed original node.
 
 Source discovery is available throughout construction. If its result changes the
 bound intervention, return to planning and bind the revised intent before evaluation.
@@ -182,11 +183,17 @@ and the Candidate stderr.
 **Returns** a `research_intent` whose `mechanism` is the minimal repair, then
 edits the Candidate bundle.
 
-Research-in-Depth recovery instead returns the exact supplied `recovery_intent`,
-including the original mechanism_signature. Preserve every bound field; explain
-the repair outside that intent in the implementation acknowledgement and analysis.
-The two-recovery allowance belongs to the original failed node across windows
-and chains. New mechanisms must spend improve positions, not recovery allowances.
+Research-in-Depth recovery instead returns a `recovery_repair`: the `failure`
+(summary and log references), the `repair` actions and files, whether it
+`preserves_mechanism`, why (`mechanism_preserved`), and `remaining_obstacles`.
+Trusted code binds the original intent and mechanism_signature of the failed
+source; a legacy response that repeats that exact intent is still accepted, and
+any other intent is refused. A repair that cannot preserve the mechanism is
+refused, and the change is planned as a counted improve. Recovery applies only to
+a technical failure that left the mechanism untested, never to a refuted
+mechanism. The two-recovery allowance belongs to the original failed node across
+windows and chains. New mechanisms must spend improve positions, not recovery
+allowances.
 
 Repair the recorded failure only. Preserve the method identity. A repair is not
 a research Child and must not smuggle in a mechanism change.
@@ -209,8 +216,13 @@ You answer exactly one question: **did the intended mechanism happen, and did it
 change the predicted intermediate behaviour?**
 
 - `confirmed` — the mechanism ran and the observables moved as predicted;
-- `refuted` — the mechanism did not activate;
-- `inconclusive` — the evidence cannot decide.
+- `refuted` — the mechanism ran and the evidence contradicts it, or a scientific
+  falsifier triggered;
+- `inconclusive` — the evidence cannot decide, including a technical failure
+  (import, load, path, interface, dependency) that kept the mechanism from
+  running. Record `execution_failure` with `mechanism_executed: false` and the
+  actual `log_refs`; unmeasured observables are `unmeasurable` with null values.
+  A partial task failure keeps the other tasks' evidence.
 
 You must measure every observable the intent pre-registered. You do **not**
 decide whether the node competes for Anchor: `anchor_eligibility` is computed
@@ -405,8 +417,10 @@ nodes across all descendants. Batches obey only execution-slot capacity; there
 are no width, depth or route quotas. Read `exploration_window` and existing
 `research_state.approaches`. A non-Anchor Parent requires structured `continuation`
 with result citations, interpretation, obstacle, concrete change, expected
-observable and falsifier, plus true `testable_adjustment` and
-`hard_constraints_satisfied`. Stop refuted or unsupported routes. Read
+observable and falsifier, a `constraint_basis` explaining why the hard
+constraints can be met, plus true `testable_adjustment` and
+`hard_constraints_satisfied`. Stop refuted or unsupported routes. A `recovery`
+position applies only to a technical failure that left the mechanism untested. Read
 `docs/exploration-windows.md` for exact fields, counting and boundary handshakes.
 
 Stagnation (`no new supported learning or performance progress`) or a recorded

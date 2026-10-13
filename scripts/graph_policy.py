@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import copy
 import fcntl
 import json
 import re
@@ -480,7 +481,7 @@ def agent_context(paths, snapshot, ticket, role, ledger, view, *, node_id=None):
     result['require_literature_review'] = bool(ticket.get('require_literature_review'))
     result['allow_method_replacement'] = (role == 'improve' and ticket['kind'] == 'improve'
                                           and ticket['stage'] == 'research_in_depth')
-    for key in ('literature_basis', 'search_policy_review', 'continuation', 'recovery_intent'):
+    for key in ('literature_basis', 'search_policy_review', 'continuation', 'recovery_intent', 'recovery_repair'):
         if ticket.get(key):
             result[key] = ticket[key]
     if result['allow_method_replacement']:
@@ -488,6 +489,8 @@ def agent_context(paths, snapshot, ticket, role, ledger, view, *, node_id=None):
         result['require_literature_review'] = literature.review_required({}, result)
         result['inherited_literature'] = literature.inherited_review(ticket.get('parent_node_id'), result)
     result['require_layered_evidence'] = bool(ticket.get('catalog_version') and ticket['kind'] in INTENT_ROLE and role == 'analyze')
+    if role == 'analyze':
+        result['execution_logs'] = _execution_logs(paths, ticket)
     if role in {'analyze', 'molecular'}:
         parent_id = result['comparison_parent_id']
         parent_replicas = {str(s): read_json(paths.root / 'replicas' / str(parent_id) / f'seed-{s}.json')
@@ -531,6 +534,15 @@ def agent_context(paths, snapshot, ticket, role, ledger, view, *, node_id=None):
                     snapshot['settings']['minimum_mean_effect_by_stage'][ticket['stage']])
         result['evidence_layers'] = list(catalog.LAYERS)
     return result
+
+
+def _execution_logs(paths, ticket):
+    """The ticket's own run logs and receipts, which a technical-failure finding must cite."""
+    staging = handoffs.staging(paths, ticket)
+    if staging is None:
+        return []
+    return sorted(str(path) for pattern in ('seed-*/run.log', 'seed-*/execution.json', 'smoke/*.log')
+                  for path in staging.glob(pattern))
 
 
 def _parent_changes(paths, ticket, view):
@@ -1003,7 +1015,16 @@ class IntentHandoff(Handoff):
             )
         ledger = paths.ledger()
         context = agent_context(paths, snapshot, ticket, role, ledger, ledger.view('campaign', snapshot))
-        intent = agents.validate(role, response, context)
+        repair = None
+        if ticket.get('recovery_intent') and 'mechanism' not in response:
+            # Trusted code supplies the original intent; debug records only the repair.
+            repair = validate_payload('recovery_repair', dict(response), label='debug repair')
+            if not repair['preserves_mechanism']:
+                raise ProtocolError('the repair cannot preserve the bound method and mechanism; '
+                                    'plan that change as a counted improve experiment instead')
+            intent = agents.validate(role, copy.deepcopy(ticket['recovery_intent']), context)
+        else:
+            intent = agents.validate(role, response, context)
         if intent.get('revisited_cluster') and not reviews.enabled(paths.root):
             ledger.may_reopen(str(intent['revisited_cluster']), intent)
         mechanism_ids = None
@@ -1011,15 +1032,18 @@ class IntentHandoff(Handoff):
             intent = _catalog_intent(paths, ticket, intent)
             agents.validate(role, intent, context)
             mechanism_ids = intent['mechanism_ids']
-        if (handoffs.formal_evaluation_started(paths, ticket)
-                and canonical_hash(ticket.get('research_intent')) != canonical_hash(intent)):
+        if handoffs.formal_evaluation_started(paths, ticket) and (
+                canonical_hash(ticket.get('research_intent')) != canonical_hash(intent)
+                or ticket.get('recovery_repair') != repair):
             raise ProtocolError('cannot change the registered intent after evaluation evidence exists')
         check_candidate_changes(paths, snapshot, ticket, intent)
         return {'research_intent': intent, 'mechanism_ids': mechanism_ids, 'role': role,
+                'recovery_repair': repair,
                 'result': {'ticket_id': ticket['ticket_id'], 'research_intent': intent}}
 
     def committed(self, snapshot, ticket, record):
-        return canonical_hash(ticket.get('research_intent')) == canonical_hash(record['research_intent'])
+        return (canonical_hash(ticket.get('research_intent')) == canonical_hash(record['research_intent'])
+                and ticket.get('recovery_repair') == record.get('recovery_repair'))
 
     def commit(self, paths, snapshot, ticket_id, record):
         snapshot = campaign.advance(snapshot)
@@ -1027,6 +1051,8 @@ class IntentHandoff(Handoff):
         if record['mechanism_ids'] is not None:
             ticket['mechanism_ids'] = record['mechanism_ids']
         ticket['research_intent'] = record['research_intent']
+        if ticket.get('recovery_intent'):
+            ticket['recovery_repair'] = record.get('recovery_repair')
         ticket['status'] = 'running'
         commit(paths, snapshot, 'intent_bound', {
             'ticket_id': ticket_id, 'mechanism': record['research_intent']['mechanism'][:120],
@@ -1351,6 +1377,7 @@ def record_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, 
                     require_layered_evidence=bool(ticket.get('catalog_version') and ticket['kind'] in INTENT_ROLE),
                     node_id=expected_node_id,
                     research_intent=result["research_intent"],
+                    execution_logs=_execution_logs(paths, ticket) or None,
                 ),
             )
         if result.get("molecular"):

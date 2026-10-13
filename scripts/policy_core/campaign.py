@@ -1018,8 +1018,10 @@ def _depth_tickets(
         if policy.get('bottleneck_review'):
             ticket['search_policy_review'] = copy.deepcopy(policy['bottleneck_review'])
         if kind == 'recovery':
-            ticket['recovery_origin'] = exploration.recovery_origin(parent, view)
-            ticket['recovery_intent'] = copy.deepcopy(node['research_intent'])
+            try:
+                ticket['recovery_origin'], ticket['recovery_intent'] = exploration.recovery_source(parent, view)
+            except ProtocolError as exc:
+                raise CampaignError(str(exc)) from exc
         tickets.append(ticket)
     return tickets
 
