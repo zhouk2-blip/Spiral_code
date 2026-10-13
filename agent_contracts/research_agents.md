@@ -529,8 +529,8 @@ Blueprint receives explicit planning_budget (cap, wave size, spent and remaining
 Code validates observable ownership, wave limits and Blueprint interfaces; semantic
 preservation of inactive Layers remains an implementation and Analyze obligation.
 
-Curate in a catalog-enabled campaign returns catalog_review with incremental
-interpretations and classifications. It does not rewrite legacy cluster files.
+Curate in a catalog-enabled campaign returns, in incremental mode, catalog_review
+with incremental interpretations and classifications. It does not rewrite legacy cluster files.
 It also returns open_questions, removable_mechanisms and lessons: structured rows
 carry statement, source_node_ids, conditions, status and optional mechanism_ids.
 Legacy string questions remain accepted. Original response paths and hashes are
@@ -573,7 +573,21 @@ Only human stop_research_in_depth stops the stage.
 
 
 
-## `catalog_review` — periodic and boundary knowledge review
+## Curate `historical_review` — scoped knowledge review
+
+Curate is the one role that maintains cross-experiment knowledge. Every
+close-round sends it an incremental request; a `historical_review` request is
+sent only on evidence: an unread or changed Anchor composition (the Depth Anchor,
+or gate Anchors with `stage_boundary_review`), an ambiguous contribution identity
+after a merge or split, a mechanism whose conflicting experiments were reopened by
+new evidence, an interpretation predating changed sources, or a human request.
+No elapsed round count triggers it. The request freezes the reasons, a bounded
+scope (at most 24 nodes; `review_scope.deferred` counts the remainder, which
+becomes later requests), the recorded gaps of each scoped object and the catalog
+version; each object is asked about once per state of its evidence.
+
+A request frozen before the two modes as `role: catalog_review` still completes
+under that role and context; its scope then counts as read.
 
 Receives the frozen catalog, classification index, source history index, new
 counterexamples and review reasons. Returns catalog_review with reason and
@@ -591,8 +605,7 @@ changes an Anchor, consumes oracle budget or advances a campaign stage.
 ## Catalog identity and coverage maintenance
 
 Bootstrap initializes a resumable source catalog. Each catalog-enabled round
-ingests Curate evidence; configurable periodic and stage-boundary reviews refine
-it. `catalog.family_navigation` provides research question, principle, boundary
+ingests Curate evidence; evidence-triggered historical reviews refine it. `catalog.family_navigation` provides research question, principle, boundary
 and specific mechanism IDs; `detail_path` resolves variants and source material.
 
 New identity admission requires `catalog_selection` in a new bound intent and

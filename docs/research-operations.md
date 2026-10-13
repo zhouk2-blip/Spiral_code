@@ -58,24 +58,32 @@ overridden by `policy/catalog/settings.json`. Defaults:
 
 | Setting | Default | Meaning |
 | --- | ---: | --- |
-| catalog_review_interval_rounds | 3 | Review accumulated classification and evidence |
-| stage_boundary_review | true | Review after Discovery and at the Development human gate |
+| stage_boundary_review | true | After Discovery and at the Development human gate, check every Anchor's component attribution |
 | require_semantic_review | true | Block the next plan until a due semantic review is answered |
 | progress_review_interval_actions | 8 | Review after completed actions |
 | stagnation_review_actions | 4 | Review when no new supported learning/performance is recorded |
 | max_goal_dependency_depth | 4 | Bound prerequisite nesting; cycles are rejected |
 | max_goals / max_approaches | 16 / 64 | Bound proliferation; existing investment is retained |
 
-These are configuration defaults, not inferred scientific thresholds or ablation
-quotas. Change maintenance configuration at a boundary; it does not change frozen
+`catalog_review_interval_rounds` is retired: an existing value is accepted and
+ignored, because elapsed rounds never call a semantic reviewer. These are
+configuration defaults, not inferred scientific thresholds or ablation quotas. Change maintenance configuration at a boundary; it does not change frozen
 experimental profiles or authorize campaign budget changes. Admission and a
 recommendation to continue are separate. Unknown consumption after failure is
 reserved conservatively until evidence accounts for it; exact ticket-seed receipts
 are preferred to a node's accumulated usage.
 
 Every future close-round keeps new observations and ingests Curate interpretations
-and sourced handoffs into a new catalog. Legacy clusters are not rewritten. Full
-review uses `catalog_review`; Search Policy's goal progress review is separate.
+and sourced handoffs into a new catalog. Legacy clusters are not rewritten. A
+historical review is Curate's `historical_review` mode and is requested only on
+evidence: an unread or changed Anchor composition (in Research in Depth the
+Anchor; at the Development gate every Anchor when `stage_boundary_review` is on),
+an ambiguous contribution identity, a mechanism whose conflicting experiments new
+evidence reopened, an interpretation older than its changed sources, or a manual
+request. Each request is bounded (at most 24 nodes); the rest is listed as
+`deferred` and requested after it completes, one request at a time. An object is
+asked about once per state of its evidence. Search Policy's goal progress review is
+separate.
 Historical Curate advice is preserved with its original response path, hash and
 round as `historical_pending_review`. It is not presumed to remain unanswered.
 Review can link related questions or update a handoff's status while previous
@@ -87,7 +95,9 @@ python3 -B scripts/research_catalog.py --run-tag SPIRAL2 review
 ```
 
 This writes a request under `catalog/reviews/requests/` and exits 2 while its
-response is absent. Give that request to the catalog_review role, write its JSON
+response is absent. Give that request to the role it names (curate in
+historical_review mode; catalog_review only for a request frozen before the two
+modes), write its JSON
 to the named response path, and repeat the command. No experiment slot is held.
 Unanswered requests keep the same identity. Superseded source versions are kept
 in review history and re-requested against the current version. Repeating a
@@ -216,8 +226,9 @@ the controlled result must match the Parent, combination, profile and conditions
 Search Policy receives compact global family navigation and expands only the
 current goal's relevant mechanisms, contrary findings and gaps. Complete source,
 long reports and all variants stay at explicit indexed paths. Curate handles new
-evidence each round; catalog_review revises classification and synthesis at the
-configured intervals and boundaries; Search Policy maintains goals and routes.
+evidence each round and revises classification and synthesis in a scoped
+historical review when evidence calls for one; Search Policy maintains goals and
+routes.
 
 Authoritative prompts are `.claude/agents/*.md`. Run sync_codex_agents.py after
 editing them; it projects the role files and integrity guard, not hooks.json.

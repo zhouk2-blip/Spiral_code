@@ -26,18 +26,129 @@ def initialize(policy: Path) -> dict[str, Any]:
     return {**result, 'status': 'initialized', 'version': version}
 
 
+PROCESSED = {'inspected_unresolved', 'interpreted'}
+SCOPE_KINDS = ('families', 'mechanisms', 'nodes', 'compositions')
+
+
+def _anchors_to_check(snapshot: Mapping[str, Any], config: Mapping[str, Any]) -> list[str]:
+    """Anchors whose component attribution must be known: the Depth Anchor, and gate Anchors."""
+    if snapshot['stage'] == 'research_in_depth':
+        lineage = (snapshot.get('research_direction') or {}).get('selected_lineage')
+        anchor = snapshot['lineages'].get(lineage, {}).get('anchor')
+        return [anchor] if anchor else []
+    boundary = snapshot['stage'] == 'development' and (
+        snapshot['campaign_status'] == 'awaiting_human_selection'
+        or not any(l.get('children_used', 0) for l in snapshot['lineages'].values()))
+    if boundary and config['stage_boundary_review']:
+        return sorted({l['anchor'] for l in snapshot['lineages'].values() if l.get('anchor')})
+    return []
+
+
+#: Layers on which supporting and counterexample evidence across experiments conflict.
+CONFLICT_LAYERS = ('direct_behavior', 'downstream_behavior', 'contribution')
+#: Most nodes one historical review reads; the rest of the due scope waits for later requests.
+REVIEW_NODE_LIMIT = 24
+REASONS = {'compositions': 'Anchor component attribution needs review',
+           'ambiguous': 'contribution identity is ambiguous after a merge or split',
+           'conflicts': 'evidence conflicts across experiments with an unprocessed synthesis',
+           'stale': 'interpretations predate changed evidence'}
+
+
+def _fingerprint(release: Mapping[str, Any], kind: str, ident: str) -> str | None:
+    """The evidence a scoped object had when a review was asked to read it."""
+    entries = release['entries']
+    if kind in {'nodes', 'compositions'} and ident not in entries:
+        return None
+    if kind == 'nodes':
+        return entries[ident].get('evidence_revision') or canonical_hash(entries[ident].get('variant'))
+    if kind == 'compositions':
+        variant = entries[ident]['variant']
+        return canonical_hash([variant.get('code_hash'), variant.get('source_sha256')])
+    if kind == 'mechanisms':
+        return canonical_hash(sorted([entry['node_id'], entry.get('evidence_revision'),
+                                      [entry['claims'][layer]['status'] for layer in CONFLICT_LAYERS]]
+                                     for entry in entries.values() if ident in entry['mechanism_ids']))
+    return None
+
+
+def _fingerprints(release: Mapping[str, Any], scope: Mapping[str, list]) -> dict[str, dict[str, str]]:
+    return {kind: {ident: fingerprint for ident in scope.get(kind, [])
+                   if (fingerprint := _fingerprint(release, kind, ident))} for kind in SCOPE_KINDS}
+
+
+def _already_reviewed(policy: Path) -> dict[str, set[tuple[str, str]]]:
+    """Objects, with their evidence, that a completed historical review already had in scope."""
+    seen = {kind: set() for kind in SCOPE_KINDS}
+    for path in sorted((Path(policy) / 'catalog/reviews/completed').glob('*.json')):
+        for kind, rows in (read_json(path, {}).get('fingerprints') or {}).items():
+            seen.setdefault(kind, set()).update(rows.items())
+    return seen
+
+
+def review_due(policy: Path, snapshot: Mapping[str, Any], *, manual: bool = False) -> tuple[list[str], dict]:
+    """Evidence that calls for a scoped historical review, and the next bounded scope.
+
+    No round count triggers a review, and ordinary new evidence is the
+    incremental Curate's work. A review is due when an Anchor's component
+    attribution was never read or must be rechecked, when a contribution
+    identity is ambiguous, when one mechanism's evidence conflicts across
+    experiments after new evidence reopened its synthesis, or when an
+    interpretation predates changed sources; a human request reviews
+    everything. Each object is asked about once per state of its evidence, and
+    one request reads at most REVIEW_NODE_LIMIT nodes: the remainder is listed
+    as deferred and becomes a later request, never one giant call.
+    """
+    release = CatalogStore(policy).current()
+    if release is None:
+        return (['manual review'] if manual else []), {kind: [] for kind in SCOPE_KINDS}
+    if manual:
+        return ['manual review'], maintenance.scope(release, snapshot)
+    entries, coverage = release['entries'], release.get('review_coverage', {})
+    reviewed = _already_reviewed(policy)
+
+    def due(kind, ident):
+        return (ident, _fingerprint(release, kind, ident)) not in reviewed[kind]
+
+    def unprocessed(kind, ident):
+        return coverage.get(kind, {}).get(ident, {}).get('status') not in PROCESSED
+    # Units in priority order: what the next decision depends on first.
+    units = []
+    recheck = {ident for ident, row in coverage.get('compositions', {}).items() if row.get('status') == 'needs_recheck'}
+    unread = {anchor for anchor in _anchors_to_check(snapshot, settings(policy))
+              if anchor in entries and unprocessed('compositions', anchor)}
+    units += [('compositions', {'compositions': {anchor}}) for anchor in sorted(recheck | unread)
+              if anchor in entries and due('compositions', anchor)]
+    units += [('ambiguous', {'nodes': {nid}}) for nid, entry in sorted(entries.items())
+              if (entry.get('contribution') or {}).get('target_identity_unresolved')
+              and unprocessed('nodes', nid) and due('nodes', nid)]
+    for mid in sorted(maintenance.active(release['mechanisms'])):
+        members = [entry for entry in entries.values() if mid in entry['mechanism_ids']]
+        # New evidence reopened a synthesis that had been processed; an unread
+        # backlog of mixed legacy evidence is not by itself a conflict.
+        conflict = any({'supported', 'counterexample'} <= {entry['claims'][layer]['status'] for entry in members}
+                       for layer in CONFLICT_LAYERS)
+        if conflict and coverage.get('mechanisms', {}).get(mid, {}).get('status') == 'needs_recheck' and due('mechanisms', mid):
+            units.append(('conflicts', {'mechanisms': {mid}, 'nodes': {entry['node_id'] for entry in members}}))
+    units += [('stale', {'nodes': {nid}, 'mechanisms': set(entry['mechanism_ids'])})
+              for nid, entry in sorted(entries.items()) if entry.get('interpretation_stale') and due('nodes', nid)]
+    scope, chosen, deferred = {kind: set() for kind in SCOPE_KINDS}, set(), {}
+    for reason, unit in units:
+        nodes = scope['nodes'] | unit.get('nodes', set())
+        if chosen and len(nodes) > REVIEW_NODE_LIMIT:
+            deferred[REASONS[reason]] = deferred.get(REASONS[reason], 0) + 1
+            continue
+        chosen.add(reason)
+        for kind, ids in unit.items():
+            scope[kind] |= ids
+    reasons = [REASONS[reason] for reason in REASONS if reason in chosen]
+    scope = {kind: sorted(ids) for kind, ids in scope.items()}
+    if deferred:
+        scope['deferred'] = deferred
+    return reasons, scope
+
+
 def review_reasons(policy: Path, snapshot: Mapping[str, Any], *, manual: bool = False) -> list[str]:
-    config = settings(policy)
-    last = read_json(Path(policy) / 'catalog/reviews/LAST.json', {})
-    reasons = ['manual review'] if manual else []
-    if int(snapshot['round']) - int(last.get('round', 0)) >= config['catalog_review_interval_rounds']:
-        reasons.append('periodic catalog review')
-    boundary = (snapshot['stage'] == 'development' and snapshot['campaign_status'] == 'awaiting_human_selection')
-    boundary |= snapshot['stage'] == 'development' and not any(l.get('children_used', 0) for l in snapshot['lineages'].values())
-    marker = f"{snapshot['stage']}:{snapshot['campaign_status']}"
-    if boundary and config['stage_boundary_review'] and last.get('boundary') != marker:
-        reasons.append('stage boundary catalog review')
-    return reasons
+    return review_due(policy, snapshot, manual=manual)[0]
 
 
 def request_review(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str, Any],
@@ -45,7 +156,7 @@ def request_review(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str,
     policy = Path(policy)
     pending_path = policy / 'catalog/reviews/PENDING.json'
     pending = read_json(pending_path)
-    reasons = review_reasons(policy, snapshot, manual=manual)
+    reasons, scope = review_due(policy, snapshot, manual=manual)
     if not pending and not reasons:
         return None
     store = CatalogStore(policy)
@@ -63,23 +174,32 @@ def request_review(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str,
     if pending and pending['context'].get('catalog_version') != current['version']:
         write_json(policy / 'catalog/reviews/superseded' / (canonical_hash(pending) + '.json'), pending)
         pending = None
+        if not reasons:
+            return None
         reasons.append('previous review sources were superseded; reinterpret against current catalog')
     if not pending:
-        raw = {'role': 'catalog_review', 'round': snapshot['round'], 'review_reasons': reasons,
-               'catalog_version': current['version'],
-               'review_scope': {'all_node_ids': sorted(view['nodes']),
-                                'purpose': 'Review identities, counterexamples, missing coverage, conditions and handoffs; every claim needs a source.'}}
-        raw['review_scope'].update(maintenance.scope(current, snapshot))
-        raw['review_scope']['carryover'] = current.get('coverage_summary', {})
-        raw['review_scope']['full_reclassification'] = manual or any('stage boundary' in reason for reason in reasons)
-        raw['review_iteration'] = len(list((policy / 'catalog/reviews/completed').glob('*.json')))
-        context = contexts.compact_context('catalog_review', raw, policy, snapshot, view=view)
+        # Curate's historical_review mode: frozen reasons, bounded scope, open
+        # gaps and version; what did not fit is named as deferred, not read.
+        coverage = current.get('review_coverage', {})
+        raw = {'role': 'curate', 'mode': 'historical_review', 'round': snapshot['round'],
+               'review_reasons': reasons, 'catalog_version': current['version'],
+               'review_scope': {**scope, 'all_node_ids': sorted(view['nodes']),
+                                'purpose': 'Review only this scope: identities, counterexamples, attribution, '
+                                           'conditions and findings; every claim needs a source. Deferred '
+                                           'objects are a later request.',
+                                'carryover': current.get('coverage_summary', {}), 'full_reclassification': manual},
+               'open_questions': {kind: {ident: coverage.get(kind, {}).get(ident, {}).get('gaps', [])
+                                         for ident in scope[kind]} for kind in SCOPE_KINDS},
+               'review_iteration': len(list((policy / 'catalog/reviews/completed').glob('*.json')))}
+        context = contexts.compact_context('curate', raw, policy, snapshot, view=view)
         # Save request before attempting dispatch so retries resolve the same version.
         pending = {'context': context, 'round': snapshot['round'], 'reasons': reasons,
+                   'fingerprints': _fingerprints(current, scope),
                    'boundary': f"{snapshot['stage']}:{snapshot['campaign_status']}"}
         write_json(pending_path, pending)
     adapter = agents.FileAdapter(policy / 'catalog/reviews')
-    response = agents.request('catalog_review', pending['context'], adapter)
+    # A review frozen before the two Curate modes completes under its original role.
+    response = agents.request(pending['context'].get('role', 'catalog_review'), pending['context'], adapter)
     if response.get('base_version') not in (None, pending['context']['catalog_version']):
         raise ProtocolError('review response cites another catalog version')
     maintenance.validate_review_admission(current, response)
@@ -100,7 +220,12 @@ def _complete_review(policy: Path, pending: Mapping[str, Any], publication: Mapp
         'workflow_completed': True, 'full_history_processed': coverage.get('full_history_processed', False),
         'coverage': coverage})
     # Keep the answered pending record as history; an absent/empty pointer marks completion.
-    write_json(policy / 'catalog/reviews/completed' / (canonical_hash(pending) + '.json'), pending)
+    # A review frozen before scoped reviews existed records what it was asked to read too.
+    record = dict(pending)
+    if 'fingerprints' not in record:
+        asked = CatalogStore(policy).load(pending['context']['catalog_version'])
+        record['fingerprints'] = _fingerprints(asked, pending['context'].get('review_scope', {}))
+    write_json(policy / 'catalog/reviews/completed' / (canonical_hash(pending) + '.json'), record)
     write_json(policy / 'catalog/reviews/PENDING.json', None)
     return {'version': version, 'reasons': pending['reasons'], 'workflow_completed': True,
             'full_history_processed': coverage.get('full_history_processed', False), 'coverage': coverage}

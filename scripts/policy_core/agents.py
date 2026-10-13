@@ -78,7 +78,7 @@ class FileAdapter:
                 request_path,
                 {
                     "role": role,
-                    "payload_kind": ROLE_PAYLOADS[role],
+                    "payload_kind": payload_kind(role, context),
                     "context": dict(context),
                     "response_path": str(response_path),
                     "requested_at": utc_now(),
@@ -88,6 +88,13 @@ class FileAdapter:
         if not isinstance(decision, dict):
             raise PendingAgentDecision(role, request_path, response_path)
         return decision
+
+
+def payload_kind(role: str, context: Mapping[str, Any]) -> str:
+    """Curate's historical_review mode answers with a catalog review; every other request with its role's payload."""
+    if role == 'curate' and context.get('mode') == 'historical_review':
+        return 'catalog_review'
+    return ROLE_PAYLOADS[role]
 
 
 class FakeAdapter:
@@ -126,7 +133,10 @@ def validate(
     role: str, decision: Mapping[str, Any], context: Mapping[str, Any]
 ) -> dict[str, Any]:
     """Validate one decision against its schema and the supplied evidence."""
-    payload = validate_payload(ROLE_PAYLOADS[role], dict(decision), label=f"{role} decision")
+    payload = validate_payload(payload_kind(role, context), dict(decision), label=f"{role} decision")
+    if payload_kind(role, context) != ROLE_PAYLOADS[role]:
+        _check_historical_review(payload, context)
+        return payload
     checker = {
         "improve": _check_intent,
         "draft": _check_intent,
@@ -414,6 +424,15 @@ def _check_blueprint(payload: Mapping[str, Any], context: Mapping[str, Any]) -> 
         )
     if current is not None and not (payload.get("revision_reason") or "").strip():
         raise AgentContractError("a Blueprint revision must record why the workflow changed")
+
+
+def _check_historical_review(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:
+    """A scoped review answers against the catalog version it was frozen on."""
+    if payload.get('base_version') not in (None, context.get('catalog_version')):
+        raise AgentContractError('historical review cites another catalog version')
+    known = _known_nodes(context)
+    if known and {revision['node_id'] for revision in payload.get('revisions', [])} - known:
+        raise AgentContractError('historical review revises unknown nodes')
 
 
 def _check_curate(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:

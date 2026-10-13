@@ -23,7 +23,7 @@ class KnowledgeRecordTest(unittest.TestCase):
 
     def decide(self, role, context):
         payload = self.ordinary(role, context)
-        if role == 'curate':
+        if role == 'curate' and context.get('mode') != 'historical_review':
             payload.pop('cluster_updates', None)  # the catalog is the one knowledge record
             nodes = [o['node_id'] for o in context['new_observations']]
             payload['findings'] = [dict(QUESTION, source_node_ids=nodes)] if nodes else []

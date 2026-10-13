@@ -47,7 +47,8 @@ plan  ..  next --slot N  ..  slot_setup  ..  subagent  ..  slot_run per seed
 `python3 scripts/graph_policy.py plan --run-tag RUN_TAG`
 
 The work plan is frozen and hashed. A catalog-enabled run first resolves any
-due `catalog_review`. In Research in Depth it then dispatches `search_policy`. If its decision file is missing the
+due historical review (a `curate` request in `historical_review` mode, or a
+pending legacy `catalog_review`). In Research in Depth it then dispatches `search_policy`. If its decision file is missing the
 command exits 3 and names the request and response paths. Run the subagent, write
 its JSON to the named response path, and re-run.
 
@@ -206,7 +207,7 @@ Layer and stage state, and writes the round report under
 request-and-response handshake as `plan`. The selector also receives the current
 Curate report while retaining the round's catalog pin. Research-in-Depth batch
 close dispatches Curate but not the Anchor Selector. The close result reports
-any pending catalog review; a subsequent plan resumes it before new work.
+any pending historical review; a subsequent plan resumes it before new work.
 
 Research in Depth uses exploration windows of at most 20 registered improve/ablation
 nodes across all descendants. Batches obey only execution-slot capacity; there

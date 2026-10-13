@@ -17,6 +17,8 @@ class ReviewContextTest(unittest.TestCase):
     def setUp(self):
         fixtures.CatalogTest.setUp(self)
         self.snapshot['settings'].update(development_max_children_per_lineage=24, development_wave_size=4)
+        # At the human gate this Anchor's component attribution is unread: evidence that calls for review.
+        self.snapshot['lineages'] = {'L01': {'anchor': 'n-bbbbbbbbbbbb', 'children_used': 1}}
         write_json(self.root / 'snapshot.json', self.snapshot)
         self.store.publish(self.store.stage(self.store.build()))
         self.view = {'nodes': {p.stem: read_json(p) for p in (self.root / 'nodes').glob('*.json')},
@@ -49,10 +51,11 @@ class ReviewContextTest(unittest.TestCase):
         current = self.store.current(); self.assertEqual(len(current['handoffs']), 2)
         reviews.finish_round(self.root, self.snapshot, self.view, report)
         self.assertEqual(self.store.current()['version'], current['version'])
-        self.assertIn('stage boundary catalog review', reviews.review_reasons(self.root, self.snapshot))
-        snap = copy.deepcopy(self.snapshot); snap.update(stage='research_in_depth', round=6, campaign_status='running')
+        self.assertEqual(reviews.review_reasons(self.root, self.snapshot), ['Anchor component attribution needs review'])
+        # Elapsed rounds alone never call a semantic reviewer.
+        snap = copy.deepcopy(self.snapshot); snap.update(round=9, campaign_status='development')
         write_json(self.root / 'catalog/reviews/LAST.json', {'round': 3, 'boundary': 'development:awaiting_human_selection'})
-        self.assertEqual(reviews.review_reasons(self.root, snap), ['periodic catalog review'])
+        self.assertEqual(reviews.review_reasons(self.root, snap), [])
 
     def test_review_recovers_after_publication_before_completion_marker(self):
         with self.assertRaises(agents.PendingAgentDecision) as raised:
@@ -106,8 +109,9 @@ class ReviewContextTest(unittest.TestCase):
         for role in ('curate', 'anchor_selector'):
             context = contexts.compact_context(role, {}, self.root, self.snapshot, view=self.view)
             self.assertEqual(context['catalog']['version'], pinned)
-        review = contexts.compact_context('catalog_review', {}, self.root, self.snapshot, view=self.view)
+        review = contexts.compact_context('curate', {'mode': 'historical_review'}, self.root, self.snapshot, view=self.view)
         self.assertEqual(review['catalog']['version'], self.store.current()['version'])
+        self.assertIn('classification_index', review)
 
     def test_repeated_ingestion_preserves_the_later_semantic_review(self):
         original = {'open_questions': [{'statement': 'Does the residual help?',

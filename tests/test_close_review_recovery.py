@@ -156,7 +156,7 @@ class LegacyCloseIntegrationTest(unittest.TestCase):
 
         def legacy_decide(role, context):
             result = decide(role, context)
-            if role == 'curate':
+            if role == 'curate' and context.get('mode') != 'historical_review':
                 pointer = research.root / 'CURRENT.json'
                 version = read_json(pointer)['version']
                 immutable = research.root / 'versions' / (version + '.json')

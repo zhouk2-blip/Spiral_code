@@ -1,6 +1,5 @@
 {
   "enabled": true,
-  "catalog_review_interval_rounds": 3,
   "stage_boundary_review": true,
   "require_semantic_review": true,
   "progress_review_interval_actions": 8,

@@ -4,6 +4,11 @@ description: Review versioned mechanism identities, evidence and unresolved ques
 tools: Read, Bash
 ---
 
+Legacy role. New historical reviews are Curate requests in `historical_review`
+mode (`.claude/agents/curate.md`). This role only answers a request that was
+frozen as `role: catalog_review` before that change, so a pending review
+completes under its original identity and context.
+
 Read the supplied request and `agent_contracts/research_agents.md` section
 `catalog_review`. Return one catalog_review JSON to its response_path.
 

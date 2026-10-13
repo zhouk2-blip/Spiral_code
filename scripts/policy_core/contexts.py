@@ -90,7 +90,7 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
     nodes = view.get('nodes', {})
     store = CatalogStore(policy)
     version = ticket.get('catalog_version')
-    if not version and role in {'curate', 'anchor_selector'}:
+    if not version and role in {'curate', 'anchor_selector'} and raw.get('mode') != 'historical_review':
         round_number = (snapshot.get('active_plan') or {}).get('round')
         if round_number is not None:
             version = read_json(store.root / 'rounds' / f'round-{round_number:04d}.json', {}).get('version')
@@ -242,7 +242,7 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
             'lineage_id': lid, 'method_name': (l.get('method_proposal') or {}).get('method_name'),
             'root_node_id': l.get('root_node'), 'anchor_id': l.get('anchor')}
             for lid, l in snapshot.get('lineages', {}).items() if l.get('method_proposal')]
-    if role == 'catalog_review' and release:
+    if (role == 'catalog_review' or raw.get('mode') == 'historical_review') and release:
         context['classification_index'] = {
             'families': {k: excerpt(v, 300) for k, v in release['families'].items()},
             'mechanisms': {k: {f: excerpt(v.get(f), 240) for f in ('name', 'family_ids', 'source_nodes', 'status')}

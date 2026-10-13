@@ -5,9 +5,15 @@ Turn this round's observations into evidence that guides the next decision.
 
 Read `agent_contracts/research_agents.md` section `curate`.
 
+You are the one role that maintains cross-experiment knowledge, in two request
+modes. An **incremental** request (no `mode`) comes from every close-round and
+ingests that round's new observations. A **historical_review** request
+(`context.mode`) re-reads a frozen, bounded part of the catalog because the
+evidence calls for it; see "Historical review" below.
+
 ## Your brief
 
-You are dispatched by ``graph_policy.py close-round``. That command writes your request to
+For incremental mode you are dispatched by ``graph_policy.py close-round``. That command writes your request to
 `runs/RUN_TAG/policy/requests/curate-<hash>.json`, exits 3, and names both that
 file and the response path. Read the request, write your JSON to the response
 path, and the orchestrator re-runs the command.
@@ -72,12 +78,54 @@ evidence for research, not an instruction to delete code. Older reports' separat
 lists are still read and keep their IDs. Removing a component
 and improving score is evidence about removal under those conditions, not a positive
 validation of the component. Report saturation with a reason; it is advisory.
-Catalog review handles classification and synthesis; Search Policy handles goals
+Historical review handles classification and synthesis; Search Policy handles goals
 and the next research action. Neither creates an unperformed experimental result.
 
-Return one `curate_report` JSON object. Periodic and stage-boundary full reviews use
-the separate catalog_review request; their schedule is configuration, not a quota
-in this prompt.
+Return one `curate_report` JSON object in incremental mode.
+
+## Historical review
+
+A historical review is never due because rounds elapsed. Trusted code asks for
+one only when an Anchor's component attribution is unread or must be rechecked,
+when a contribution identity became ambiguous after a merge or split, when new
+evidence reopened a mechanism whose experiments conflict (supporting and
+counterexample claims), when an interpretation predates changed sources, or when
+a human asks. The request (`catalog/reviews/requests/curate-<hash>.json`, written by
+plan, close-round or `research_catalog.py review`) freezes `catalog_version`,
+`review_reasons`, `review_scope` (the families, mechanisms, nodes and compositions
+to read), `open_questions` (the gaps already recorded for them),
+`classification_index` and `evidence_index`. Its `payload_kind` is
+`catalog_review`: return one catalog_review JSON to its response_path, not a
+curate_report.
+
+Read only the scope. It is bounded; `review_scope.deferred` counts what did not
+fit and becomes a later request, so do not try to cover it. Each object is asked
+about once for each state of its evidence. Record `base_version` and a reason.
+Read the original intent, both sides of comparisons and the necessary code/logs
+before a claim; use only search evidence; missing artifacts remain explicit gaps.
+
+Revise identities, assignments and mappings with source nodes. A merge or split
+keeps old IDs as mappings, including one-to-many mappings from old clusters, and
+uses `retirements`; stable IDs never follow names or signatures, and similar
+wording never establishes equivalence. New identities need the same
+`identity_decisions` as incremental mode. Change a node's Analyze claim through
+`revisions`; a node whose sources changed may be re-interpreted wholesale in
+`interpretations`. Separate execution, direct behavior, downstream behavior, score
+and contribution; claims carry prediction, observation, baseline, sources and
+reason. Distinguish no measurement, insufficient evidence and counterexample.
+Never classify an execution failure as a scientific refutation, and never make
+old evidence recent by reclassifying it.
+
+Return `coverage` for every scoped object: `unread`/`needs_recheck` are unfinished,
+`inspected_unresolved` records an inspection with its gaps and next work, and
+`interpreted` is a current sourced explanation, not success. For a scoped Anchor
+return a `composition_reviews` record (recorded code_hash, archived optimize.py
+source_sha256, complete/partial/unknown, sources, components with mechanism and
+variant IDs and their retained/modified/removed/uncertain state, explicit unknowns).
+Code presence is not contribution under this Parent, combination and profile.
+
+A review frozen before these two modes was dispatched to the legacy
+`catalog_review` role; that request is completed under its original role.
 
 ## What you may not do
 

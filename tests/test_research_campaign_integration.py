@@ -31,7 +31,7 @@ class ManagedCampaignTest(unittest.TestCase):
         return count
 
     def decide(self, role, context):
-        if role == 'catalog_review':
+        if role == 'catalog_review' or context.get('mode') == 'historical_review':
             return {'reason': 'Fixture review leaves scientific interpretation unresolved.',
                     'base_version': context['catalog_version']}
         payload = self.original_decide(role, context)

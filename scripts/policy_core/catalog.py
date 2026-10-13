@@ -22,7 +22,7 @@ LAYERS = ('execution', 'direct_behavior', 'downstream_behavior', 'score', 'contr
 STATUSES = {'not_measured', 'undetermined', 'supported', 'counterexample', 'mixed', 'not_applicable'}
 DIRECTIONS = {'add', 'modify', 'remove', 'validate', 'combination', 'root', 'unknown'}
 DEFAULTS = {
-    'enabled': True, 'catalog_review_interval_rounds': 3, 'stage_boundary_review': True,
+    'enabled': True, 'stage_boundary_review': True,
     'require_semantic_review': True, 'progress_review_interval_actions': 8,
     'stagnation_review_actions': 4, 'max_goal_dependency_depth': 4,
     'max_goals': 16, 'max_approaches': 64, 'context_related_nodes': 8,
@@ -35,7 +35,8 @@ def settings(policy: Path) -> dict[str, Any]:
     repo = Path(policy).parents[2]
     result.update(read_json(repo / 'research_settings.json', {}))
     result.update(read_json(Path(policy) / 'catalog/settings.json', {}))
-    for retired in ('research_action_limit', 'research_oracle_limit'):
+    # Elapsed rounds no longer call a semantic reviewer; old settings files stay valid.
+    for retired in ('research_action_limit', 'research_oracle_limit', 'catalog_review_interval_rounds'):
         result.pop(retired, None)
     for key, value in result.items():
         if key not in DEFAULTS:
