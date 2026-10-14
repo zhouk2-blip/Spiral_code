@@ -225,7 +225,7 @@ def _plan_locked(paths, answered):
     if managed:
         snapshot = _prepare_exploration_window(paths, snapshot, view)
         try:
-            reviews.request_review(paths.root, snapshot, view)
+            reviews.resolve_due(paths.root, snapshot, view)
         except agents.PendingAgentDecision:
             if catalog.settings(paths.root)['require_semantic_review']:
                 raise

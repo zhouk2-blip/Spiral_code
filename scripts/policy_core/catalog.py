@@ -21,6 +21,8 @@ from . import knowledge
 LAYERS = ('execution', 'direct_behavior', 'downstream_behavior', 'score', 'contribution')
 STATUSES = {'not_measured', 'undetermined', 'supported', 'counterexample', 'mixed', 'not_applicable'}
 DIRECTIONS = {'add', 'modify', 'remove', 'validate', 'combination', 'root', 'unknown'}
+#: What an evidence revision covered until 2026-10-02, when candidate bundles were added.
+LEGACY_INPUTS = ('node', 'replicas', 'code', 'parent', 'parent_replicas')
 DEFAULTS = {
     'enabled': True, 'stage_boundary_review': True,
     'require_semantic_review': True, 'progress_review_interval_actions': 8,
@@ -28,6 +30,10 @@ DEFAULTS = {
     'max_goals': 16, 'max_approaches': 64, 'context_related_nodes': 8,
     'context_text_limit': 1200,
 }
+
+
+class LedgerChanged(ProtocolError):
+    """The ledger changed while a release was built; retry, nothing was wrong with the review."""
 
 
 def settings(policy: Path) -> dict[str, Any]:
@@ -259,7 +265,22 @@ class CatalogStore:
                 k.startswith(f'policy/replicas/{nid}/') or k.startswith(f"policy/replicas/{node.get('parent_id')}/")}
             changed = bool(old and (old.get('evidence_revision') != evidence_revision if old.get('evidence_revision') else
                                    relevant((previous or {}).get('source_manifest', {})) != relevant(manifest)))
-            stale = (changed or old.get('interpretation_stale', False)) and nid not in review.get('interpretations', {})
+            # The inputs an interpretation read, one digest each. An input its
+            # record lacks was added to the formula later and is taken as read:
+            # a new formula is not new evidence.
+            inputs = {key: canonical_hash(value) for key, value in
+                      {'candidate_bundle': {}, 'parent_bundle': {}, **revision_inputs}.items()}
+            read = old.get('interpretation_inputs')
+            if not old or nid in review.get('interpretations', {}):
+                read = inputs
+            elif read is not None:
+                read = {key: read.get(key, digest) for key, digest in inputs.items()}
+            elif old.get('interpretation_evidence_revision', old.get('evidence_revision')) in {
+                    evidence_revision, canonical_hash({key: revision_inputs[key] for key in LEGACY_INPUTS})}:
+                # Recorded before input-level records: it read exactly what a
+                # revision covered then, and that is unchanged.
+                read = inputs
+            stale = read != inputs if read is not None else changed or old.get('interpretation_stale', False)
             if not override and old:
                 override = {k: copy.deepcopy(old[k]) for k in ('direction', 'claims', 'falsifier_layers',
                             'interpretation_status', 'contribution', 'conditions', 'open_questions', 'revisions') if k in old}
@@ -312,7 +333,7 @@ class CatalogStore:
                 'evidence_revision': evidence_revision,
                 'interpretation_evidence_revision': (evidence_revision if nid in review.get('interpretations', {}) else
                     old.get('interpretation_evidence_revision', old.get('evidence_revision', evidence_revision))),
-                'interpretation_stale': stale,
+                'interpretation_inputs': read, 'interpretation_stale': stale,
                 'direction': override.get('direction', intent.get('direction', 'root' if not node.get('parent_id') else 'unknown')),
                 'variant': {'code_hash': node.get('code_hash'), 'source': f'nodes/{nid}/optimize.py',
                             'source_sha256': manifest.get(f'nodes/{nid}/optimize.py'),
@@ -438,12 +459,12 @@ class CatalogStore:
                 manifest[relative] = sha256(path)
         for path, digest in initial_hashes.items():
             if not path.is_file() or sha256(path) != digest:
-                raise ProtocolError('ledger changed during catalog build; retry at a safe boundary')
+                raise LedgerChanged('ledger changed during catalog build; retry at a safe boundary')
         final_paths = {self.policy / 'snapshot.json'}
         for pattern in ('nodes/n-*.json', 'replicas/*/seed-*.json', 'curate/observations/n-*.json', 'curate/clusters/c-*.json'):
             final_paths.update(self.policy.glob(pattern))
         if final_paths != set(initial_paths):
-            raise ProtocolError('ledger file set changed during catalog build; retry at a safe boundary')
+            raise LedgerChanged('ledger file set changed during catalog build; retry at a safe boundary')
         release['version'] = 'v-' + canonical_hash(release)[:24]
         self.validate(release)
         return release

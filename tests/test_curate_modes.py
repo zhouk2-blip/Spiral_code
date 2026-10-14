@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from scripts.policy_core import ProtocolError, agents, campaign, read_json, reviews, write_json
+from scripts.policy_core import ProtocolError, agents, campaign, catalog, read_json, reviews, write_json
 from tests import test_research_catalog as fixtures
 
 STALE = 'interpretations predate changed evidence'
@@ -95,6 +95,23 @@ class CurateModesTest(unittest.TestCase):
         self.assertEqual(scopes, [(['n-aaaaaaaaaaaa'], {STALE: 2}), (['n-bbbbbbbbbbbb'], {STALE: 1}), ([C], None)])
         self.assertEqual(len(list((self.root / 'catalog/reviews/completed').glob('*.json'))), 3)
 
+    def test_planning_applies_an_answer_and_asks_for_the_next_due_request_at_once(self):
+        self.node('n-aaaaaaaaaaaa', None, [0, 1], .5)
+        asked = []
+        with mock.patch.object(reviews, 'REVIEW_NODE_LIMIT', 1):
+            self.close(4)
+            for _ in range(4):
+                try:
+                    reviews.resolve_due(self.root, self.snapshot, self.view())
+                    break
+                except agents.PendingAgentDecision as pending:
+                    asked.append(read_json(pending.request_path)['context']['review_scope']['nodes'])
+                    write_json(pending.response_path, {'reason': 'Read the scoped evidence.',
+                                                       'base_version': self.store.current()['version']})
+        # Each call that applied an answer already asked for the next request.
+        self.assertEqual(asked, [['n-aaaaaaaaaaaa'], ['n-bbbbbbbbbbbb'], [C]])
+        self.assertIsNone(read_json(self.root / 'catalog/reviews/PENDING.json'))
+
     def test_only_named_evidence_conditions_trigger(self):
         def entry(nid, status, **extra):
             claims = {layer: {'status': 'undetermined'} for layer in reviews.CONFLICT_LAYERS}
@@ -133,14 +150,22 @@ class CurateModesTest(unittest.TestCase):
                                          'gaps': []}}}}, ProtocolError, 'current sourced interpretation'),
             ({'mechanisms': [{'mechanism_id': 'm-new', 'name': 'm-new', 'source_nodes': [C], 'reason': 'Unselected.'}]},
              ProtocolError, 'identity admission requires a search decision'),
+            ({'source_hashes': {'policy/absent.json': '0' * 64}}, ProtocolError, 'review source changed'),
         ]
         for extra, error, message in refused:
             with self.subTest(extra=sorted(extra)):
                 write_json(response_path, {'reason': 'Fixture.', 'base_version': version, **extra})
-                with self.assertRaisesRegex(error, message):
+                with self.assertRaisesRegex(error, message) as raised:
                     reviews.request_review(self.root, self.snapshot, self.view())
+                # Every refusal names the response to correct, so it returns to Curate.
+                self.assertEqual((raised.exception.role, raised.exception.response_path), ('curate', response_path))
                 self.assertEqual(read_json(self.root / 'catalog/reviews/PENDING.json'), pending)
                 self.assertEqual(self.store.current()['version'], version)
+        write_json(response_path, {'reason': 'Fixture.', 'base_version': version})
+        with mock.patch.object(reviews.CatalogStore, 'build', side_effect=catalog.LedgerChanged('ledger changed')):
+            with self.assertRaises(catalog.LedgerChanged) as raised:
+                reviews.request_review(self.root, self.snapshot, self.view())
+        self.assertIsNone(getattr(raised.exception, 'response_path', None), 'a ledger change is retried, not returned')
         self.assertTrue(self.answer(response_path)['workflow_completed'])
 
     def test_saturation_is_advisory_and_curate_selects_nothing(self):

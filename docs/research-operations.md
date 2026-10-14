@@ -80,9 +80,20 @@ Anchor; at the Development gate every Anchor when `stage_boundary_review` is on)
 an ambiguous contribution identity, a mechanism whose conflicting experiments new
 evidence reopened, an interpretation older than its changed sources, or a manual
 request. Each request is bounded (at most 24 nodes); the rest is listed as
-`deferred` and requested after it completes, one request at a time. An object is
-asked about once per state of its evidence. Search Policy's goal progress review is
-separate.
+`deferred` and requested after it completes, one request at a time, and plan goes
+on only when none is due. An object is asked about once per state of its evidence.
+A review the catalog refuses (for example a missing or external source) returns to
+Curate with the reason. Search Policy's goal progress review is separate.
+
+An interpretation is older than its sources when an input it read changed. Each
+entry records `interpretation_inputs`, one digest per input of its evidence
+revision (node record, search replicas, code, Parent record and replicas, and the
+Candidate and Parent bundles). An input that a later formula adds and the record
+lacks is taken as read at first sight: a formula change is not new evidence, while
+a changed digest of a recorded input is. An entry recorded before these records
+counts as read when its interpretation revision matches the current inputs, or the
+inputs a revision covered before Candidate bundles (2026-10-02); otherwise it stays
+stale until reviewed.
 Historical Curate advice is preserved with its original response path, hash and
 round as `historical_pending_review`. It is not presumed to remain unanswered.
 Review can link related questions or update a handoff's status while previous

@@ -7,7 +7,7 @@ from typing import Any, Mapping
 
 from . import ProtocolError, canonical_hash, read_json, utc_now, write_json
 from . import agents, contexts, knowledge, catalog_maintenance as maintenance
-from .catalog import CatalogStore, settings
+from .catalog import CatalogStore, LedgerChanged, settings
 
 
 def enabled(policy: Path) -> bool:
@@ -199,16 +199,35 @@ def request_review(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str,
         write_json(pending_path, pending)
     adapter = agents.FileAdapter(policy / 'catalog/reviews')
     response = agents.request('curate', pending['context'], adapter)
-    if response.get('base_version') not in (None, pending['context']['catalog_version']):
-        raise ProtocolError('review response cites another catalog version')
-    maintenance.validate_review_admission(current, response)
-    release = store.build(response)
+    try:
+        if response.get('base_version') not in (None, pending['context']['catalog_version']):
+            raise ProtocolError('review response cites another catalog version')
+        maintenance.validate_review_admission(current, response)
+        release = store.build(response)
+    except LedgerChanged:
+        raise
+    except ProtocolError as exc:
+        # A review the catalog refuses returns to Curate with the reason, like
+        # any refused response; a ledger change mid-build is not its fault.
+        exc.role = 'curate'
+        exc.request_path, exc.response_path = adapter.locate('curate', pending['context'])
+        raise
     version = store.stage(release)
     publication = {'version': version, 'response_hash': canonical_hash(response)}
     pending['publication'] = publication
     write_json(pending_path, pending)
     store.publish(version)
     return _complete_review(policy, pending, publication)
+
+
+def resolve_due(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str, Any]) -> None:
+    """Apply each answered review and request the next due one before planning goes on.
+
+    A completed request can leave deferred scope due; planning between two
+    requests would ask Search Policy against a catalog the next one replaces.
+    """
+    while request_review(policy, snapshot, view) is not None:
+        pass
 
 
 def _complete_review(policy: Path, pending: Mapping[str, Any], publication: Mapping[str, Any]) -> dict[str, Any]:

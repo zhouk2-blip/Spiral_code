@@ -310,6 +310,42 @@ class AdvanceLoopTest(unittest.TestCase):
         finalize = next(i for i in operator.advance()['work'] if i['ticket_id'] == item['ticket_id'])
         self.assertEqual((finalize['kind'], finalize['step']), ('slot', 'finalize'))
 
+    def test_due_reviews_are_answered_in_turn_before_the_plan_and_a_refused_one_returns(self):
+        h = self.campaign(managed=True)
+        operator = Operator(h)
+        real_due = reviews.review_due
+
+        def backlog(policy, snapshot, *, manual=False):
+            # Two bounded requests are due before anything else.
+            if len(list((Path(policy) / 'catalog/reviews/completed').glob('*.json'))) >= 2:
+                return real_due(policy, snapshot, manual=manual)
+            return ['interpretations predate changed evidence'], {kind: [] for kind in reviews.SCOPE_KINDS}
+
+        with mock.patch.object(reviews, 'review_due', side_effect=backlog):
+            first = operator.advance()
+            [review] = first['work']
+            self.assertEqual((review['role'], review['mode']), ('curate', 'historical_review'))
+            operator.do(review)
+            second = operator.advance()
+            [follow] = second['work']
+            self.assertEqual((follow['mode'], second['performed']), ('historical_review', []))
+            self.assertNotEqual(follow['id'], review['id'])
+            self.assertFalse(events(h.paths, 'round_planned'), 'no plan between two due reviews')
+
+            write_json(Path(follow['response_path']), {'reason': 'Cites a source that does not exist.',
+                'base_version': read_json(Path(follow['request_path']))['context']['catalog_version'],
+                'source_hashes': {'policy/absent.json': '0' * 64}})
+            refused = operator.advance()
+            self.assertEqual(refused['status'], 'work')
+            [returned] = refused['work']
+            self.assertEqual(returned['id'], follow['id'])
+            self.assertIn('review source changed', returned['rejection'])
+
+            operator.do(follow)
+            planned = operator.advance()
+        self.assertEqual([step['step'] for step in planned['performed']][:1], ['plan'])
+        self.assertEqual(len(events(h.paths, 'round_planned')), 1)
+
     def test_the_selector_is_waited_for_and_only_an_invalid_choice_falls_back(self):
         h = self.campaign()
         operator = Operator(h)

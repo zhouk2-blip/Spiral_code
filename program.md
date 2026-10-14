@@ -73,7 +73,8 @@ the same id until it is done, so never dispatch an id twice.
   until its receipt exists advance reports it under `waiting`.
 
 A missing response is waited for under the same identity. A refused per-ticket
-response returns to its role while the other slots go on. The Anchor Selector
+response returns to its role while the other slots go on; a refused Search Policy
+decision or historical review returns to its role the same way. The Anchor Selector
 is waited for; only an abstention or an invalid choice takes the recorded
 fallback. A failed seed is a result: the round still closes. A failed smoke run
 before any formal replica returns the ticket to its apply role, and the new
@@ -127,8 +128,10 @@ plan  ..  next --slot N  ..  slot_setup  ..  subagent  ..  slot_run per seed
 
 `python3 scripts/graph_policy.py plan --run-tag RUN_TAG`
 
-The work plan is frozen and hashed. A catalog-enabled run first resolves any
-due historical review (a `curate` request in `historical_review` mode). In Research in Depth it then dispatches `search_policy`. If its decision file is missing the
+The work plan is frozen and hashed. A catalog-enabled run first resolves every
+due historical review (`curate` requests in `historical_review` mode, one bounded
+request at a time): applying an answer asks for the next due request at once, so
+nothing is planned between two of them. In Research in Depth it then dispatches `search_policy`. If its decision file is missing the
 command exits 3 and names the request and response paths. Run the subagent, write
 its JSON to the named response path, and re-run.
 

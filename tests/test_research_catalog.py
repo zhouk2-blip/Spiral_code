@@ -1,8 +1,10 @@
 """Catalog public boundaries: immutable releases and conditional evidence."""
+import copy
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from scripts.policy_core import ProtocolError, write_json
 from scripts.policy_core.catalog import CatalogStore, contribution_status, check_revisit
@@ -210,3 +212,48 @@ class CatalogTest(unittest.TestCase):
         self.assertTrue(contribution_status(rebuilt, 'm-target', 'n-aaaaaaaaaaaa')['needs_evidence'])
         self.store.publish(self.store.stage(rebuilt))
         self.assertEqual(self.store.build()['version'], rebuilt['version'])
+
+    def test_a_new_formula_input_is_not_new_evidence_but_a_changed_input_is(self):
+        package = self.root.parent / 'nodes/n-bbbbbbbbbbbb'
+        package.mkdir(parents=True)
+        (package / 'optimize.py').write_text('import optimizer\n')
+        first = self.store.build(self.reviewed()); self.store.publish(self.store.stage(first))
+        child = 'n-bbbbbbbbbbbb'
+
+        def build_after(previous):
+            with mock.patch.object(CatalogStore, 'current', return_value=previous):
+                return self.store.build()['entries'][child]
+
+        # A release from before input-level records, built while a revision
+        # covered only the node, replicas, code and Parent (until 2026-10-02).
+        legacy = copy.deepcopy(first)
+        for entry in legacy['entries'].values():
+            del entry['interpretation_inputs']
+        (package / 'requirements.in').write_text('rdkit\n')   # the bundle file the old formula never covered
+        self.assertTrue(self.store.build()['entries'][child]['interpretation_stale'],
+                        'after an input-level record, a first bundle file is new evidence')
+        rebuilt = build_after(legacy)
+        self.assertFalse(rebuilt['interpretation_stale'], 'the formula changed, not the evidence')
+        self.assertIn('candidate_bundle', rebuilt['interpretation_inputs'])
+        # Also when the formula change had already marked it stale, as in SPIRAL2.
+        marked = copy.deepcopy(legacy)
+        marked['entries'][child].update(interpretation_stale=True, evidence_revision=rebuilt['evidence_revision'])
+        self.assertFalse(build_after(marked)['interpretation_stale'])
+        # An input the old formula covered did change: still stale.
+        self.node('n-aaaaaaaaaaaa', None, [0, 1, 2], .7)
+        self.assertTrue(build_after(marked)['interpretation_stale'])
+        self.node('n-aaaaaaaaaaaa', None, [0, 1, 2], .5)
+
+        # From the record on, a changed bundle file is new evidence...
+        with mock.patch.object(CatalogStore, 'current', return_value=legacy):
+            self.store.publish(self.store.stage(self.store.build()))
+        self.assertFalse(self.store.current()['entries'][child]['interpretation_stale'])
+        (package / 'requirements.in').write_text('rdkit==2024.9\n')
+        self.assertTrue(self.store.build()['entries'][child]['interpretation_stale'])
+        (package / 'requirements.in').write_text('rdkit\n')
+        # ...while an input a later formula adds is baselined at first sight.
+        unrecorded = copy.deepcopy(self.store.current())
+        del unrecorded['entries'][child]['interpretation_inputs']['parent_bundle']
+        added = build_after(unrecorded)
+        self.assertFalse(added['interpretation_stale'])
+        self.assertEqual(added['interpretation_inputs'], self.store.current()['entries'][child]['interpretation_inputs'])
