@@ -27,7 +27,7 @@ DEFAULTS = {
     'enabled': True, 'stage_boundary_review': True,
     'require_semantic_review': True, 'progress_review_interval_actions': 8,
     'stagnation_review_actions': 4, 'max_goal_dependency_depth': 4,
-    'max_goals': 16, 'max_approaches': 64, 'context_related_nodes': 8,
+    'context_related_nodes': 8,
     'context_text_limit': 1200,
 }
 

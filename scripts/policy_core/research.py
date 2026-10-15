@@ -134,8 +134,6 @@ class ResearchStore:
                 raise ProtocolError('approach goal identity cannot be reassigned')
             routes[aid] = {**old, **a, 'status': old.get('status', 'active'),
                            'account_id': self.lineage_id, 'depends_on': a.get('depends_on', [])}
-        if len(goals) > self.config['max_goals'] or len(routes) > self.config['max_approaches']:
-            raise ProtocolError('research subdivision limit reached; review existing routes')
         self._dependencies(goals, routes)
         for aid, route in routes.items():
             for other in route.get('reuses_approach_ids', []) + route.get('combines_approach_ids', []):

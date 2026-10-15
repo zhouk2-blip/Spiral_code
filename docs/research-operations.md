@@ -63,7 +63,11 @@ overridden by `policy/catalog/settings.json`. Defaults:
 | progress_review_interval_actions | 8 | Review after completed actions |
 | stagnation_review_actions | 4 | Review when no new supported learning/performance is recorded |
 | max_goal_dependency_depth | 4 | Bound prerequisite nesting; cycles are rejected |
-| max_goals / max_approaches | 16 / 64 | Bound proliferation; existing investment is retained |
+
+The number of goals and approaches is not limited, so Research in Depth can keep
+opening routes and combining finished ones. Search Policy sees open goals and active
+approaches in full; ended, answered and achieved ones appear as summaries, with their
+full records in the cited research revision.
 
 Elapsed rounds alone never call a semantic reviewer. These are
 configuration defaults, not inferred scientific thresholds or ablation quotas. Change maintenance configuration at a boundary; it does not change frozen

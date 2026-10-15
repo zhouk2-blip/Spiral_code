@@ -252,6 +252,11 @@ class ManagedCampaignTest(unittest.TestCase):
             'current_anchor': snapshot['lineages'][lineage]['anchor']}, h.paths.root, snapshot, view=view)
         self.assertTrue(context['research_state']['recent_progress'])
         self.assertTrue(context['research_state']['approaches']['a-alternative']['attempted_nodes'])
+        # A finished route stays named and combinable, as a summary; its full record is in the revision.
+        ended = context['research_state']['approaches']['a-one']
+        self.assertEqual((ended['status'], ended['goal_id']), ('ended', 'g-main'))
+        self.assertNotIn('attempted_nodes', ended)
+        self.assertNotIn('max_approaches', context['research_state']['review_settings'])
         self.assertIn('contribution_gaps', context['catalog'])
         # Retained in memory for an optional maintenance validation report.
         self.trace = {'synthetic_fixture_only': True, 'research_state': state,

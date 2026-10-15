@@ -11,6 +11,16 @@ from .research import ResearchStore
 from . import catalog_maintenance as maintenance
 from . import knowledge
 
+#: Goals and routes that are finished: they stay citable and combinable, so a
+#: summary names them, but their full record is read from the history revision.
+CLOSED = {'ended', 'answered', 'achieved'}
+CLOSED_SUMMARY = {
+    'goals': ('goal_id', 'kind', 'question', 'status', 'status_reason', 'revision', 'depends_on'),
+    'approaches': ('approach_id', 'goal_id', 'idea', 'status', 'status_reason', 'support_node_ids',
+                   'counterexample_node_ids', 'combines_approach_ids', 'reuses_approach_ids', 'depends_on'),
+}
+CLOSED_TEXT_LIMIT = 300
+
 
 def node_summary(node: Mapping[str, Any], limit: int = 500) -> dict[str, Any]:
     keys = ('node_id', 'parent_id', 'lineage_id', 'stage', 'role', 'mechanism_signature',
@@ -251,7 +261,14 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
             'statistics': release['statistics']}
     if snapshot.get('stage') == 'research_in_depth' and persistent is not None:
         state = persistent
-        context['research_state'] = {k: excerpt(state[k], config['context_text_limit']) for k in ('goals', 'approaches', 'account', 'blocker')}
+        context['research_state'] = {k: excerpt(state[k], config['context_text_limit']) for k in ('account', 'blocker')}
+        # Live goals and routes in full; a closed one as its summary, the full
+        # record staying in the immutable revision at history_path.
+        for kind, fields in CLOSED_SUMMARY.items():
+            context['research_state'][kind] = {
+                ident: excerpt(obj, config['context_text_limit']) if obj['status'] not in CLOSED
+                else excerpt({f: obj[f] for f in fields if f in obj}, CLOSED_TEXT_LIMIT)
+                for ident, obj in state[kind].items()}
         context['research_state']['experiments'] = {k: v for k, v in state['experiments'].items()
             if v['status'] == 'admitted' or v.get('node_id') in selected}
         context['research_state']['recent_progress'] = excerpt(
@@ -259,13 +276,15 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
         history = research.root / 'versions' / (canonical_hash(state) + '.json')
         context['research_state']['history_path'] = str(history) if history.is_file() else None
         context['research_state']['history_note'] = (
-            'Cite this immutable revision. CURRENT.json is a mutable navigation pointer, not evidence.')
+            'Cite this immutable revision. CURRENT.json is a mutable navigation pointer, not evidence. '
+            'Ended, answered and achieved goals and approaches appear here as summaries; their full '
+            'records are in this revision, and new goals and approaches may be added without limit.')
         context['research_state']['review_due'] = research.review_due(state)
         if role == 'search_policy':
             from .literature import bottleneck_due
             context['require_bottleneck_review'] = bottleneck_due(context['research_state'])
         context['research_state']['review_settings'] = {k: config[k] for k in ('progress_review_interval_actions', 'stagnation_review_actions',
-            'max_goal_dependency_depth', 'max_goals', 'max_approaches')}
+            'max_goal_dependency_depth')}
     return context
 
 

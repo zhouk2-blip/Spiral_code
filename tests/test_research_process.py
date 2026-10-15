@@ -61,6 +61,20 @@ class ResearchProcessTest(unittest.TestCase):
         self.assertEqual(len(restored['progress']), 1)
         self.assertEqual(restored['experiments']['t2']['status'], 'admitted')
 
+    def test_finished_goals_and_routes_never_block_new_ones(self):
+        self.start()
+        # Well past the former 16-goal and 64-approach caps, most of them finished.
+        for index in range(80):
+            gid, aid = f'g-extra-{index}', f'a-extra-{index}'
+            self.store.update({'goals': [goal(gid)], 'approaches': [approach(aid, gid)],
+                               'transitions': [{'id': aid, 'status': 'ended', 'reason': 'Recipe settled.'}]},
+                              self.evidence, 'v-test')
+        state = self.store.update({'approaches': [{**approach('a-combined'),
+                                                   'combines_approach_ids': ['a-extra-0', 'a-extra-79']}]},
+                                  self.evidence, 'v-test')
+        self.assertEqual((len(state['goals']), len(state['approaches'])), (81, 82))
+        self.assertEqual(state['approaches']['a-combined']['status'], 'active')
+
     def test_prerequisite_combination_and_no_parent_completion_cascade(self):
         self.start()
         pre = goal('g-measure'); pre['question'] = 'Is the residual measurable?'
