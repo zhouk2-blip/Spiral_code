@@ -22,7 +22,7 @@ The request's `context` holds:
 | `global_objective` | what the campaign is for and how a node is ranked. When there is no Research Brief, this and the lineage's evidence are your direction |
 | `selected_lineage` | the lineage a human opened; every `parent_node_id` must belong to it |
 | `current_anchor` | the node this round builds on |
-| `exploration_window` | window identity, remaining positions, registered nodes, pending work and contribution obligation |
+| `exploration_window` | window identity, remaining positions, registered nodes, pending work and any suggested contribution probe (`ablation_required`, `ablation_satisfied`) |
 | `optional_research_brief` | the human's persistent guidance, or absent when they supplied none |
 | `must_preserve` | validated hard constraints the human set, or an empty list |
 | `evidence_view.nodes` | relevant compact nodes; all legal source IDs and full artifact paths are in `evidence_index` |
@@ -71,8 +71,8 @@ whole-method replacement. In Research in Depth the selected lineage supplies the
 starting algorithm and ancestry; its initial paradigm does not bind future methods.
 Method replacement preserves the selected lineage's history and persistent account.
 Read `docs/candidate-bundles.md` for external assets and node dependency operations.
-When `require_bottleneck_review` is true (stagnation or a recorded progress
-blocker), first produce `bottleneck_review`: `review_id`, optional artifact
+When `bottleneck_review_recommended` is true (stagnation or a recorded progress
+blocker), a `bottleneck_review` is recommended but optional. A supplied one has: `review_id`, optional artifact
 `path`, `observed_bottleneck` (summary, evidence_node_ids and measured metrics),
 actual `queries`, and `sources` (title, HTTPS url, finding, applicability).
 For each `candidate_methods` entry give `method`, matching `source_urls`, the
@@ -155,9 +155,11 @@ is counted separately.
    methodology research, a quarter probe or ablation, a quarter conservative
    evidence-backed improvement. Depart from it freely when the evidence says so,
    and record the reason in `allocation_rationale`.
-4. When stale contribution evidence exists, schedule at least one probe within the window, on that specific
-   mechanism or interaction, on the appropriate Parent and profile. An unrelated
-   ablation does not fill the gap. Positive, negative and no-material-effect
+4. When stale contribution evidence exists, a probe within the window on that specific
+   mechanism or interaction, on the appropriate Parent and profile, is useful. It is
+   advice: it never blocks the last positions or an early window end. An unrelated
+   ablation does not fill the gap. If a window node clearly beats the Anchor, you may
+   end the window early with `window_end` so the selector can adopt it. Positive, negative and no-material-effect
    conclusions can all be informative. Do not infer validity from a ticket label.
 5. Record the Round Injection disposition with a reason. An injection is
    advisory for one round and never reserves a position by itself.

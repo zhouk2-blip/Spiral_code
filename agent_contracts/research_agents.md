@@ -464,9 +464,10 @@ evidence-backed improvement. These guide the portfolio; they are not quotas. You
 may concentrate all capacity on one well-supported question, a replication need,
 or a recovery task if you record the reason in `allocation_rationale`.
 
-Include at least one relevant analyzed ablation/contribution attempt within a window
-only when stale contribution evidence exists. Choose the batch yourself. Before
-early closing or spending the last positions, satisfy that obligation.
+When stale contribution evidence exists, a relevant ablation/contribution attempt
+within the window is recommended; choose the batch yourself. It never blocks the
+last positions or an early window end. A stagnation or blocker bottleneck review
+is likewise recommended, not required.
 
 `oracle_suggestion_batch_size` is set **only** when `open_profile_epoch` is true
 (the first plan of the stage, or the start of an exploration window before any
@@ -497,8 +498,9 @@ window boundary `selection_evidence`.
 Research in Depth selects only at an ended exploration window, via
 `reselect-anchor`, not at each batch close. One candidate pool holds the current
 formal Anchor and every window-produced research node, including intermediates
-and descendants. Require complete three-seed, valid-receipt, confirmed-mechanism,
-same-epoch evidence. Read `window_selection.anchor_comparisons`: task regression
+and descendants. Require complete three-seed, valid-receipt, same-epoch evidence.
+A mechanism verdict is evidence about a prediction, not a gate: a node whose
+mechanism was refuted or inconclusive is selectable on its score. Read `window_selection.anchor_comparisons`: task regression
 is material only when paired mean loss exceeds both the task margin and twice
 the paired standard error. Task safety cannot be waived; Parent-relative
 anchor_eligibility is not a separate gate. A candidate's mean may trail the

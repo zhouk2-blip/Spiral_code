@@ -27,8 +27,7 @@ def review_required(intent, context):
         return True
     return bool(context.get('stage') == 'research_in_depth' and context.get('role') == 'improve'
                 and context.get('allow_method_replacement', True) and (
-                    bottleneck_due(context.get('research_state') or {})
-                    or context.get('literature_basis') or intent.get('method_change')
+                    context.get('literature_basis') or intent.get('method_change')
                     or intent.get('new_assets') or intent.get('new_dependencies')
                     or context.get('new_assets') or context.get('new_dependencies')))
 
@@ -143,8 +142,6 @@ def check_reuse(review, context, urls):
 
 def check_bottleneck_review(payload, context, known):
     review = payload.get('bottleneck_review')
-    if (context.get('require_bottleneck_review') or bottleneck_due(context.get('research_state') or {})) and not review:
-        raise ProtocolError('stagnation or a progress blocker requires bottleneck_review before portfolio planning')
     if not review:
         if any(position.get('literature_basis') for position in payload['portfolio']):
             raise ProtocolError('literature_basis requires a supplied bottleneck_review')

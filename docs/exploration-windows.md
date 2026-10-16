@@ -77,10 +77,10 @@ budget govern bounded iteration.
 ## Closing and selection
 
 `close-round` still analyzes, curates and accounts for a batch, but neither selects
-an Anchor nor replenishes the window. Stale contribution evidence requires at
-least one relevant analyzed ablation/contribution attempt in the window, not in
-every batch. The agent chooses its batch; the last available positions cannot
-omit an outstanding obligation. An analyzed failed attempt counts as an attempt,
+an Anchor nor replenishes the window. Stale contribution evidence suggests a
+relevant ablation/contribution attempt in the window; the context reports it as
+`ablation_required`/`ablation_satisfied`. It is advice: it never holds the last
+positions or blocks an early window end. An analyzed failed attempt counts as an attempt,
 not as evidence of contribution; its scientific uncertainty remains explicit.
 
 At a closed batch boundary Search Policy can return an empty portfolio with
@@ -99,8 +99,8 @@ validates or falls back, and opens the next empty window without advancing the
 round. An empty candidate pool returns a human gate instead. Retries reuse the frozen
 files and an already applied selection is a no-op. Human `select_anchor` remains
 available at a settled boundary without any full-Parent precondition. Human selection
-may recover a historical same-lineage node, but uses the same confirmed-mechanism,
-paired-safety and score-tolerance gates, and records its `selection_rationale`.
+may recover a historical same-lineage node, but uses the same paired-safety and
+score-tolerance gates, and records its `selection_rationale`.
 Only human
 `stop_research_in_depth` stops the stage.
 

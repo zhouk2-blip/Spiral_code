@@ -215,8 +215,6 @@ def check_continuation(position, anchor, view, epoch):
     references = continuation['result_node_ids']
     if parent['node_id'] not in references or set(references) - set(view['nodes']):
         raise ProtocolError('continuation must cite its Parent result and known evidence nodes')
-    if parent.get('mechanism_result') in {'refuted', 'falsified'}:
-        raise ProtocolError('a refuted mechanism route must stop, not continue')
     if continuation['hard_constraints_satisfied'] is not True or not continuation['testable_adjustment']:
         raise ProtocolError('stop a route without a testable adjustment or satisfiable hard constraints')
 
@@ -312,8 +310,6 @@ def require_settled(snapshot, view):
         if entry['status'] == 'failed' and entry.get('node_id'):
             if not (view['nodes'].get(entry['node_id']) or {}).get('mechanism_result'):
                 raise ProtocolError('failed node must be analyzed before window selection')
-    if not ablation_satisfied(window, view):
-        raise ProtocolError('window must include an analyzed ablation or contribution probe for stale evidence before ending')
 
 
 def check_end_decision(decision, view, research_state=None):

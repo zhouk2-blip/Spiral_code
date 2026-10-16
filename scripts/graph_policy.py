@@ -246,13 +246,9 @@ def _plan_locked(paths, answered):
         commit(paths, snapshot, 'round_planned', {'round': work_plan['round'], 'plan_hash': work_plan['plan_hash']})
         return work_plan
     decision = None
-    require_bottleneck_review = False
     # Hidden confirmation plans its replication without any research agent.
     if snapshot["stage"] == "research_in_depth" and snapshot["campaign_status"] == "research_in_depth":
         direction = campaign.research_direction(snapshot)
-        trigger_store = research.ResearchStore(paths.root, direction['selected_lineage'], catalog.settings(paths.root))
-        trigger_state = trigger_store.load()
-        require_bottleneck_review = literature.bottleneck_due({**trigger_state, 'review_due': trigger_store.review_due(trigger_state)})
         if managed:
             research_store = research.ResearchStore(paths.root, direction['selected_lineage'], catalog.settings(paths.root))
             research_state = research_store.load()
@@ -336,12 +332,6 @@ def _plan_locked(paths, answered):
             commit(paths, snapshot, "profile_epoch_opened", snapshot["profile_epoch"])
             decision = None
     work_plan = campaign.plan(snapshot, view, decision)
-    if require_bottleneck_review:
-        for ticket in work_plan['tickets']:
-            if ticket['kind'] == 'improve':
-                ticket['require_literature_review'] = True
-        work_plan['plan_hash'] = canonical_hash({key: value for key, value in work_plan.items()
-                                               if key not in {'plan_hash', 'created_at'}})
     if managed:
         version = reviews.pin_round(paths.root, work_plan['round'])
         work_plan['catalog_version'] = version

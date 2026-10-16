@@ -163,13 +163,15 @@ are no width, depth or route quotas. Read `exploration_window` and existing
 `research_state.approaches`. A non-Anchor Parent requires structured `continuation`
 with result citations, interpretation, obstacle, concrete change, expected
 observable and falsifier, plus true `testable_adjustment` and
-`hard_constraints_satisfied`. Stop refuted or unsupported routes. Read
+`hard_constraints_satisfied`. Stop unsupported routes. A refuted mechanism ends that
+prediction, not the scored code: its node may still be a Parent through a continuation. Read
 `docs/exploration-windows.md` for exact fields, counting and boundary handshakes.
 - Research in Depth selects only at an ended exploration window, via
 `reselect-anchor`, not at each batch close. One candidate pool holds the current
 formal Anchor and every window-produced research node, including intermediates
-and descendants. Require complete three-seed, valid-receipt, confirmed-mechanism,
-same-epoch evidence. Read `window_selection.anchor_comparisons`: task regression
+and descendants. Require complete three-seed, valid-receipt, same-epoch evidence.
+A mechanism verdict is evidence about a prediction, not a gate: a node whose
+mechanism was refuted or inconclusive is selectable on its score. Read `window_selection.anchor_comparisons`: task regression
 is material only when paired mean loss exceeds both the task margin and twice
 the paired standard error. Task safety cannot be waived; Parent-relative
 anchor_eligibility is not a separate gate. A candidate's mean may trail the

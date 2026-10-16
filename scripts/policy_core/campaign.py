@@ -1029,13 +1029,8 @@ def _depth_tickets(
     tickets = _order_tickets(tickets, round_number)
     reservations, releases = _reservation_changes(policy, tickets, lineage)
     try:
-        # Charge a trial copy exactly as registration will, then keep room for an
-        # outstanding contribution obligation whenever the window becomes fully committed.
-        trial = copy.deepcopy(snapshot)
-        committed = exploration.committed(exploration.register(trial, tickets, reservations, releases))
-        if (committed >= exploration.WINDOW_LIMIT and not exploration.ablation_satisfied(window, view)
-                and not any(exploration.is_contribution_attempt(window, ticket) for ticket in tickets)):
-            raise CampaignError('last window positions must include the required contribution ablation')
+        # Charge a trial copy exactly as registration will.
+        exploration.register(copy.deepcopy(snapshot), tickets, reservations, releases)
     except ProtocolError as exc:
         raise CampaignError(str(exc)) from exc
     return tickets, reservations, releases
@@ -1230,7 +1225,7 @@ def _build_window_shortlist(snapshot, view, lineage_id):
     }, label='window shortlist')
 
 
-def _depth_basic_reason(snapshot, node, lineage_id, *, require_mechanism=True):
+def _depth_basic_reason(snapshot, node, lineage_id):
     reason = _depth_comparison_reason(snapshot, node, lineage_id)
     if reason:
         return reason
@@ -1238,8 +1233,6 @@ def _depth_basic_reason(snapshot, node, lineage_id, *, require_mechanism=True):
         return 'required Evaluation Replicas are incomplete'
     if not node.get('receipts_valid'):
         return 'oracle or resource receipt does not prove budget compliance'
-    if require_mechanism and node.get('mechanism_result') != 'confirmed':
-        return 'mechanism_result is not confirmed'
     if finite_float((node.get('aggregate_score') or {}).get('macro_mean')) is None:
         return 'no finite three-seed mean'
     return None

@@ -108,7 +108,7 @@ class ExplorationWindowTest(unittest.TestCase):
         self.view['nodes'][first]['aggregate_score']['macro_mean'] = 0.599
         self.assertIn(first, campaign.build_shortlist(self.snapshot, self.view, lineage_id='L01', scope_node_ids=[])['candidates'])
 
-    def test_refuted_or_unsupported_continuation_stops_route(self):
+    def test_unsupported_continuation_stops_but_a_refuted_mechanism_parent_may_continue(self):
         parent = self.batch()[0]['node_id']
         policy = self.policy([parent])
         with self.assertRaisesRegex(campaign.CampaignError, 'continuation'):
@@ -119,9 +119,16 @@ class ExplorationWindowTest(unittest.TestCase):
             with self.assertRaisesRegex(campaign.CampaignError, 'stop a route'):
                 campaign.plan(self.snapshot, self.view, policy)
             policy['portfolio'][0]['continuation'][field] = True
+        # A refuted prediction ends that hypothesis, not the scored code: it can still be built on.
         self.view['nodes'][parent]['mechanism_result'] = 'refuted'
-        with self.assertRaisesRegex(campaign.CampaignError, 'refuted'):
-            campaign.plan(self.snapshot, self.view, policy)
+        campaign.plan(self.snapshot, self.view, policy)
+
+    def test_a_refuted_mechanism_node_is_an_anchor_candidate_on_its_score(self):
+        node = self.batch()[0]['node_id']
+        self.view['nodes'][node].update(mechanism_result='refuted')
+        self.view['nodes'][node]['aggregate_score']['macro_mean'] = 0.65
+        shortlist = campaign.build_shortlist(self.snapshot, self.view, lineage_id='L01', scope_node_ids=[])
+        self.assertIn(node, shortlist['candidates'])
 
     def test_descendant_waits_for_analysis_and_closed_batch(self):
         parent = self.node(2, self.anchor, mechanism_result=None)
@@ -244,14 +251,11 @@ class ExplorationWindowTest(unittest.TestCase):
         campaign.validate_anchor_decision(fixtures.window_decision(leader, action='select_anchor', selected_anchor=leader),
                                           shortlist, self.view)
 
-    def test_window_ablation_can_be_deferred_but_not_omitted(self):
+    def test_a_window_can_end_early_without_the_suggested_probe(self):
         self.view['nodes'][self.anchor]['retained_mechanisms'] = ['stale-mechanism']
         self.batch()
-        with self.assertRaisesRegex(campaign.CampaignError, 'ablation'):
-            campaign.end_exploration_window(self.snapshot, self.view, self.end_decision())
-        policy = self.policy()
-        policy['portfolio'][0].update(kind='ablation', role='probe_or_ablation')
-        self.batch(policy)
+        self.assertFalse(campaign.research_anchor_context(self.snapshot, self.view, 'L01')['ablation_satisfied'])
+        # A better node need not wait for a probe: the window may end and the selector decide.
         ended = campaign.end_exploration_window(self.snapshot, self.view, self.end_decision())
         self.assertEqual(ended['lineages']['L01']['exploration_window']['status'], 'awaiting_selection')
 
@@ -442,13 +446,14 @@ class ExplorationWindowTest(unittest.TestCase):
         self.assertEqual(baseline['tickets'][0]['kind'], 'baseline')
         self.assertNotIn('exploration_window', registered['lineages']['L01'])
 
-    def test_last_positions_reserve_required_ablation_and_failed_attempt_can_settle(self):
+    def test_contribution_probe_is_advice_and_a_failed_attempt_can_settle_it(self):
         self.view['nodes'][self.anchor]['retained_mechanisms'] = ['stale-mechanism']
         for batch_number in range(9):
             self.batch(self.policy([self.anchor, self.anchor]))
         self.batch()
-        with self.assertRaisesRegex(campaign.CampaignError, 'required contribution ablation'):
-            campaign.plan(self.snapshot, self.view, self.policy())
+        window = campaign.research_anchor_context(self.snapshot, self.view, 'L01')
+        self.assertFalse(window['ablation_satisfied'], 'the outstanding probe stays visible')
+        campaign.plan(self.snapshot, self.view, self.policy())   # the last position is the planner's choice
         policy = self.policy()
         policy['portfolio'][0].update(kind='ablation', role='probe_or_ablation')
         self.batch(policy, status='buggy')

@@ -61,11 +61,11 @@ class ReservationTest(unittest.TestCase):
         self.w.batch(self.policy([first]))  # the route's follow-up redeems a reservation
         self.assertEqual((self.window()['used'], self.window()['remaining']), (19, 0))
 
-    def test_an_outstanding_contribution_obligation_keeps_its_position(self):
+    def test_an_outstanding_contribution_probe_does_not_hold_a_position(self):
         self.w.view['nodes'][self.w.anchor]['retained_mechanisms'] = ['stale-mechanism']
         self.fill(17)
-        with self.assertRaisesRegex(campaign.CampaignError, 'contribution ablation'):
-            campaign.plan(self.w.snapshot, self.w.view, self.policy(intro=introduction(2)))
+        # The probe is suggested, not reserved: the planner may spend the last positions elsewhere.
+        campaign.plan(self.w.snapshot, self.w.view, self.policy(intro=introduction(2)))
 
     def test_redeem_cancel_fail_replay_and_end_are_each_charged_once(self):
         first = self.w.batch(self.policy(intro=introduction(3)))[0]['node_id']
@@ -108,7 +108,7 @@ class ReservationTest(unittest.TestCase):
         with self.assertRaisesRegex(campaign.CampaignError, 'already received its break-in reservation'):
             campaign.plan(self.w.snapshot, self.w.view, self.policy(route='a-rebuilt', intro=introduction(2)))
 
-    def test_low_scores_continue_while_refutation_and_constraints_stop_and_the_anchor_bar_holds(self):
+    def test_low_scores_continue_while_constraints_stop_and_the_anchor_bar_holds(self):
         first = self.w.batch(self.policy(intro=introduction(2)))[0]['node_id']
         self.w.view['nodes'][first]['aggregate_score']['macro_mean'] = 0.30
         self.w.batch(self.policy([first]))  # a weak intermediate continues with its continuation
@@ -117,10 +117,9 @@ class ReservationTest(unittest.TestCase):
         with self.assertRaisesRegex(campaign.CampaignError, 'stop a route'):
             campaign.plan(self.w.snapshot, self.w.view, policy)
         self.w.view['nodes'][first]['mechanism_result'] = 'refuted'
-        with self.assertRaisesRegex(campaign.CampaignError, 'refuted'):
-            campaign.plan(self.w.snapshot, self.w.view, self.policy([first]))
+        campaign.plan(self.w.snapshot, self.w.view, self.policy([first]))   # a refuted prediction may still be built on
         shortlist = campaign.build_shortlist(self.w.snapshot, self.w.view, lineage_id='L01', scope_node_ids=[])
-        self.assertNotIn(first, shortlist['candidates'])
+        self.assertNotIn(first, shortlist['candidates'], 'the score floor still holds')
         self.assertAlmostEqual(shortlist['score_floor'], 0.6 - campaign.DEPTH_SCORE_TOLERANCE)
 
     def test_ending_an_external_route_needs_evidence_not_a_low_score(self):

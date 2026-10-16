@@ -17,9 +17,10 @@ per-seed delta against its own Parent.
 
 ## `plan`
 
-Review primary papers and official model/code releases when stagnation or a
-progress blocker is recorded, the ticket has `literature_basis`, or the intent
-declares `method_change`, new assets or new dependencies. Declare planned additions
+Review primary papers and official model/code releases when the ticket has
+`literature_basis`, or the intent declares `method_change`, new assets or new
+dependencies; under stagnation or a recorded progress blocker a review is
+recommended but not required. Declare planned additions
 in `new_assets` and `new_dependencies`. Otherwise `literature_review` is optional;
 any supplied review is validated. Read `docs/candidate-bundles.md` for integrations.
 Record actual queries, sources, findings and applicability. To reuse, cite in

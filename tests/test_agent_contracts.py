@@ -199,9 +199,7 @@ class LiteratureContractTest(unittest.TestCase):
             agents.validate('improve', payload, self.context)
 
     def test_every_trigger_requires_review(self):
-        triggers = [({'research_state': {'review_due': [literature.STAGNATION_REASON]}}, {}),
-            ({'research_state': {'blocker': 'The route cannot answer its registered question.'}}, {}),
-            ({'literature_basis': {'review_ref': 'review-fixture', 'method': 'converged proposals'}}, {}),
+        triggers = [({'literature_basis': {'review_ref': 'review-fixture', 'method': 'converged proposals'}}, {}),
             ({'new_assets': ['checkpoint-hash']}, {}), ({'new_dependencies': ['model-lib==1']}, {}),
             ({}, {'new_assets': ['checkpoint']}), ({}, {'new_dependencies': ['model-lib==1']}),
             ({}, {'method_change': {'scope': 'component', 'previous_method': 'bounded iteration',
@@ -218,6 +216,14 @@ class LiteratureContractTest(unittest.TestCase):
         payload = fixtures.intent()
         payload.pop('literature_review')
         agents.validate('improve', payload, self.context)
+
+    def test_stagnation_and_blockers_recommend_but_do_not_force_literature(self):
+        for state in ({'review_due': [literature.STAGNATION_REASON]},
+                      {'blocker': 'The route cannot answer its registered question.'}):
+            with self.subTest(state=state):
+                payload = fixtures.intent()
+                payload.pop('literature_review')
+                agents.validate('improve', payload, {**self.context, 'research_state': state})
 
     def test_basis_rules_and_matching_source_urls(self):
         payload = fixtures.intent(literature_review=fixtures.literature_review())
@@ -262,11 +268,13 @@ class LiteratureContractTest(unittest.TestCase):
         policy['portfolio'][0]['literature_basis'] = {'review_ref': 'review-fixture', 'method': 'converged proposals'}
         return policy
 
-    def test_stagnation_requires_planning_review_with_evidence_and_position_mapping(self):
+    def test_a_supplied_planning_review_is_checked_but_stagnation_does_not_demand_one(self):
         context = {**self.context, 'role': 'search_policy',
             'research_state': {'review_due': [literature.STAGNATION_REASON]}}
         policy = self.policy()
         agents.validate('search_policy', policy, context)
+        plain = fixtures.Campaign.depth_policy(None, self.parent)
+        agents.validate('search_policy', plain, {**context, 'bottleneck_review_recommended': True})
         for mutation in ('missing', 'unknown_node', 'unmatched_source', 'unknown_position', 'missing_basis'):
             broken = copy.deepcopy(policy)
             if mutation == 'missing':

@@ -282,7 +282,7 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
         context['research_state']['review_due'] = research.review_due(state)
         if role == 'search_policy':
             from .literature import bottleneck_due
-            context['require_bottleneck_review'] = bottleneck_due(context['research_state'])
+            context['bottleneck_review_recommended'] = bottleneck_due(context['research_state'])
         context['research_state']['review_settings'] = {k: config[k] for k in ('progress_review_interval_actions', 'stagnation_review_actions',
             'max_goal_dependency_depth')}
     return context

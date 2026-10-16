@@ -61,7 +61,7 @@ class DepthAnchorTest(unittest.TestCase):
             write_json(paths.root / 'nodes' / f'{node_id}.json', node)
         return paths
 
-    def test_search_request_has_window_and_stagnation_review_requirement(self):
+    def test_search_request_has_window_and_stagnation_review_recommendation(self):
         from scripts import graph_policy
         from scripts.policy_core import read_json, research
         self.add_node(2)
@@ -76,7 +76,7 @@ class DepthAnchorTest(unittest.TestCase):
             context = read_json(pending.exception.request_path)['context']
             self.assertEqual(context['exploration_window']['remaining'], 20)
             self.assertNotIn('parent_child_capacity', context)
-            self.assertTrue(context['require_bottleneck_review'])
+            self.assertTrue(context['bottleneck_review_recommended'])
             policy = self.policy([self.anchor])
             policy['portfolio'][0].update(kind='improve', role='structural',
                 literature_basis={'review_ref': 'review-fixture', 'method': 'converged proposals'})
@@ -84,7 +84,7 @@ class DepthAnchorTest(unittest.TestCase):
             from scripts.policy_core import write_json
             write_json(pending.exception.response_path, policy)
             ticket = graph_policy.plan_command(paths)['tickets'][0]
-            self.assertTrue(ticket['require_literature_review'])
+            self.assertFalse(ticket.get('require_literature_review'), 'stagnation no longer forces a literature round')
             context = graph_policy.agent_context(paths, self.snapshot, ticket, 'improve', paths.ledger(), self.view)
             self.assertEqual(context['search_policy_review']['review_id'], 'review-fixture')
 
