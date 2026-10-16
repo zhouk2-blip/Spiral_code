@@ -189,8 +189,6 @@ def _known_clusters(context: Mapping[str, Any]) -> set[str]:
         (context.get("evidence_index") or {}).get("known_cluster_ids", []))
 
 
-#: A signature that joins two mechanism families is two experiments.
-_BUNDLED_SIGNATURE = re.compile(r"[+,&]|\band\b|\bplus\b", re.IGNORECASE)
 
 
 def _check_intent(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:
@@ -221,11 +219,6 @@ def _check_intent(payload: Mapping[str, Any], context: Mapping[str, Any]) -> Non
         raise AgentContractError(
             "a Research Intent must name the one mechanism family it belongs to in "
             "mechanism_signature"
-        )
-    if _BUNDLED_SIGNATURE.search(signature) and not payload.get("combination") and not replacement:
-        raise AgentContractError(
-            f"mechanism_signature {signature!r} joins more than one mechanism family; "
-            "a Child carries one coherent mechanism, so split this into separate experiments"
         )
     known = _known_nodes(context)
     if known:

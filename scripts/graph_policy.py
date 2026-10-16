@@ -257,6 +257,8 @@ def _plan_locked(paths, answered):
             research_store = research.ResearchStore(paths.root, direction['selected_lineage'], catalog.settings(paths.root))
             research_state = research_store.load()
         epoch = snapshot.get("profile_epoch") or {}
+        # A window with no committed position may still choose its oracle batch.
+        reopen = bool(epoch.get("baselined")) and exploration.fresh(snapshot["lineages"][direction["selected_lineage"]])
         if not epoch or epoch.get("baselined"):
             context = contexts.compact_context('search_policy', agents.context_for(
                 "search_policy",
@@ -270,7 +272,7 @@ def _plan_locked(paths, answered):
                 active_round_injection=snapshot.get("active_injection"),
                 execution_slot_count=snapshot["settings"]["execution_slot_count"],
                 role_weights=snapshot["settings"]["deep_research_default_role_weights"],
-                open_profile_epoch=not epoch,
+                open_profile_epoch=not epoch or reopen,
                 plan_obstacles=[{'ticket_id': t['ticket_id'], 'parent_node_id': t.get('parent_node_id'),
                                  'approach_id': t.get('approach_id'), 'objective': t.get('objective'),
                                  **t['plan_obstacle']}
@@ -322,6 +324,17 @@ def _plan_locked(paths, answered):
                 research_store.save(research_state)
             commit(paths, snapshot, "profile_epoch_opened", snapshot["profile_epoch"])
             decision = None
+        elif (reopen and decision['portfolio'] and decision.get("oracle_suggestion_batch_size") is not None
+              and int(decision["oracle_suggestion_batch_size"]) != int(epoch["suggestion_batch_size"])):
+            # A fresh window changes the oracle feedback batch: a new profile
+            # epoch, and the Anchor is re-baselined before any Child runs.
+            snapshot = campaign.open_profile_epoch(
+                snapshot, int(decision["oracle_suggestion_batch_size"]), rationale=decision["policy_summary"]
+            )
+            if research_store and research_state:
+                research_store.save(research_state)
+            commit(paths, snapshot, "profile_epoch_opened", snapshot["profile_epoch"])
+            decision = None
     work_plan = campaign.plan(snapshot, view, decision)
     if require_bottleneck_review:
         for ticket in work_plan['tickets']:
@@ -340,7 +353,7 @@ def _plan_locked(paths, answered):
             ticket.setdefault('approach_id', ticket.get('layer_id') or ticket['kind'])
             ticket.setdefault('question', ticket.get('objective') or 'Establish the bound method and its evidence.')
             ticket.setdefault('rationale', (decision or {}).get('policy_summary') or ticket['question'])
-            ticket.setdefault('mechanism_ids', [])
+            ticket['mechanism_ids'] = _ticket_mechanisms(ticket, release, view)
             ticket.setdefault('source_node_ids', [ticket['parent_node_id']] if ticket.get('parent_node_id') else [])
             ticket.setdefault('conditions', ['frozen stage profile', 'declared Parent and active Layer'])
         if research_store and (decision is not None or any(t['kind'] == 'baseline' for t in work_plan['tickets'])):
@@ -360,6 +373,20 @@ def _plan_locked(paths, answered):
         {"round": work_plan["round"], "plan_hash": work_plan["plan_hash"]},
     )
     return work_plan
+
+
+def _ticket_mechanisms(ticket, release, view):
+    """A Depth replication or recovery tests the mechanisms of the node it re-runs or repairs.
+
+    Research admission needs them; a recovery reuses the original intent, so its
+    registered mechanisms come first and the catalog assignment second.
+    """
+    if (ticket.get('mechanism_ids') or ticket['kind'] not in {'replication', 'recovery'}
+            or ticket.get('stage') != 'research_in_depth'):
+        return list(ticket.get('mechanism_ids') or [])
+    target = ticket.get('node_id') or ticket.get('parent_node_id')
+    intent = ((view.get('nodes') or {}).get(target) or {}).get('research_intent') or {}
+    return list(intent.get('mechanism_ids') or (release['entries'].get(target) or {}).get('mechanism_ids', []))
 
 
 def next_command(paths: Paths, slot: int) -> dict[str, Any]:
@@ -1823,6 +1850,9 @@ def close_round_command(paths: Paths) -> dict[str, Any]:
             snapshot["last_curate_report"] = curate
 
             view = ledger.view("campaign", snapshot)
+            if reviews.enabled(paths.root):
+                # Contribution obligations name catalog mechanisms, never free-text components.
+                view['catalog'] = catalog.CatalogStore(paths.root).current()
             snapshot = campaign.close_round(snapshot, results, None, evidence_view=view)
             pending = snapshot.get("pending_anchor_selection") or {}
             for lineage_id, shortlist in pending.items():

@@ -971,7 +971,10 @@ def _depth_tickets(
     _reject_policy_overreach(policy, snapshot, view)
 
     capacity = int(settings["execution_slot_count"])
-    admitted = policy["portfolio"][:capacity]
+    if len(policy["portfolio"]) > capacity:
+        raise CampaignError(f"the portfolio has {len(policy['portfolio'])} positions but only "
+                            f"{capacity} execution slots; keep at most {capacity}")
+    admitted = policy["portfolio"]
     if not admitted:
         raise CampaignError("the Agent Search Policy admitted no research position")
     window = lineage['exploration_window']
@@ -1076,8 +1079,9 @@ def _reject_policy_overreach(
     chosen = policy.get("oracle_suggestion_batch_size")
     if chosen is not None and int(chosen) != int(epoch.get("suggestion_batch_size", -1)):
         raise CampaignError(
-            "the oracle suggestion batch size is frozen for this profile epoch; "
-            "changing it opens a new epoch and requires a fresh Anchor baseline"
+            "the oracle suggestion batch size is frozen for this profile epoch; it can change "
+            "only at the start of an exploration window, before any position is committed, "
+            "which opens a new epoch with a fresh Anchor baseline"
         )
     direction = snapshot.get("research_direction") or {}
     lineage_id = str(direction.get("selected_lineage") or "")
@@ -1154,9 +1158,14 @@ def open_exploration_window(snapshot, view=None):
         if view:
             lineage = exploration.selected_lineage(updated)
             stale = _stale_contributions(view, lineage)
-            window['ablation_mechanism_ids'] = sorted(set(window['ablation_mechanism_ids']) | set(stale))
-            window['ablation_required'] = bool(window['ablation_mechanism_ids'])
+            targets = set(window['ablation_mechanism_ids']) | set(stale)
             window['ablation_requires_target'] = window.get('ablation_requires_target', False) or bool(view.get('catalog'))
+            if window['ablation_requires_target']:
+                # A catalog window is satisfied only by catalog identities, so a
+                # free-text component name could never be met; it is not a target.
+                targets = {target for target in targets if target.startswith('m-')}
+            window['ablation_mechanism_ids'] = sorted(targets)
+            window['ablation_required'] = bool(window['ablation_mechanism_ids'])
         validate_payload('exploration_window', window, label='exploration window')
     except ProtocolError as exc:
         raise CampaignError(str(exc)) from exc
@@ -2114,6 +2123,10 @@ def rebaseline_anchor(
     epoch["baselined"] = True
     epoch["baseline_node"] = node_id
     lineage["anchor"] = node_id
+    window = lineage.get("exploration_window")
+    if window and window["status"] == "open" and not exploration.committed(window):
+        # The fresh window that changed the profile starts from the re-baselined Anchor.
+        window.update(anchor=node_id, profile_epoch=epoch["epoch"])
     lineage["anchor_history"].append(
         {
             "round": int(updated["round"]),

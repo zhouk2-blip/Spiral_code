@@ -416,7 +416,10 @@ class ResearchStore:
                               spend_basis='ticket_seed_receipts' if exact_receipts else 'node_receipts_or_conservative_reservation',
                               outcome={'mechanism_result': node.get('mechanism_result'),
                                        'anchor_eligibility': node.get('anchor_eligibility')})
-            state['account']['completed_actions'] += 1
+            if ticket.get('status') != 'cancelled' or ticket.get('execution_started'):
+                # A ticket cancelled before execution tested nothing, so it neither
+                # counts toward a scheduled review nor toward stagnation.
+                state['account']['completed_actions'] += 1
             state['account']['oracle_reserved'] -= experiment['reserved_oracle']
             state['account']['oracle_spent'] += spent
         for objects, key in ((state['goals'], 'goal_id'), (state['approaches'], 'approach_id')):

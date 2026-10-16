@@ -31,7 +31,7 @@ The request's `context` holds:
 | `execution_slot_count` | your active capacity, one portfolio position per slot |
 | `role_weights` | the planning prior |
 | `active_round_injection` | the human's one-round advisory context, or null |
-| `open_profile_epoch` | true only on the first plan of the stage |
+| `open_profile_epoch` | true on the first plan of the stage and at the start of each exploration window, before any position is committed |
 | `allowed_oracle_batches` | the values you may choose from when that is true |
 
 Validation uses the role contract, frozen task identity and catalog version; binding also rechecks current pending intents.
@@ -172,8 +172,10 @@ or oracle ceiling exists; accounts and due progress reviews remain.
 Set `oracle_suggestion_batch_size` only when `open_profile_epoch` is true, and
 only from `allowed_oracle_batches`. A smaller batch means more sequential
 suggest-observe rounds with the same total oracle budget. Inside an epoch it is
-frozen and every node shares it; the protocol rejects a decision that restates a
-different value.
+frozen and every node shares it. At the start of a window you may choose a
+different value: that opens a new profile epoch, the next round re-baselines the
+Anchor on all Search Seeds, and the window's Children start from that baseline.
+Restating the current value, or omitting it, keeps the epoch.
 
 ## What you may not do
 

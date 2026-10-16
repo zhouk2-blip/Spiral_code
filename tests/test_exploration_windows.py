@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.policy_core import campaign
+from scripts.policy_core import campaign, exploration
 from tests import fixtures
 
 
@@ -254,6 +254,53 @@ class ExplorationWindowTest(unittest.TestCase):
         self.batch(policy)
         ended = campaign.end_exploration_window(self.snapshot, self.view, self.end_decision())
         self.assertEqual(ended['lineages']['L01']['exploration_window']['status'], 'awaiting_selection')
+
+    def test_replication_and_recovery_inherit_the_mechanisms_they_test(self):
+        from scripts import graph_policy
+        release = {'entries': {'n-00000000000a': {'mechanism_ids': ['m-000000000005']}}}
+        view = {'nodes': {'n-00000000000b': {'research_intent': {'mechanism_ids': ['m-00000000000b']}}}}
+        depth = {'stage': 'research_in_depth'}
+        self.assertEqual(graph_policy._ticket_mechanisms(
+            {**depth, 'kind': 'replication', 'node_id': 'n-00000000000a'}, release, view), ['m-000000000005'])
+        self.assertEqual(graph_policy._ticket_mechanisms(
+            {**depth, 'kind': 'recovery', 'parent_node_id': 'n-00000000000b'}, release, view), ['m-00000000000b'],
+            'a recovery keeps its original intent mechanisms')
+        self.assertEqual(graph_policy._ticket_mechanisms(
+            {'stage': 'development', 'kind': 'recovery', 'parent_node_id': 'n-00000000000a'}, release, view), [],
+            'outside Depth nothing is inherited')
+        self.assertEqual(graph_policy._ticket_mechanisms(
+            {**depth, 'kind': 'improve', 'parent_node_id': 'n-00000000000a', 'mechanism_ids': ['m-1']}, release, view),
+            ['m-1'])
+
+    def test_more_positions_than_slots_are_refused_not_dropped(self):
+        capacity = self.snapshot['settings']['execution_slot_count']
+        with self.assertRaisesRegex(campaign.CampaignError, 'execution slots'):
+            campaign.plan(self.snapshot, self.view, self.policy(parents=[self.anchor] * (capacity + 1)))
+
+    def test_a_catalog_window_targets_only_catalog_mechanisms(self):
+        updated = campaign.open_exploration_window(self.snapshot, self.view)
+        window = updated['lineages']['L01']['exploration_window']
+        window.update(ablation_requires_target=True,
+                      ablation_mechanism_ids=['Accepted-only archive, bounded greedy survivors', 'm-000000000003'])
+        self.view['nodes'][self.anchor]['retained_mechanisms'] = ['Connected-fragment crossover']
+        reopened = campaign.open_exploration_window(updated, self.view)['lineages']['L01']['exploration_window']
+        self.assertEqual((reopened['ablation_mechanism_ids'], reopened['ablation_required']), (['m-000000000003'], True))
+
+    def test_only_a_fresh_window_takes_a_new_oracle_batch_and_the_baseline_moves_it(self):
+        updated = campaign.open_exploration_window(self.snapshot, self.view)
+        lineage = updated['lineages']['L01']
+        self.assertTrue(exploration.fresh(lineage))
+        reopened = campaign.open_profile_epoch(updated, 5, rationale='Tighter feedback for small steps.')
+        self.assertEqual((reopened['profile_epoch']['epoch'], reopened['profile_epoch']['baselined']), (2, False))
+        baseline = self.node(9, parent=self.anchor, profile_epoch=2)
+        adopted = campaign.rebaseline_anchor(reopened, 'L01', baseline)
+        window = adopted['lineages']['L01']['exploration_window']
+        self.assertEqual((window['anchor'], window['profile_epoch']), (baseline, 2))
+        # Once a position is committed the batch is frozen for the window.
+        self.batch()
+        self.assertFalse(exploration.fresh(self.snapshot['lineages']['L01']))
+        with self.assertRaisesRegex(campaign.CampaignError, 'start of an exploration window'):
+            campaign.plan(self.snapshot, self.view, self.policy(oracle_suggestion_batch_size=5))
 
     def test_twenty_is_enforced_at_registration_and_unfinished_work_cannot_end(self):
         for batch_number in range(9):

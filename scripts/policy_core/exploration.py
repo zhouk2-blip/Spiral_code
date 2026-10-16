@@ -98,6 +98,12 @@ def committed(window):
     return used(window) + outstanding(window)
 
 
+def fresh(lineage):
+    """No position of the current window is committed yet, so its profile may still change."""
+    window = (lineage or {}).get('exploration_window')
+    return not window or window['status'] == 'closed' or (window['status'] == 'open' and not committed(window))
+
+
 def introduced_identities(lineage):
     """Every identity that already received a reservation, in any window of the lineage."""
     windows = [*lineage.get('exploration_history', []), lineage.get('exploration_window') or {}]

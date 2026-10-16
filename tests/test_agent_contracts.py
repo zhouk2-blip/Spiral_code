@@ -139,6 +139,11 @@ class ResearchFreedomContractTest(unittest.TestCase):
         with self.assertRaisesRegex(AgentContractError, "requires a literature_review"):
             agents.validate("improve", payload, self.context)
 
+    def test_a_signature_may_use_ordinary_conjunctions(self) -> None:
+        # One coherent mechanism is a planning rule, not a word filter on its name.
+        agents.validate("improve", fixtures.intent(
+            mechanism_signature="exploration and exploitation balance, stall-gated"), self.context)
+
     def test_search_requires_queries_but_can_honestly_find_no_sources(self) -> None:
         agents.validate("improve", fixtures.intent(), self.context)
         payload = fixtures.intent()

@@ -468,10 +468,13 @@ Include at least one relevant analyzed ablation/contribution attempt within a wi
 only when stale contribution evidence exists. Choose the batch yourself. Before
 early closing or spending the last positions, satisfy that obligation.
 
-`oracle_suggestion_batch_size` is set **only** when opening a profile epoch, and
-only from `[1, 2, 5, 10]`. Inside an epoch it is frozen: the Anchor and every
-Child share it. Changing it opens a new epoch and requires a fresh three-seed
-Anchor baseline.
+`oracle_suggestion_batch_size` is set **only** when `open_profile_epoch` is true
+(the first plan of the stage, or the start of an exploration window before any
+position is committed), and only from `[1, 2, 5, 10]`. Inside an epoch it is
+frozen: the Anchor and every Child share it. A different value opens a new epoch
+and requires a fresh three-seed Anchor baseline, which the protocol plans first.
+The portfolio holds at most one position per execution slot; a longer portfolio
+is refused, not truncated.
 
 **May not** change seeds, oracle budgets, the stage, or completed evidence.
 

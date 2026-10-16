@@ -75,6 +75,13 @@ class ResearchProcessTest(unittest.TestCase):
         self.assertEqual((len(state['goals']), len(state['approaches'])), (81, 82))
         self.assertEqual(state['approaches']['a-combined']['status'], 'active')
 
+    def test_a_ticket_cancelled_before_execution_is_not_a_completed_action(self):
+        self.start(); self.store.admit([self.ticket(), self.ticket('t2', parallel_rationale='A second, independently started probe.')], oracle_per_ticket=300)
+        state = self.store.absorb({'t1': {'status': 'cancelled', 'slot': None},
+                                   't2': {'status': 'cancelled', 'slot': 0, 'execution_started': True}}, {})
+        self.assertEqual(state['account']['completed_actions'], 1, 'only the started ticket tested anything')
+        self.assertEqual(state['experiments']['t1']['oracle_spent'], 0)
+
     def test_prerequisite_combination_and_no_parent_completion_cascade(self):
         self.start()
         pre = goal('g-measure'); pre['question'] = 'Is the residual measurable?'

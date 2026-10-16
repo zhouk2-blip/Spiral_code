@@ -149,6 +149,39 @@ class AdvanceDepthTest(unittest.TestCase):
         self.assertEqual(sources['abstain'], sources['invalid'], 'abstention and an invalid choice share the fallback')
         self.assertFalse(outcomes[-1][2], 'a legal selection changes the Anchor')
 
+    def test_a_fresh_window_can_change_the_oracle_batch_through_a_new_baselined_epoch(self):
+        h, operator = self.depth(DepthOperator)
+        operator.early_end = True
+        chosen = {}
+        real_answer = operator.answer
+
+        def answer(item):
+            request = read_json(Path(item['request_path']))
+            context = request['context']
+            if (item['step'] != 'ticket' and item['role'] == 'search_policy' and context.get('open_profile_epoch')
+                    and (gp.load_snapshot(h.paths).get('profile_epoch') or {}).get('baselined')
+                    and context['exploration_window'].get('window_id', 1) > 1 and not chosen):
+                policy = h.decide('search_policy', context)
+                policy['oracle_suggestion_batch_size'] = 5
+                chosen['window'] = context['exploration_window'].get('window_id')
+                write_json(Path(item['response_path']), policy)
+                return
+            real_answer(item)
+        operator.answer = answer
+        operator.drive_until(lambda r: (gp.load_snapshot(h.paths).get('profile_epoch') or {}).get('epoch') == 2,
+                             limit=3000)
+        snapshot, lineage = self.lineage(h)
+        self.assertEqual((snapshot['profile_epoch']['suggestion_batch_size'], snapshot['profile_epoch']['baselined']),
+                         (5, False))
+        planned = [t for t in snapshot['tickets'].values() if t['round'] == snapshot['active_plan']['round']]
+        self.assertEqual([t['kind'] for t in planned], ['baseline'], 'the new epoch first re-baselines the Anchor')
+        operator.drive_until(lambda r: gp.load_snapshot(h.paths)['profile_epoch'].get('baselined'), limit=500)
+        snapshot, lineage = self.lineage(h)
+        window = lineage['exploration_window']
+        self.assertEqual(lineage['anchor'], snapshot['profile_epoch']['baseline_node'])
+        self.assertEqual((window['anchor'], window['profile_epoch'], window['window_id']),
+                         (lineage['anchor'], 2, chosen['window']), 'the fresh window continues from the new baseline')
+
     # -- 2/3. an empty pool, human gates, confirmation and the finished campaign ----------
 
     def test_empty_pool_waits_for_a_human_then_confirmation_completes_the_campaign(self):
