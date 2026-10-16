@@ -489,7 +489,14 @@ class CatalogStore:
             contribution = entry['contribution']
             if contribution.get('conclusion') not in {'unresolved', 'positive', 'negative', 'no_material_effect', 'interaction'}:
                 raise ProtocolError('unknown contribution conclusion')
-            if set(contribution.get('target_mechanism_ids', [])) - set(mechanisms):
+            # A target is a reference, like every other mechanism reference in a
+            # release: a registered signature and a retained merge or split ID
+            # both resolve through the mappings, and maintenance.enrich reads
+            # them that way. Resolve here too, or a reference the rest of the
+            # release resolves would block the build that archived it. A target
+            # resolving to nothing is unknown; a split one stays admissible and
+            # enrich flags it with target_identity_unresolved for review.
+            if any(not resolve_reference(release, ref) for ref in contribution.get('target_mechanism_ids', [])):
                 raise ProtocolError('unknown contribution target')
             if contribution.get('conclusion') != 'unresolved' and not entry['score']['paired_complete'] and not entry.get('interpretation_stale'):
                 raise ProtocolError('incomplete comparison cannot establish contribution')

@@ -304,6 +304,20 @@ def _check_analysis(payload: Mapping[str, Any], context: Mapping[str, Any]) -> N
             raise AgentContractError('catalog-enabled Analyze requires all five evidence layers')
         if 'falsifier_layers' not in interpretation:
             raise AgentContractError('map the registered falsifier to its evidence layers')
+        # A contribution target is bound here and archived with the node, and the
+        # catalog resolves it when the round closes. Free text resolves to nothing
+        # there, so refuse it while the report can still be rewritten.
+        contribution = interpretation.get('contribution') or {}
+        intent_ = context.get('research_intent') or {}
+        known = {str(item.get('mechanism_id')) for item in (context.get('catalog') or {}).get('mechanisms', [])}
+        known.update(str(intent_[key]) for key in ('mechanism_signature', 'mechanism') if intent_.get(key))
+        own = 'm-' + str(payload.get('node_id', ''))[2:]
+        for reference in contribution.get('target_mechanism_ids', []):
+            if not re.fullmatch(r'm-[0-9a-f]{12}', str(reference)) and str(reference) not in known:
+                raise AgentContractError(
+                    f'contribution target {str(reference)[:80]!r} is no mechanism identity; name the '
+                    f'mechanism id this node registers ({own}) or one context.catalog lists, and leave '
+                    'mechanisms this node only retained to contribution.composition')
     expected = context.get("node_id")
     if expected is not None:
         if payload["node_id"] != expected:

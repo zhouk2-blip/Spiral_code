@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import unittest
+from typing import Any, Sequence
 
 from scripts.policy_core import ProtocolError, agents, campaign, contexts, literature, validate_payload
 from scripts.policy_core.agents import AgentContractError, PendingAgentDecision
@@ -334,6 +335,44 @@ class AnalysisContractTest(unittest.TestCase):
     def test_analysis_carries_no_eligibility_field(self) -> None:
         payload = agents.validate("analyze", fixtures.analysis("n-000000000001"), {})
         self.assertNotIn("anchor_eligibility", payload)
+
+    def _layered(self, node_id: str, targets: Sequence[str]) -> dict[str, Any]:
+        report = fixtures.analysis(node_id)
+        report["evidence_interpretation"] = {
+            "claims": {layer: {"status": "undetermined", "prediction": "Fixture prediction.",
+                               "observed": "Synthetic fixture output.", "baseline_type": "code_parent",
+                               "sources": [f"policy/nodes/{node_id}.json"], "reason": "Exercise the contract only."}
+                       for layer in ("execution", "direct_behavior", "downstream_behavior", "score", "contribution")},
+            "falsifier_layers": ["direct_behavior"], "interpretation_status": "needs_review",
+            "contribution": {"conclusion": "unresolved", "target_mechanism_ids": list(targets),
+                             "reason": "Exercise the contract only."},
+        }
+        return report
+
+    def _catalog_context(self, node_id: str) -> dict[str, Any]:
+        return agents.context_for(
+            "analyze", node_id=node_id, require_layered_evidence=True,
+            research_intent={**fixtures.intent(), "mechanism_signature": "regime_split_posterior"},
+            catalog={"mechanisms": [{"mechanism_id": "m-000000000005"}]})
+
+    def test_a_contribution_target_that_names_no_mechanism_identity_is_refused(self) -> None:
+        """Free text resolves to nothing once the round closes, so refuse it at bind time."""
+        node_id = "n-1c27fae8e61d"
+        with self.assertRaises(AgentContractError) as raised:
+            agents.validate("analyze", self._layered(node_id, ["regime mixture of Gaussian processes"]),
+                            self._catalog_context(node_id))
+        message = str(raised.exception)
+        self.assertIn("no mechanism identity", message)
+        self.assertIn("m-1c27fae8e61d", message)
+
+    def test_a_contribution_target_takes_this_nodes_own_id_a_catalog_id_or_its_signature(self) -> None:
+        node_id = "n-1c27fae8e61d"
+        for targets in (["m-1c27fae8e61d"], ["m-000000000005"], ["regime_split_posterior"],
+                        ["m-1c27fae8e61d", "m-000000000005"]):
+            with self.subTest(targets=targets):
+                payload = agents.validate("analyze", self._layered(node_id, targets),
+                                          self._catalog_context(node_id))
+                self.assertEqual(payload["evidence_interpretation"]["contribution"]["target_mechanism_ids"], targets)
 
 
 class BlueprintContractTest(unittest.TestCase):

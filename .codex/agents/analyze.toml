@@ -161,6 +161,14 @@ falsifier can coexist with established execution; explain the boundary explicitl
 If execution occurs but the registered direct behavior does not, report that
 counterexample in direct_behavior. Local activation alone never proves contribution.
 
+`contribution.target_mechanism_ids` names mechanism ids, not descriptions. This
+node's own intervention is `m-` followed by its node id without the `n-`, so node
+`n-1c27fae8e61d` registers `m-1c27fae8e61d`; that id is absent from
+`context.catalog` because the catalog mints it when this round closes. Use the ids
+in `context.catalog.mechanisms` for mechanisms that already exist. Mechanisms this
+node only retained unchanged belong in `contribution.composition`, not in
+`target_mechanism_ids`, which carries what this node's evidence actually prices.
+
 Separate not_measured from undetermined and counterexample. Preserve numerical
 values, Parent values, matched seeds, deltas and applicable thresholds; preserve
 checkable qualitative criteria without inventing a universal threshold. Use

@@ -75,6 +75,21 @@ class CatalogTest(unittest.TestCase):
                     'required_conditions': [], 'composition': ['m-target']}}},
             'retained_compositions': {'n-aaaaaaaaaaaa': ['m-target']}}
 
+    def test_a_contribution_target_may_be_any_reference_the_release_resolves(self):
+        """A registered alias is a mechanism reference; only an unresolvable one is unknown."""
+        review = self.reviewed()
+        interpretation = review['interpretations']['n-bbbbbbbbbbbb']
+        interpretation['contribution']['target_mechanism_ids'] = ['old-component']
+        release = self.store.build(review)
+        contribution = release['entries']['n-bbbbbbbbbbbb']['contribution']
+        self.assertEqual(contribution['target_mechanism_ids'], ['old-component'])
+        self.assertEqual(contribution['resolved_target_mechanism_ids'], ['m-target'])
+        self.assertFalse(contribution['target_identity_unresolved'])
+        self.assertFalse(contribution_status(release, 'm-target', 'n-aaaaaaaaaaaa')['needs_evidence'])
+        interpretation['contribution']['target_mechanism_ids'] = ['no-such-reference']
+        with self.assertRaisesRegex(ProtocolError, 'unknown contribution target'):
+            self.store.build(review)
+
     def test_alias_removal_direction_and_unrelated_ablation(self):
         release = self.store.build(self.reviewed())
         self.store.publish(self.store.stage(release))
