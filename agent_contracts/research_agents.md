@@ -258,12 +258,13 @@ conditional negative contribution of the removed component. Neither local
 activation nor score association proves mediation or transferable benefit.
 
 `contribution.target_mechanism_ids` names mechanism identities, not descriptions:
-the ids in `context.catalog.mechanisms`, or, for the node's own intervention,
-`m-` followed by its node id without the `n-`, which the catalog mints when the
-round closes. The catalog resolves a registered signature or a retained merge or
-split id as well, but a description that resolves to no mechanism is refused when
-the report is bound. Mechanisms the node only retained unchanged belong in
-`contribution.composition`.
+ids from `research_intent.mechanism_ids` or `context.catalog.mechanisms`, or, for a
+mechanism the node introduces that has no identity yet, the node's
+`research_intent.mechanism_signature`, which the catalog resolves to whatever
+identity Curate gives the node when the round closes. Anything else, including a
+well-formed id neither list contains, is refused when the report is bound, since it
+may resolve to nothing at the close. Mechanisms the node only retained unchanged
+belong in `contribution.composition`.
 
 ### The two findings
 

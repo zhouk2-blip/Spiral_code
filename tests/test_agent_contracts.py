@@ -352,23 +352,27 @@ class AnalysisContractTest(unittest.TestCase):
     def _catalog_context(self, node_id: str) -> dict[str, Any]:
         return agents.context_for(
             "analyze", node_id=node_id, require_layered_evidence=True,
-            research_intent={**fixtures.intent(), "mechanism_signature": "regime_split_posterior"},
+            research_intent={**fixtures.intent(), "mechanism_signature": "regime_split_posterior",
+                             "mechanism_ids": ["m-000000000003"]},
             catalog={"mechanisms": [{"mechanism_id": "m-000000000005"}]})
 
-    def test_a_contribution_target_that_names_no_mechanism_identity_is_refused(self) -> None:
-        """Free text resolves to nothing once the round closes, so refuse it at bind time."""
+    def test_a_contribution_target_the_request_does_not_name_is_refused(self) -> None:
+        """Free text, or an id the catalog may never mint, resolves to nothing at the close."""
         node_id = "n-1c27fae8e61d"
-        with self.assertRaises(AgentContractError) as raised:
-            agents.validate("analyze", self._layered(node_id, ["regime mixture of Gaussian processes"]),
-                            self._catalog_context(node_id))
-        message = str(raised.exception)
-        self.assertIn("no mechanism identity", message)
-        self.assertIn("m-1c27fae8e61d", message)
+        # The node-suffix id looks right but nothing mints it: this intent reuses m-000000000003.
+        for target in ("regime mixture of Gaussian processes", "m-1c27fae8e61d"):
+            with self.subTest(target=target):
+                with self.assertRaises(AgentContractError) as raised:
+                    agents.validate("analyze", self._layered(node_id, [target]),
+                                    self._catalog_context(node_id))
+                message = str(raised.exception)
+                self.assertIn("not a mechanism identity this request names", message)
+                self.assertIn("regime_split_posterior", message)
 
-    def test_a_contribution_target_takes_this_nodes_own_id_a_catalog_id_or_its_signature(self) -> None:
+    def test_a_contribution_target_takes_an_intent_id_a_catalog_id_or_the_signature(self) -> None:
         node_id = "n-1c27fae8e61d"
-        for targets in (["m-1c27fae8e61d"], ["m-000000000005"], ["regime_split_posterior"],
-                        ["m-1c27fae8e61d", "m-000000000005"]):
+        for targets in (["m-000000000003"], ["m-000000000005"], ["regime_split_posterior"],
+                        ["m-000000000003", "m-000000000005"]):
             with self.subTest(targets=targets):
                 payload = agents.validate("analyze", self._layered(node_id, targets),
                                           self._catalog_context(node_id))

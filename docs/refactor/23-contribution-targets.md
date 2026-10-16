@@ -65,32 +65,54 @@ if any(not resolve_reference(release, ref) for ref in contribution.get('target_m
 `validate` 的三个调用点（`load`、`build`、`stage`）都在 `enrich` 之后，所以 `mappings`
 在校验时已经就位。
 
-### 3.2 绑定时拒绝自由文本
+### 3.2 绑定时只接受关轮时一定能解析的引用
 
-`agents._check_analysis` 的 catalog 分支新增：每个 target 必须是形如 `m-` 加 12 位
-十六进制的机制 id，或者上下文已经点名的机制（`context.catalog.mechanisms` 的 id、本节点的
-`mechanism_signature`、本节点的 `research_intent.mechanism`）。否则报错，并在错误信息里
-直接给出本节点应该用的 id，让 agent 当场重写。
+`agents._check_analysis` 的 catalog 分支新增：每个 target 必须是这次请求已经点名的东西 ——
+`research_intent.mechanism_ids` 里的 id、`context.catalog.mechanisms` 里的 id，或者本节点的
+`research_intent.mechanism_signature`。否则报错，错误信息列出可用的三种来源和本节点的
+signature，让 agent 当场重写。
+
+为什么只接受这三种：
+- 绑定后 intent 的 `mechanism_ids` 一律是目录里已有的 id —— ticket 的机制目标在规划时冻结，
+  `graph_policy.py` 不允许 intent 改它（即使 catalog 选择是 `new_mechanism`）。
+- 节点引入的新机制要到关轮时由 Curate 铸 id。第 44 轮的 `m-1c27fae8e61d` 是 Curate 的选择，
+  不是固定规则。
+- signature 在每次构建时都被登记为该节点**最终**机制 id 的别名（`catalog.py` 第 370-376 行），
+  所以它是给"还没有 id 的新机制"命名的唯一可靠方式。第 44 轮那份报告填的正是 signature。
 
 没有新增必填字段，没有改 schema。
 
 ### 3.3 Analyze 的指导
 
 此前 `target_mechanism_ids` 在 `analyze.md`、`research_agents.md`、`contract.md` 里
-**一次都没出现过**，schema 只要求"非空字符串"，而上下文给出的机制 id 全是沿用的老机制
-（本节点自己的 id 要等关轮时才铸出来）。agent 无从得知该填什么。
+**一次都没出现过**，schema 只要求"非空字符串"。agent 无从得知该填什么。
 
-- `.claude/agents/analyze.md`：在"Layered evidence interpretation"一节说明这栏填机制 id、
-  本节点的 id 是 `m-` 加节点 id 去掉 `n-`、它还不在 `context.catalog` 里的原因，以及只是
-  沿用的机制应该写进 `contribution.composition`。
+- `.claude/agents/analyze.md`：在"Layered evidence interpretation"一节说明这栏填机制 id，
+  来源是 `research_intent.mechanism_ids` 或 `context.catalog.mechanisms`；本节点引入的、
+  还没有 id 的新机制用 `mechanism_signature`；不要自己拼 id；只是沿用的机制写进
+  `contribution.composition`。
 - `agent_contracts/research_agents.md`：同一条写进 Analyze 的契约段。
 - `.codex/` 的 `analyze.toml` 由 `sync_codex_agents.py` 重新生成。
+
+### 3.4 第一版的错误与修正
+
+第一版（`bd22673`）的指导写的是"本节点的 id 是 `m-` 加节点 id 去掉 `n-`"，校验对任何形如
+`m-` 加 12 位十六进制的值放行。这条规则是从第 44 轮 Curate 的命名习惯里归纳出来的，
+并不成立：
+
+- 第 45 轮 slot 2（`n-515ab49db6e0`）的 intent 复用了 `m-4fa9546e559e`，目录不会铸出
+  `m-515ab49db6e0`。照第一版指导填写，形状校验会放行，关轮时又会因
+  `unknown contribution target` 卡死 —— 正是这个批次要消除的死锁。
+- 这是那个 Analyze agent 自己发现并避开的（它填了 `m-4fa9546e559e`）。
+
+修正：去掉形状放行，只接受 3.2 列出的三种来源；指导同步改写。新校验对 slot 2 的真实
+响应通过，对 `m-515ab49db6e0` 拒绝。
 
 ## 4. 测试
 
 - `tests/test_agent_contracts.py`
-  - 自由文本 target 被拒，错误信息里含本节点的 id；
-  - 本节点的 id、目录里的 id、本节点的 signature、以及两个 id 的组合都被接受。
+  - 自由文本 target 和请求未点名的 `m-` id（节点后缀形式）都被拒，错误信息里含本节点的 signature；
+  - intent 的 id、目录里的 id、本节点的 signature、以及两个 id 的组合都被接受。
 - `tests/test_research_catalog.py`
   - 以注册别名 `old-component` 作为 target 时构建成功，`resolved_target_mechanism_ids`
     为 `['m-target']`，`target_identity_unresolved` 为假，`contribution_status` 可用；
@@ -98,7 +120,8 @@ if any(not resolve_reference(release, ref) for ref in contribution.get('target_m
 
 ## 5. 结果
 
-- 全量 `.evaluator-venv/bin/python -B -m unittest discover -s tests -t . -q`：576 项通过（批次 22 为 573 项，新增 3 项），592.955 秒。
+- 全量 `.evaluator-venv/bin/python -B -m unittest discover -s tests -t . -q`：576 项通过（批次 22 为 573 项，新增 3 项）；
+  第一版 592.955 秒，3.4 节修正后重跑 676.026 秒。
 - `sync_codex_agents.py --check` 与 `git diff --check` 干净。
 - SPIRAL2 只读验证（`CatalogStore.build`，不 stage、不 publish）：
   - 不带 review：构建通过；那个 slug 解析到 ticket 选用的 `m-000000000003`、`m-000000000005`，

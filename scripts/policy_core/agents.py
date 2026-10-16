@@ -305,19 +305,26 @@ def _check_analysis(payload: Mapping[str, Any], context: Mapping[str, Any]) -> N
         if 'falsifier_layers' not in interpretation:
             raise AgentContractError('map the registered falsifier to its evidence layers')
         # A contribution target is bound here and archived with the node, and the
-        # catalog resolves it when the round closes. Free text resolves to nothing
-        # there, so refuse it while the report can still be rewritten.
+        # catalog resolves it when the round closes. Accept only references sure
+        # to resolve then: an identity this context already names, or this node's
+        # registered signature, which the build aliases to whatever identity the
+        # node is given. A well-formed id this context does not name may never be
+        # minted (a reuse intent mints none), so it is refused like free text.
         contribution = interpretation.get('contribution') or {}
         intent_ = context.get('research_intent') or {}
         known = {str(item.get('mechanism_id')) for item in (context.get('catalog') or {}).get('mechanisms', [])}
-        known.update(str(intent_[key]) for key in ('mechanism_signature', 'mechanism') if intent_.get(key))
-        own = 'm-' + str(payload.get('node_id', ''))[2:]
+        known.update(str(mid) for mid in intent_.get('mechanism_ids') or [])
+        signature = intent_.get('mechanism_signature')
+        if signature:
+            known.add(str(signature))
         for reference in contribution.get('target_mechanism_ids', []):
-            if not re.fullmatch(r'm-[0-9a-f]{12}', str(reference)) and str(reference) not in known:
+            if str(reference) not in known:
                 raise AgentContractError(
-                    f'contribution target {str(reference)[:80]!r} is no mechanism identity; name the '
-                    f'mechanism id this node registers ({own}) or one context.catalog lists, and leave '
-                    'mechanisms this node only retained to contribution.composition')
+                    f'contribution target {str(reference)[:80]!r} is not a mechanism identity this '
+                    'request names; use an id from research_intent.mechanism_ids or '
+                    'context.catalog.mechanisms, or this node\'s mechanism_signature '
+                    f'({str(signature)[:80]!r}) for a mechanism that has no identity yet, and '
+                    'leave mechanisms this node only retained to contribution.composition')
     expected = context.get("node_id")
     if expected is not None:
         if payload["node_id"] != expected:
