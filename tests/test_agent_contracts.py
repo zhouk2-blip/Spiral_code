@@ -310,6 +310,19 @@ class LiteratureContractTest(unittest.TestCase):
         node['research_intent']['literature_review'] = fixtures.literature_review()
         self.assertEqual(contexts.node_summary(node)['literature_review'], fixtures.literature_review())
 
+    def test_a_node_summary_shows_every_observable_and_what_analyze_measured(self):
+        observables = [{'name': f'observable-{index}', 'expected_direction': 'increase'} for index in range(9)]
+        measured = [{'name': f'observable-{index}', 'observed_direction': 'increase', 'value': 'x' * 900,
+                     'parent_value': 'baseline', 'source': 'policy/responses/analyze.json'} for index in range(9)]
+        node = {'node_id': self.parent, 'research_intent': {'activation_observables': observables},
+                'activation_evidence': {'observable_measurements': measured}}
+        summary = contexts.node_summary(node)
+        self.assertEqual(len(summary['research_intent']['activation_observables']), 9)
+        rows = summary['activation_evidence']['observable_measurements']
+        self.assertEqual([row['name'] for row in rows], [o['name'] for o in observables])
+        self.assertEqual(set(rows[0]), {'name', 'observed_direction', 'value', 'parent_value'})
+        self.assertLess(len(rows[0]['value']), 900, 'long values are excerpted')
+
 
 class AnalysisContractTest(unittest.TestCase):
     def test_analysis_must_measure_every_pre_registered_observable(self) -> None:

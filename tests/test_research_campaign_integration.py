@@ -251,6 +251,10 @@ class ManagedCampaignTest(unittest.TestCase):
         context = contexts.compact_context('search_policy', {'selected_lineage': lineage,
             'current_anchor': snapshot['lineages'][lineage]['anchor']}, h.paths.root, snapshot, view=view)
         self.assertTrue(context['research_state']['recent_progress'])
+        # Catalog evidence carries each claim's status and reading; sources stay at detail_path.
+        for entry in context['catalog']['evidence']:
+            for claim in entry['claims'].values():
+                self.assertLessEqual(set(claim), {'status', 'baseline_type', 'observed', 'reason'})
         self.assertTrue(context['research_state']['approaches']['a-alternative']['attempted_nodes'])
         # A finished route stays named and combinable, as a summary; its full record is in the revision.
         ended = context['research_state']['approaches']['a-one']

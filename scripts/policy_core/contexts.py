@@ -22,7 +22,7 @@ CLOSED_SUMMARY = {
 CLOSED_TEXT_LIMIT = 300
 
 
-def node_summary(node: Mapping[str, Any], limit: int = 500) -> dict[str, Any]:
+def node_summary(node: Mapping[str, Any], limit: int = 800) -> dict[str, Any]:
     keys = ('node_id', 'parent_id', 'lineage_id', 'stage', 'role', 'mechanism_signature',
             'mechanism_result', 'anchor_eligibility', 'execution_status', 'aggregate_score',
             'retained_mechanisms', 'source_complexity', 'task_safe', 'receipts_valid', 'code_hash')
@@ -40,17 +40,21 @@ def node_summary(node: Mapping[str, Any], limit: int = 500) -> dict[str, Any]:
     summary['research_intent'] = excerpt({k: intent[k] for k in ('mechanism', 'observed_bottleneck',
         'expected_score_effect', 'falsifier',
         'used_evidence_node_ids') if k in intent}, limit)
-    summary['research_intent']['activation_observables'] = [excerpt({k: o[k] for k in ('name', 'expected_direction') if k in o}, 180)
-        for o in intent.get('activation_observables', [])[:6]]
+    summary['research_intent']['activation_observables'] = [excerpt({k: o[k] for k in ('name', 'expected_direction') if k in o}, 300)
+        for o in intent.get('activation_observables', [])]
     summary['research_intent']['observable_count'] = len(intent.get('activation_observables', []))
     activation = node.get('activation_evidence') or {}
     summary['activation_evidence'] = excerpt({k: activation[k] for k in ('finding_summary',
         'falsifier_status') if k in activation}, limit)
+    # What Analyze measured, beside the Parent's value, for every registered observable.
+    summary['activation_evidence']['observable_measurements'] = [excerpt({k: m[k] for k in (
+        'name', 'observed_direction', 'value', 'parent_value') if k in m}, 400)
+        for m in activation.get('observable_measurements', [])]
     for key in ('possible_failure_causes', 'applicability_conditions'):
-        summary['activation_evidence'][key] = excerpt(activation.get(key, [])[:3], 250)
+        summary['activation_evidence'][key] = excerpt(activation.get(key, [])[:5], 400)
     molecular = node.get('molecular_assessment') or {}
-    summary['molecular_assessment'] = {'headline': excerpt(molecular.get('headline'), 220),
-        'transferable_gaps': excerpt(molecular.get('transferable_gaps', [])[:3], 200)}
+    summary['molecular_assessment'] = {'headline': excerpt(molecular.get('headline'), 400),
+        'transferable_gaps': excerpt(molecular.get('transferable_gaps', [])[:8], 300)}
     summary['detail_note'] = 'Compact summary; full intent, all observables, conditions, chemistry and audit text remain in the indexed node.'
     return summary
 
@@ -206,8 +210,12 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
         context['catalog']['coverage'] = release.get('coverage_summary', {})
         context['catalog']['detail_path'] = str(store.root / 'versions' / release['version'] / 'catalog.json')
         context['catalog']['mechanisms'] = [mechanism_summary(active_mechanisms[mid]) for mid in sorted(mechanisms) if mid in active_mechanisms]
-        context['catalog']['evidence'] = [excerpt({k: e[k] for k in ('node_id', 'parent_id', 'mechanism_ids',
-            'direction', 'score', 'claims', 'conditions', 'gaps', 'original_round', 'interpretation_status', 'interpretation_stale') if k in e}, 500) for e in related[:config['context_related_nodes']]]
+        # Claims as status and reading per layer; sources and full text stay at detail_path.
+        context['catalog']['evidence'] = [{**excerpt({k: e[k] for k in ('node_id', 'parent_id', 'mechanism_ids',
+            'direction', 'score', 'conditions', 'gaps', 'original_round', 'interpretation_status', 'interpretation_stale') if k in e}, 500),
+            'claims': {layer: excerpt({k: claim[k] for k in ('status', 'baseline_type', 'observed', 'reason')
+                                       if k in claim and (k != 'observed' or isinstance(claim[k], str))}, 300)
+                       for layer, claim in e.get('claims', {}).items()}} for e in related[:config['context_related_nodes']]]
         context['catalog']['contribution_gaps'] = [contribution_status(release, mid, parent)
             for mid in release['retained_compositions'].get(parent, [])] if parent else []
         if parent and parent not in release.get('retained_compositions', {}):
@@ -220,7 +228,7 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
         not bool(set(pair[1].get('source_node_ids', [])) & set(selected)),
         -(pair[1].get('source', {}).get('round') or 0), pair[0]))
     # Planning reads one finding record per ID, whatever shape history stored it in.
-    context['handoff'] = {k: excerpt(knowledge.as_finding(k, v), 700) for k, v in ordered_handoffs[:config['context_related_nodes']]}
+    context['handoff'] = {k: excerpt(knowledge.as_finding(k, v), 1200) for k, v in ordered_handoffs[:config['context_related_nodes']]}
     context['evidence_index']['handoff_ids'] = sorted(handoffs)
     if parent in nodes:
         context['parent_intent'] = nodes[parent].get('research_intent')

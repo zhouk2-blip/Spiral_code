@@ -22,7 +22,7 @@ The request's `context` holds:
 | `exploration_window` | window identity, remaining positions, registered nodes, pending work and any suggested contribution probe (`ablation_required`, `ablation_satisfied`) |
 | `optional_research_brief` | the human's persistent guidance, or absent when they supplied none |
 | `must_preserve` | validated hard constraints the human set, or an empty list |
-| `evidence_view.nodes` | relevant compact nodes; all legal source IDs and full artifact paths are in `evidence_index` |
+| `evidence_view.nodes` | relevant compact nodes, each with every registered observable and what Analyze measured against the Parent; all legal source IDs and full artifact paths are in `evidence_index` |
 | `evidence_view.clusters` | original cluster summaries, retained as historical classifications |
 | `catalog.family_navigation` | global question, principle and boundary navigation with mechanism IDs |
 | `catalog.detail_path` | the frozen full catalog; read relevant variants and original sources on demand |
