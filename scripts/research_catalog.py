@@ -131,8 +131,7 @@ def execute(args, policy, store):
             else:
                 # Shape preview only: no lineage is selected and no research state is saved.
                 request = {'role': 'search_policy', 'context': {'global_objective': campaign.global_objective(snapshot),
-                    'selected_lineage': None, 'current_anchor': None, 'optional_research_brief': None,
-                    'must_preserve': [], 'selection_required': True}}
+                    'selected_lineage': None, 'current_anchor': None, 'selection_required': True}}
                 preview = preview_request(policy, request, view, snapshot)
                 state = research.ResearchStore(policy, 'UNSELECTED', catalog.settings(policy)).load()
                 preview['context']['research_state'] = {k: state[k] for k in ('goals', 'approaches', 'experiments', 'account', 'blocker')}

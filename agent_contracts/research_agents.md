@@ -84,8 +84,8 @@ and the Candidate rules shared with improve and debug are in
 **Receives** the Parent implementation and its available evidence — completed-seed
 mean, deviation, per-task means, activation evidence, Curate observations and
 clusters — plus the active Layer and its Blueprint in Development. Research in Depth has no
-Blueprint and usually no Research Brief; there the direction comes from the
-global objective and the lineage's accumulated evidence.
+Blueprint; there the direction comes from the global objective and the
+lineage's accumulated evidence.
 
 **Returns** a `research_intent` in `plan` mode; edits the worktree Candidate bundle in `apply`
 mode and returns a verified `implementation_record`, with `status: blocked` and an
@@ -125,7 +125,7 @@ change. Otherwise perform Iterative Review using B1/B3 basis, adoptions and
 deviations. Literature origin is not permission to continue. Iteration on a
 route preserves the ticket's `continuation` in the intent and uses the shared
 20-position window.
-Stop a refuted mechanism or an unsupported adjustment. Continue/stop the existing
+Stop an unsupported adjustment; a refuted prediction ends that hypothesis, not the scored code, and a new method that has not yet worked is a development question. Continue/stop the existing
 research_state approach.
 Recovery is different: it repairs a technical failure that left the mechanism
 untested, never a refuted mechanism. Trusted code binds the original intent and
@@ -409,8 +409,7 @@ rejected.
 
 ## `search_policy` — the Agent Search Policy
 
-**Receives** the global objective, the selected lineage, the optional Research
-Brief, active must-preserve constraints, the current Anchor, the Curate view,
+**Receives** the global objective, the selected lineage, the current Anchor, the Curate view,
 recent results, the active Round Injection, and the Execution Slot count. It
 never receives the human's Selection Rationale.
 
@@ -453,10 +452,10 @@ paper's specific `required_elements` addressing the bottleneck and one-based
 `literature_basis: {review_ref, method}`. The review and basis are frozen onto
 tickets for improve to reuse. Iterate using structured continuation and the shared window, not a literature-specific allowance.
 
-`optional_research_brief` is null whenever the human supplied no persistent
-guidance, which is the normal case. Derive your direction from the global
-objective and the selected lineage's accumulated evidence instead. Do not invent
-placeholder guidance, and never write an `optional_research_brief` of your own.
+There is no persistent human brief. Derive your direction from the global
+objective and the selected lineage's accumulated evidence, and do not invent
+placeholder guidance. A human steers one round with a Round Injection, which you
+use or decline with a reason.
 
 Active capacity equals the Execution Slot count. The planning prior is 50%
 structural methodology research, 25% probe or ablation, 25% conservative
@@ -482,11 +481,10 @@ is refused, not truncated.
 ## `anchor_selector` — choose the next Anchor
 
 **Receives** `current_anchor`, `eligible_shortlist`, `stage`, `global_objective`,
-`active_layer`, `optional_research_brief`, `must_preserve`, `evidence_view` (candidate
-nodes and Mechanism Clusters), and the active Round Injection. `active_layer` is populated during
-Development and null in Research in Depth; `optional_research_brief` is null when
-the human supplied none. It receives no Blueprint in Research in Depth, and never
-the Selection Rationale.
+`active_layer`, `evidence_view` (candidate nodes and Mechanism Clusters), and the
+active Round Injection. `active_layer` is populated during Development and null in
+Research in Depth. It receives no Blueprint in Research in Depth, and never the
+Selection Rationale.
 
 **Returns** `anchor_decision`: `action` (`select_anchor`, `keep_anchor`,
 `abstain`), `selected_anchor`, `rationale`, `retained_confirmed_mechanisms`,
@@ -504,12 +502,15 @@ mechanism was refuted or inconclusive is selectable on its score. Read `window_s
 is material only when paired mean loss exceeds both the task margin and twice
 the paired standard error. Task safety cannot be waived; Parent-relative
 anchor_eligibility is not a separate gate. A candidate's mean may trail the
-formal Anchor's by at most `score_tolerance` (0.03). `score_floor` stays fixed
+formal Anchor's by at most `score_tolerance` (0.05). `score_floor` stays fixed
 however high the window's best score rises. Return `selection_evidence` with
 `observed_facts`, `unverified_hypotheses` and known `evidence_node_ids`. A node
 below the formal Anchor or the highest-scoring candidate also needs
-`score_tradeoff` and a concrete `follow_up_test`. Every claim cites supplied
-evidence. Fallback uses mean, source complexity and node ID. See
+`score_tradeoff` and a concrete `follow_up_test`. Mechanism potential is a
+legitimate reason for that choice when measured evidence supports it: a
+mechanism that activated, observable, search-behavior or molecular changes in
+the intended direction, or a Curate structural-limitation lesson it addresses.
+Plausibility alone is not. Every claim cites supplied evidence. Fallback uses mean, source complexity and node ID. See
 `docs/exploration-windows.md`.
 
 **May not** select outside the shortlist, invent evidence, change a stage,

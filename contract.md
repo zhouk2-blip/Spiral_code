@@ -175,12 +175,15 @@ mechanism was refuted or inconclusive is selectable on its score. Read `window_s
 is material only when paired mean loss exceeds both the task margin and twice
 the paired standard error. Task safety cannot be waived; Parent-relative
 anchor_eligibility is not a separate gate. A candidate's mean may trail the
-formal Anchor's by at most `score_tolerance` (0.03). `score_floor` stays fixed
+formal Anchor's by at most `score_tolerance` (0.05). `score_floor` stays fixed
 however high the window's best score rises. Return `selection_evidence` with
 `observed_facts`, `unverified_hypotheses` and known `evidence_node_ids`. A node
 below the formal Anchor or the highest-scoring candidate also needs
-`score_tradeoff` and a concrete `follow_up_test`. Every claim cites supplied
-evidence. Fallback uses mean, source complexity and node ID. There is no
+`score_tradeoff` and a concrete `follow_up_test`. Mechanism potential is a
+legitimate reason for that choice when measured evidence supports it: a
+mechanism that activated, observable, search-behavior or molecular changes in
+the intended direction, or a Curate structural-limitation lesson it addresses.
+Plausibility alone is not. Every claim cites supplied evidence. Fallback uses mean, source complexity and node ID. There is no
 two-Anchor trial or potential candidate; such actions are refused. See
 `docs/exploration-windows.md`.
 - Lifetime action/oracle ceilings are removed; accounting and progress reviews remain.
@@ -191,14 +194,19 @@ two-Anchor trial or potential candidate; such actions are refused. See
 - Entering Research in Depth requires one human-selected Method Lineage and an
   audit-only Selection Rationale. That rationale is persisted with the human
   action and excluded from every agent input; it cannot reserve a ticket,
-  constrain a direction, or act as a Research Brief. A Research Brief and
-  must-preserve constraints are optional, normalize to null and an empty list
-  when omitted, and change only at a frozen boundary. With no Brief, the Agent
-  derives its direction from the campaign's global objective and the selected
-  lineage's evidence.
+  constrain a direction. There is no persistent human brief or constraint list:
+  the Agent derives its direction from the campaign's global objective and the
+  selected lineage's evidence, and a human steers one round at a time with a
+  Round Injection, which the Agent may decline with a reason.
 - Three Confirmation Seeds are reserved before the campaign starts and are
   invisible to every search component. They are used once, after a human
   nominates the final node, and the campaign locks afterwards.
+- A repository may carry a held-out suite (`heldout_tasks.json`: Osimertinib
+  MPO and Amlodipine MPO) of Objectives the campaign never optimizes. Each
+  Research-in-Depth Anchor is evaluated on it under eight fixed seeds before the
+  next round is planned. Its results are for the human only: no agent input
+  reads them, they never enter Anchor selection, and a Candidate may not name
+  its tasks or its config.
 
 ## Ticket lifecycle
 

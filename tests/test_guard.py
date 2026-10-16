@@ -31,6 +31,7 @@ class GuardTest(unittest.TestCase):
             "agent_contracts/research_agents.md",
             "tests/test_selection.py",
             "evaluate" + ".py",
+            "heldout_tasks.json",
         ):
             code, reason = self.decide("Write", file_path=path, content="x")
             self.assertEqual(code, 2, f"{path} was writable")
@@ -71,7 +72,7 @@ class GuardTest(unittest.TestCase):
         self.assertIn("oracle or task-specific access", reason)
 
     def test_oracle_access_in_candidate_source_is_blocked(self) -> None:
-        for text in ("import poli", "from tdc import Oracle", "deco_hop"):
+        for text in ("import poli", "from tdc import Oracle", "deco_hop", "amlodipine_mpo", "heldout_tasks.json"):
             code, reason = self.decide(
                 "Write", file_path=".worktrees/slot-0/optimize.py", content=text
             )

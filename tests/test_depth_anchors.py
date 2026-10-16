@@ -12,7 +12,7 @@ class DepthAnchorTest(unittest.TestCase):
         self.snapshot = campaign.initial_snapshot(fixtures.settings(anchor_equivalence_margin=0.004))
         self.snapshot.update(stage='research_in_depth', campaign_status='research_in_depth', round=20,
             profile_epoch={'epoch': 1, 'baselined': True, 'suggestion_batch_size': 10},
-            research_direction={'selected_lineage': 'L01', 'research_brief': None, 'must_preserve': []})
+            research_direction={'selected_lineage': 'L01'})
         self.anchor = 'n-000000000001'
         self.lineage = self.snapshot['lineages']['L01']
         self.lineage.update(state='research_in_depth', anchor=self.anchor)

@@ -123,7 +123,7 @@ Candidate code receives only public protocol inputs and permitted feedback.
 | --- | --- | --- |
 | Research Graph Protocol | provenance, comparable evaluation, stage gates, evidence rules, resource boundaries, deterministic eligibility | scientific hypotheses or a fixed exploration direction |
 | Agent research roles | Search Policy: goals, hypotheses, the experiment portfolio and its Parents, the deep-research oracle feedback batch, ending a window; Anchor Selector: the formal Anchor within the frozen shortlist at a window boundary; Curate: cross-experiment knowledge | scores, seeds, oracle budgets, stage gates, human-only actions, the order of work |
-| Human Control | entry to deep research, the Research Brief, one-round context, budgets, stopping, final nomination | rewriting completed evidence or a frozen round |
+| Human Control | entry to deep research, one-round context (Round Injection), budgets, stopping, final nomination | rewriting completed evidence or a frozen round |
 
 ## Running a campaign
 
@@ -142,6 +142,11 @@ base task timeout, the prepare timeout, the node timeout grace, the Anchor
 equivalence margin, the per-task regression margins, and the minimum mean effect
 per stage. Bootstrap fails with the exact missing field name rather than
 starting on a default.
+
+With `heldout_tasks.json` present, advance also evaluates each new Anchor of
+Research in Depth on the held-out Objectives (eight seeds, every slot) before
+it plans the next round. `python3 scripts/heldout_report.py --run-tag NAME`
+shows how each Anchor transfers; no agent sees these results.
 
 Adding GPUs adds Execution Slots and therefore concurrency. It does not change
 stage quotas, wave size, seed requirements, oracle budgets, or any completed

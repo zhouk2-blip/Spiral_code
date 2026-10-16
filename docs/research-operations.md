@@ -314,7 +314,7 @@ foreign run's slot, unfinished finalization, or incomplete Blueprint cleanup.
 Read the build report and unresolved catalog questions. Review the selected
 Anchor's retained mechanism composition before treating contribution gaps as
 complete; unknown composition is explicitly not proof of settled contribution.
-The human still selects a lineage and may supply a brief and must-preserve rules.
+The human still selects a lineage and may steer single rounds with Round Injections.
 The subsequent normal plan asks Search Policy to form persistent goals and routes,
 select the allowed oracle batch, then creates the mandatory profile baseline.
 No result from Development bypasses that baseline. New formal experiments require

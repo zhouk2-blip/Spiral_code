@@ -15,7 +15,7 @@ class ExplorationWindowTest(unittest.TestCase):
         self.anchor = 'n-000000000001'
         self.snapshot.update(stage='research_in_depth', campaign_status='research_in_depth', round=32,
             profile_epoch={'epoch': 1, 'baselined': True, 'suggestion_batch_size': 10},
-            research_direction={'selected_lineage': 'L01', 'research_brief': None, 'must_preserve': []})
+            research_direction={'selected_lineage': 'L01'})
         self.snapshot['lineages']['L01'].update(state='research_in_depth', anchor=self.anchor)
         self.view = {'nodes': {}, 'replicas': {}, 'clusters': {}, 'blueprints': {}}
         self.node(1, parent=None)
@@ -221,13 +221,13 @@ class ExplorationWindowTest(unittest.TestCase):
         edge, below = [result['node_id'] for result in self.batch(self.policy([self.anchor, self.anchor]))]
         leader = self.batch()[0]['node_id']
         self.view['nodes'][edge].update(task_safe=False, anchor_eligibility='rejected')
-        self.view['nodes'][edge]['aggregate_score']['macro_mean'] = 0.570
-        self.view['nodes'][below]['aggregate_score']['macro_mean'] = 0.569
+        self.view['nodes'][edge]['aggregate_score']['macro_mean'] = 0.550
+        self.view['nodes'][below]['aggregate_score']['macro_mean'] = 0.549
         self.view['nodes'][leader]['aggregate_score']['macro_mean'] = 0.65
         shortlist = campaign.build_shortlist(self.snapshot, self.view, lineage_id='L01', scope_node_ids=[])
         self.assertEqual(shortlist['contract'], campaign.DEPTH_SELECTION_CONTRACT)
         self.assertEqual(sorted(shortlist['candidates']), sorted([self.anchor, edge, leader]))
-        self.assertAlmostEqual(shortlist['score_floor'], 0.57)
+        self.assertAlmostEqual(shortlist['score_floor'], 0.55)
         self.assertIn('score tolerance', {e['node_id']: e['reason'] for e in shortlist['excluded']}[below])
         for retired in ('potential_candidates', 'potential_margin', 'equivalence_margin', 'depth_selection'):
             self.assertNotIn(retired, shortlist)

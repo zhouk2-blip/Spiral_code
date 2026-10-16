@@ -78,7 +78,8 @@ class CandidateBundleTest(unittest.TestCase):
     def test_external_sources_get_oracle_policy_checks(self):
         self.external()
         model = self.root / 'external/model.py'
-        for forbidden in ('import poli\n', 'target = "sitagliptin_mpo"\n', 'path = "evaluate.py"\n'):
+        for forbidden in ('import poli\n', 'target = "sitagliptin_mpo"\n', 'path = "evaluate.py"\n',
+                          'target = "osimetrinib_mpo"\n', 'target = "amlodipine_mpo"\n'):
             model.write_text(forbidden)
             with self.assertRaises(CandidatePolicyViolation):
                 validate_candidate_program(CandidateProgram(self.source, Path(sys.executable)), None)

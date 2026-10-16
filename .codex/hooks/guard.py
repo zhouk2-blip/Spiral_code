@@ -12,6 +12,7 @@ import sys
 
 PROTECTED_NAMES = {
     "benchmark_tasks.json",
+    "heldout_tasks.json",
     "campaign_settings.example.json",
     "candidate_execution.py",
     "candidate_bundle.py",
@@ -29,8 +30,8 @@ PROTECTED_NAMES = {
 PROTECTED_DIRS = {".claude", ".codex", "agent_contracts", "data", "schemas", "scripts", "tests"}
 FORBIDDEN_CANDIDATE_TEXT = (
     r"(?:^|\n)\s*(?:from|import)\s+(?:poli|tdc)\b",
-    r"zaleplon_mpo|deco_hop|drd2_docking|median_2|sitagliptin_mpo",
-    r"benchmark_tasks\.json|evaluate\.py",
+    r"zaleplon_mpo|deco_hop|drd2_docking|median_2|sitagliptin_mpo|osimetrinib_mpo|amlodipine_mpo",
+    r"benchmark_tasks\.json|heldout_tasks\.json|evaluate\.py",
 )
 
 

@@ -2719,7 +2719,6 @@
           "enum": [
             "select_anchor",
             "select_lineage",
-            "revise_research_brief",
             "round_injection",
             "adjust_budget",
             "acknowledge_saturation",
@@ -2736,19 +2735,6 @@
               "type": "null"
             }
           ]
-        },
-        "research_brief": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "Optional persistent guidance. Null when the human supplies none."
-        },
-        "must_preserve": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
         },
         "injection_text": {
           "type": [

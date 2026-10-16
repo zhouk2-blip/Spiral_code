@@ -262,8 +262,6 @@ def _plan_locked(paths, answered):
                 selected_lineage=direction["selected_lineage"],
                 current_anchor=snapshot["lineages"][direction["selected_lineage"]]["anchor"],
                 exploration_window=campaign.research_anchor_context(snapshot, view, direction['selected_lineage']),
-                optional_research_brief=direction["optional_research_brief"],
-                must_preserve=direction["must_preserve"],
                 evidence_view=view,
                 active_round_injection=snapshot.get("active_injection"),
                 execution_slot_count=snapshot["settings"]["execution_slot_count"],
@@ -1988,8 +1986,6 @@ def _anchor_context(paths, snapshot, view, lineage_id, shortlist):
         current_curate_report=snapshot.get('last_curate_report'), stage=snapshot['stage'],
         global_objective=campaign.global_objective(snapshot),
         active_layer=_active_layer(snapshot, lineage_id, view),
-        optional_research_brief=campaign.research_direction(snapshot)['optional_research_brief'],
-        must_preserve=campaign.research_direction(snapshot)['must_preserve'],
         active_round_injection=snapshot.get('active_injection'),
     ), paths.root, snapshot, view=view)
 
@@ -2526,12 +2522,6 @@ def _write_report(
         "round_injection": snapshot.get("active_injection"),
         "human_guidance": {
             "selected_lineage": (snapshot.get("research_direction") or {}).get("selected_lineage"),
-            "research_brief_active": bool(
-                (snapshot.get("research_direction") or {}).get("research_brief")
-            ),
-            "must_preserve": list(
-                (snapshot.get("research_direction") or {}).get("must_preserve") or []
-            ),
             "selection_rationale_recorded": bool(snapshot.get("selection_rationale")),
         },
         "slot_allocation": snapshot.get("slot_reservations"),

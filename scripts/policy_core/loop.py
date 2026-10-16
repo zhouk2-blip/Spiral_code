@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Iterator, Mapping, Protocol
 
 from . import ProtocolError, read_json
-from . import agents, campaign, execution, exploration, handoffs
+from . import agents, campaign, execution, exploration, handoffs, heldout
 
 #: What one ``advance`` call reports.
 #:   work         the outer orchestrator has agent or slot work to do
@@ -174,10 +174,43 @@ def _next_step(port: Port, snapshot, refused):
         return ('close_round', f"round-{snapshot['active_plan']['round']}",
                 lambda: port.publish_site(port.close_round()), None)
     if closed:
+        held = _heldout_step(port, snapshot)
+        if held is not None:
+            return held
         window = _window(snapshot)
         suffix = f"-window-{window['window_id']}" if window else ''
         return 'plan', f"round-{int(snapshot['round']) + 1}{suffix}", port.plan, None
     return _round_step(port, snapshot, refused)
+
+
+def _heldout_step(port: Port, snapshot):
+    """Before the next round, a new Anchor is measured on the held-out suite with every slot.
+
+    Only a repository with a held-out suite does this, and only in Research in
+    Depth once the profile is baselined. The results are for the human: no agent
+    context reads them, and a failed seed is recorded, not retried.
+    """
+    paths = port.paths
+    if (snapshot['campaign_status'] != 'research_in_depth' or not heldout.enabled(paths.repo)
+            or not (snapshot.get('profile_epoch') or {}).get('baselined')):
+        return None
+    anchor = (exploration.selected_lineage(snapshot) or {}).get('anchor')
+    if not anchor or not (paths.run / 'nodes' / anchor / 'optimize.py').is_file():
+        return None
+    node_root = heldout.root(paths.repo, paths.run_tag) / anchor
+    pending = heldout.pending(node_root, heldout.tasks(paths.repo))
+    if not pending:
+        return None
+    busy = [seed for seed in pending if heldout.running(node_root, seed)]
+    free = [seed for seed in pending if seed not in busy][:max(0, int(snapshot['settings']['execution_slot_count']) - len(busy))]
+    work = [{'id': f'heldout:{anchor}:seed-{seed}', 'kind': 'slot', 'step': 'heldout', 'slot': slot,
+             'node_id': anchor, 'seed': seed,
+             'commands': [f'bash scripts/heldout_eval.sh {paths.run_tag} {anchor} {seed}'],
+             'done_when': f'{node_root}/seed-{seed}/summary.json exists'}
+            for slot, seed in enumerate(free, start=len(busy))]
+    waiting = [{'id': f'heldout:{anchor}:seed-{seed}', 'kind': 'wait', 'node_id': anchor, 'seed': seed,
+                'reason': f'held-out evaluation of the Anchor runs seed {seed}'} for seed in busy]
+    return outcome(snapshot, 'work' if work else 'waiting', work=work, waiting=waiting)
 
 
 def _window(snapshot):

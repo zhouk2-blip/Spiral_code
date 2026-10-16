@@ -62,8 +62,9 @@ A position whose Parent is not the formal Anchor requires `continuation`:
 `change`, `expected_observable`, `falsifier`, `constraint_basis` (why the hard
 constraints can be met; a boolean claim is not evidence), `testable_adjustment: true`
 and `hard_constraints_satisfied: true`. The falsifier must say what would refute the
-adjustment or stop the route. A refuted mechanism, no new testable adjustment,
-or unsatisfiable hard constraint ends the route. Update the existing approaches;
+adjustment or stop the route. No new testable adjustment or an unsatisfiable hard
+constraint ends the route; a refuted mechanism ends its prediction, and its node may
+still be continued through a new continuation. Update the existing approaches;
 do not invent a parallel route registry. Continuing an experiment does not confer
 formal Anchor eligibility.
 
@@ -106,21 +107,25 @@ Only human
 
 The shortlist covers the formal Anchor and every research node produced in the
 window, including descendants and intermediates. Require complete three-seed
-results, valid receipts, confirmed mechanism and the same epoch. Derive task
+results, valid receipts and the same epoch; a mechanism verdict is evidence, not
+a gate. Derive task
 safety against the formal Anchor using same-seed task deltas: a material
 regression requires both a mean loss greater than the task margin and greater
 than twice the sample standard error of the paired differences. Missing pairs
 are ineligible. Historical Parent-relative fields are never rewritten.
 
 There is one candidate pool. A node is a candidate when its mean is at least the
-formal Anchor's mean minus `score_tolerance` (0.03); the shortlist records
-`anchor_mean` and the resulting `score_floor`. With an Anchor at 0.600, 0.570 is
-admitted and 0.569 is not, however high the window's best score rises. Task
+formal Anchor's mean minus `score_tolerance` (0.05); the shortlist records
+`anchor_mean` and the resulting `score_floor`. With an Anchor at 0.600, 0.550 is
+admitted and 0.549 is not, however high the window's best score rises. Task
 safety cannot be waived. Parent-relative `anchor_eligibility` is not a separate
 gate. `mean_leader` is descriptive, not a threshold. The selector returns
 `selection_evidence` (observed facts, untested hypotheses, evidence nodes); a
 choice below the formal Anchor or the highest-scoring candidate also states its
-`score_tradeoff` and `follow_up_test`. Fallback is highest mean, then lower
+`score_tradeoff` and `follow_up_test`. Mechanism potential backed by measured
+evidence (an activated mechanism, search-behavior or molecular changes, or a
+Curate structural-limitation lesson it addresses) is a legitimate reason for
+such a choice; plausibility alone is not. Fallback is highest mean, then lower
 source complexity, then node ID; an empty pool promotes nothing and requires
 human `select_anchor` or `stop_research_in_depth`.
 

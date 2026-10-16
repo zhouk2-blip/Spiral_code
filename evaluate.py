@@ -41,6 +41,7 @@ from evaluation_contract import (
     BENCHMARK_OBJECTIVES,
     CandidateEvaluationResult,
     ObjectiveResult,
+    suite_objectives,
 )
 
 
@@ -68,8 +69,9 @@ def write_json(path: Path, payload: Any) -> None:
 def load_config(path: Path) -> dict[str, Any]:
     config = json.loads(path.read_text(encoding="utf-8"))
     slugs = tuple(task["slug"] for task in config["tasks"])
-    if slugs != TASKS:
-        raise ValueError(f"benchmark tasks must be exactly {TASKS}")
+    expected = suite_objectives(config["suite"])
+    if slugs != expected:
+        raise ValueError(f"suite {config['suite']!r} tasks must be exactly {expected}")
     if int(config["initial_evaluations"]) != 10:
         raise ValueError("the benchmark requires exactly 10 initial molecules")
     if int(config["suggestion_batch_size"]) < 1:
@@ -358,9 +360,9 @@ def safe_evaluate_task(**kwargs) -> ObjectiveResult:
 
 
 def run_tasks(common: dict[str, Any], device: str) -> list[ObjectiveResult]:
-    """Run the hard-five serially on the node's explicitly selected device."""
+    """Run the suite's Objectives serially on the node's explicitly selected device."""
     results = []
-    for task in TASKS:
+    for task in suite_objectives(common["config"]["suite"]):
         result = safe_evaluate_task(**common, task=task, device=device)
         results.append(result)
         if result.status == "retryable":
@@ -392,7 +394,7 @@ def write_preflight_failure(
     write_json(output_dir / "summary.json", summary.to_dict())
     print("---")
     print(f"status: {status}")
-    print("task_scores: " + " ".join(f"{task}=nan" for task in TASKS))
+    print("task_scores: " + " ".join(f"{task}=nan" for task in suite_objectives(config["suite"])))
     print("oracle_calls: 0")
     print("val_score: nan")
     print(f"seed: {seed}")
@@ -686,7 +688,7 @@ def main() -> int:
     print(f"status: {status}")
     print(
         "task_scores: "
-        + " ".join(f"{task}={scores_by_task[task]}" for task in TASKS)
+        + " ".join(f"{task}={scores_by_task.get(task, 'nan')}" for task in suite_objectives(config["suite"]))
     )
     print(f"oracle_calls: {evaluation_result.total_oracle_evaluations}")
     print(f"val_score: {val_score if val_score is not None else 'nan'}")

@@ -368,7 +368,7 @@ class EndToEndCampaignTest(unittest.TestCase):
             "curate_findings",           # which findings shaped the policy
             "ablations",                 # which probe ran
             "complexity",                # did complexity rise or fall
-            "human_guidance",            # was a Brief or constraint active
+            "human_guidance",            # which lineage the human opened
             "round_injection",           # how an injection was used
             "slot_allocation",           # how slots were allocated
             "profile",                   # which oracle batch and timeouts applied
@@ -384,8 +384,8 @@ class EndToEndCampaignTest(unittest.TestCase):
         ):
             self.assertIn(label, report["labels"], f"the report conflates the {label} label")
         guidance = report["human_guidance"]
-        self.assertIn("research_brief_active", guidance)
-        self.assertIn("must_preserve", guidance)
+        self.assertIn("selected_lineage", guidance)
+        self.assertNotIn("research_brief_active", guidance)
 
     def test_an_invalid_selector_answer_falls_back_instead_of_stalling(self) -> None:
         """Specification 12.3: invalid output falls back; it does not block the round."""

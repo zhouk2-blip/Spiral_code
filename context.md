@@ -121,10 +121,6 @@ _Avoid_: LLM-generated candidate set
 A constrained research judge that chooses an Anchor from an Eligible Shortlist and provides an auditable rationale.
 _Avoid_: Graph policy, curator
 
-**Research Brief**:
-The persistent human objective or mechanism direction that opens Research in Depth for one selected Method Lineage.
-_Avoid_: Round injection
-
 **Round Injection**:
 Advisory human context available for one round only. Its use or rejection is recorded, and it does not automatically claim a ticket or replace an Anchor.
 _Avoid_: Persistent focus, command

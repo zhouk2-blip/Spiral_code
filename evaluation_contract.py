@@ -21,7 +21,16 @@ BENCHMARK_OBJECTIVES = (
     "median_2",
     "sitagliptin_mpo",
 )
+#: A suite the campaign never optimizes: it only tracks how an Anchor transfers.
+HELDOUT_SUITE = "Held-out generalization"
+HELDOUT_OBJECTIVES = ("osimetrinib_mpo", "amlodipine_mpo")
+SUITE_OBJECTIVES = {STANDARD_BENCHMARK_SUITE: BENCHMARK_OBJECTIVES, HELDOUT_SUITE: HELDOUT_OBJECTIVES}
 _SCHEMA_ROOT = Path(__file__).with_name("schemas")
+
+
+def suite_objectives(suite: str) -> tuple[str, ...]:
+    """The Objectives a suite runs, in order; every other suite is the benchmark."""
+    return SUITE_OBJECTIVES.get(suite, BENCHMARK_OBJECTIVES)
 
 
 class EvaluationContractError(ValueError):
@@ -347,7 +356,8 @@ def validate_candidate_evaluation_payload(payload: Mapping[str, Any]) -> None:
         )
     objectives = [ObjectiveResult.from_dict(item) for item in normalized["tasks"]]
     task_names = [objective.task for objective in objectives]
-    expected_prefix = list(BENCHMARK_OBJECTIVES[: len(task_names)])
+    suite = suite_objectives(normalized["suite"])
+    expected_prefix = list(suite[: len(task_names)])
     if task_names != expected_prefix:
         raise EvaluationContractError(
             "Objective results must be unique and follow Benchmark Suite order"
@@ -393,9 +403,9 @@ def validate_candidate_evaluation_payload(payload: Mapping[str, Any]) -> None:
     if normalized["status"] != expected_status:
         raise EvaluationContractError("Candidate status does not match Objective results")
     if expected_status == "ok":
-        if task_names != list(BENCHMARK_OBJECTIVES):
+        if task_names != list(suite):
             raise EvaluationContractError(
-                "successful Candidate Evaluation requires all five Objectives"
+                "successful Candidate Evaluation requires every Objective of its suite"
             )
         if not _is_finite_number(normalized["val_score"]):
             raise EvaluationContractError(
@@ -403,12 +413,12 @@ def validate_candidate_evaluation_payload(payload: Mapping[str, Any]) -> None:
             )
         expected_score = sum(
             float(item["final_top1"]) for item in normalized["tasks"]
-        ) / len(BENCHMARK_OBJECTIVES)
+        ) / len(suite)
         if not math.isclose(
             float(normalized["val_score"]), expected_score, abs_tol=1e-12
         ):
             raise EvaluationContractError(
-                "val_score does not equal the five-Objective mean"
+                "val_score does not equal the suite's Objective mean"
             )
     elif normalized["val_score"] is not None:
         raise EvaluationContractError(

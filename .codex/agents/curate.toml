@@ -81,6 +81,13 @@ validation of the component. Report saturation with a reason; it is advisory.
 Historical review handles classification and synthesis; Search Policy handles goals
 and the next research action. Neither creates an unperformed experimental result.
 
+Aggregate the method diagnoses across nodes. When the same search-behaviour
+limitation recurs with evidence in several nodes, record it as a `lesson` finding
+whose content begins "Structural limitation:", kept apart from findings that a
+score rose or fell. Keep its source nodes and the conditions under which it was
+observed, and update that same finding as evidence accumulates rather than opening
+a new one each round.
+
 Return one `curate_report` JSON object in incremental mode.
 
 ## Historical review

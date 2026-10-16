@@ -19,7 +19,7 @@ from . import exploration
 
 SNAPSHOT_VERSION = 3
 #: A Research-in-Depth candidate may trail the formal Anchor's mean by this much.
-DEPTH_SCORE_TOLERANCE = 0.03
+DEPTH_SCORE_TOLERANCE = 0.05
 #: Identity of the window-boundary selection contract, stamped on every window shortlist.
 DEPTH_SELECTION_CONTRACT = 'depth-single-pool-v1'
 
@@ -221,9 +221,8 @@ def _default_batch_size(snapshot: Mapping[str, Any], stage: str) -> int:
 def global_objective(snapshot: Mapping[str, Any]) -> dict[str, Any]:
     """What the campaign is for, stated in terms the protocol can back.
 
-    When no human Research Brief exists the Agent derives its direction from
-    this and from the selected lineage's accumulated evidence. It is not
-    guidance a human wrote, and it is not a placeholder for guidance.
+    The Agent derives its direction from this and from the selected lineage's
+    accumulated evidence; a human steers a single round with a Round Injection.
     """
     settings = snapshot["settings"]
     return {
@@ -249,8 +248,6 @@ def research_direction(snapshot: Mapping[str, Any]) -> dict[str, Any]:
     direction = snapshot.get("research_direction") or {}
     return {
         "selected_lineage": direction.get("selected_lineage"),
-        "optional_research_brief": direction.get("research_brief"),
-        "must_preserve": list(direction.get("must_preserve") or []),
     }
 
 
@@ -1726,8 +1723,7 @@ def apply_human_action(
 ) -> dict[str, Any]:
     """Apply one human-only transition to the campaign.
 
-    A human opens and stops deep research, may set an optional Research Brief,
-    injects one round of advisory context, adjusts future budgets, and nominates
+    A human opens and stops deep research, injects one round of advisory context, adjusts future budgets, and nominates
     the final node. A human cannot rewrite completed evidence or a frozen round.
     """
     payload = validate_payload("human_action", dict(action), label="human action")
@@ -1738,7 +1734,6 @@ def apply_human_action(
     handler = {
         "select_anchor": lambda state, request: _human_select_anchor(state, request, evidence_view),
         "select_lineage": _human_select_lineage,
-        "revise_research_brief": _human_revise_brief,
         "round_injection": _human_inject,
         "adjust_budget": _human_adjust_budget,
         "acknowledge_saturation": _human_acknowledge,
@@ -1833,9 +1828,7 @@ def _human_select_anchor(snapshot, action, view):
 def _human_select_lineage(snapshot: dict[str, Any], action: Mapping[str, Any]) -> None:
     """Open Research in Depth on one lineage.
 
-    A lineage and an audit-only rationale are all that is required. A Research
-    Brief and must-preserve constraints are optional, and their absence cannot
-    block the stage.
+    A lineage and an audit-only rationale are all that is required.
     """
     if snapshot["campaign_status"] != "awaiting_human_selection":
         raise CampaignError("lineage selection is only available at the human gate after Development")
@@ -1851,8 +1844,6 @@ def _human_select_lineage(snapshot: dict[str, Any], action: Mapping[str, Any]) -
         )
     snapshot["research_direction"] = {
         "selected_lineage": lineage_id,
-        "research_brief": _normalized_brief(action.get("research_brief")),
-        "must_preserve": _normalized_constraints(action.get("must_preserve")),
         "opened_at": utc_now(),
     }
     # The text belongs to the human-action audit log. Keeping it out of the
@@ -1870,46 +1861,6 @@ def _human_select_lineage(snapshot: dict[str, Any], action: Mapping[str, Any]) -
             lineage["state"] = "frozen_not_selected"
     snapshot["stage"] = "research_in_depth"
     snapshot["campaign_status"] = "research_in_depth"
-
-
-def _human_revise_brief(snapshot: dict[str, Any], action: Mapping[str, Any]) -> None:
-    """Create, revise, or remove the optional Research Brief and constraints."""
-    direction = snapshot.get("research_direction")
-    if not direction:
-        raise CampaignError("no lineage has been selected for Research in Depth")
-    if not round_complete(snapshot) or snapshot.get("pending_anchor_selection"):
-        raise CampaignError("the Research Brief may change only at a frozen round boundary")
-    if "research_brief" in action:
-        direction["research_brief"] = _normalized_brief(action["research_brief"])
-    if "must_preserve" in action:
-        direction["must_preserve"] = _normalized_constraints(action["must_preserve"])
-    direction["revised_at"] = utc_now()
-
-
-def _normalized_brief(value: Any) -> str | None:
-    """An omitted or cleared Research Brief normalizes to null."""
-    text = (value or "").strip()
-    if not text:
-        return None
-    if len(text) < 20:
-        raise CampaignError(
-            "a supplied Research Brief must state an objective or mechanism direction; "
-            "omit it entirely to run without one"
-        )
-    return text
-
-
-def _normalized_constraints(value: Any) -> list[str]:
-    """An omitted or cleared must-preserve list normalizes to an empty list."""
-    if value is None:
-        return []
-    if not isinstance(value, (list, tuple)):
-        raise CampaignError("must_preserve must be a list of constraints")
-    constraints = [str(item).strip() for item in value if str(item).strip()]
-    for constraint in constraints:
-        if len(constraint) < 5:
-            raise CampaignError(f"must-preserve constraint {constraint!r} is not a constraint")
-    return constraints
 
 
 def _human_inject(snapshot: dict[str, Any], action: Mapping[str, Any]) -> None:

@@ -128,6 +128,20 @@ If `context.molecular_assessment` is present, the `molecular` role has already
 described the chemistry this node generated. Use it in `finding_summary.insights` where the
 chemistry explains the score, and do not restate its per-task detail.
 
+## Method diagnosis
+
+Beyond whether this node's mechanism moved its observables, say what the search
+trajectories and the molecular report show about the method itself. Look for the
+search behaviour that limits it, for example sustained local refinement of a few
+inherited scaffolds, scaffold collapse, late proposals that differ only by
+relabelling, or a surrogate whose ranking disagrees with the realized scores.
+Support a diagnosis with measured evidence from this node's trajectories, logs or
+molecular report, and name the kind of method that could remove the limitation
+(a different surrogate or ranking model, proposal operator or search scheme), not a
+parameter value. When the evidence does not support a diagnosis, say so plainly.
+Write it in `finding_summary.insights`, and in a claim's reasoning where it bears on
+that layer; it is not a separate field.
+
 ## What you do not decide
 
 You never decide whether the node competes for Anchor. `anchor_eligibility` is

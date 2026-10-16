@@ -71,6 +71,27 @@ the same id until it is done, so never dispatch an id twice.
 - `kind: slot`: run `commands` for `slot` (`setup`, `smoke`, one `seed`, or
   `finalize`) and wait until `done_when`. A seed run continues in the background;
   until its receipt exists advance reports it under `waiting`.
+- `kind: slot` with `step: heldout`: run `commands` (one held-out seed of
+  `node_id`) concurrently with the other held-out items. These come only at a
+  closed round in Research in Depth, as described under Held-out evaluation.
+
+### Held-out evaluation
+
+When the repository carries `heldout_tasks.json`, every Anchor of Research in
+Depth is evaluated on that suite before the next round is planned: once the
+round is closed and the profile epoch is baselined, advance returns one
+`heldout` item per slot until each of the eight held-out seeds has a result,
+and plans only after that. `scripts/heldout_eval.sh RUN_TAG NODE SEED` builds
+the node's archived environment and runs its `optimize.py` with the frozen
+budget and timeouts and a fixed oracle feedback batch of 10. A failed seed is a
+result and is not run again; a successful seed that lacks a task added to the
+suite later is run again.
+
+The results live under `runs/RUN_TAG/heldout` and are for the human only:
+no agent context reads them, they never enter Anchor selection, and the
+Candidate guard refuses the held-out task names and `heldout_tasks.json`.
+`python3 scripts/heldout_report.py --run-tag RUN_TAG` prints per-task mean and
+spread for each Anchor.
 
 A missing response is waited for under the same identity. A refused per-ticket
 response returns to its role while the other slots go on; a refused Search Policy
@@ -334,7 +355,7 @@ pool; and after `stop_research_in_depth`, until a node is nominated.
 
 Apply a decision with
 `graph_policy.py human --run-tag RUN_TAG --input action.json`. The actions are
-`select_lineage`, `select_anchor`, `revise_research_brief`, `round_injection`, `adjust_budget`,
+`select_lineage`, `select_anchor`, `round_injection`, `adjust_budget`,
 `acknowledge_saturation`, `stop_research_in_depth`, and `nominate_final_node`.
 Nothing else may enter or leave Research in Depth, and no automatic rule stops
 it.
@@ -342,10 +363,9 @@ it.
 `select_lineage` needs only `selected_lineage` and `selection_rationale`. The
 rationale is audit-only: the full action is appended to
 `runs/RUN_TAG/policy/human_actions.jsonl`, and the campaign snapshot every agent
-can read records only that a rationale was given. A `research_brief` and `must_preserve` constraints are optional; omitted,
-they normalize to null and an empty list, and Research in Depth starts anyway.
-Either can be created, revised, or removed later with `revise_research_brief`, at
-a frozen round boundary only.
+can read records only that a rationale was given. There is no persistent human
+brief or constraint list. A human steers with `round_injection`: advisory text for
+the next round only, which Search Policy uses or declines with a recorded reason.
 
 Opening Research in Depth needs no extra command. The first plan after the
 human gate dispatches `search_policy`, and that decision must carry

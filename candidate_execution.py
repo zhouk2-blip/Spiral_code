@@ -389,7 +389,7 @@ def validate_candidate_program(
                 imported.update(alias.name.split(".", 1)[0] for alias in node.names)
             elif isinstance(node, ast.ImportFrom) and node.module:
                 imported.add(node.module.split(".", 1)[0])
-        if re.search(r"benchmark_tasks\.json|evaluate\.py|evaluation_contract\.py", text):
+        if re.search(r"benchmark_tasks\.json|heldout_tasks\.json|evaluate\.py|evaluation_contract\.py", text):
             raise CandidatePolicyViolation("Candidate source may not inspect evaluator internals")
     forbidden_source_imports = sorted(imported & forbidden_imports)
     if forbidden_source_imports:
@@ -404,6 +404,8 @@ def validate_candidate_program(
         "drd2_docking",
         "median_2",
         "sitagliptin_mpo",
+        "osimetrinib_mpo",
+        "amlodipine_mpo",
     }
     texts = [text for text, _ in sources]
     if program.controlled:
@@ -416,7 +418,7 @@ def validate_candidate_program(
                 text = path.read_text(encoding="utf-8")
             except (OSError, UnicodeDecodeError):
                 continue
-            if re.search(r"benchmark_tasks\.json|evaluate\.py|evaluation_contract\.py", text):
+            if re.search(r"benchmark_tasks\.json|heldout_tasks\.json|evaluate\.py|evaluation_contract\.py", text):
                 raise CandidatePolicyViolation("Candidate configuration may not reference evaluator internals")
             texts.append(text)
     mentioned_tasks = sorted(slug for slug in task_slugs if any(slug in text for text in texts))

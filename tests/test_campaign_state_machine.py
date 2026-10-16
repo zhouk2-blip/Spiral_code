@@ -6,7 +6,7 @@ import json
 import unittest
 from pathlib import Path
 
-from scripts.policy_core import campaign
+from scripts.policy_core import ProtocolError, campaign
 from scripts.policy_core.campaign import CampaignError
 from tests import fixtures
 
@@ -316,9 +316,8 @@ class CampaignStateMachineTest(unittest.TestCase):
             },
         )
         self.assertEqual(snapshot["campaign_status"], "research_in_depth")
-        direction = snapshot["research_direction"]
-        self.assertIsNone(direction["research_brief"], "an omitted brief normalizes to null")
-        self.assertEqual(direction["must_preserve"], [], "omitted constraints normalize to empty")
+        self.assertEqual(campaign.research_direction(snapshot), {"selected_lineage": lineage_id},
+                         "the agent-visible direction is the lineage; a human steers rounds by injection")
 
     def test_selection_without_a_rationale_is_refused(self) -> None:
         self.campaign.run_discovery()
@@ -350,44 +349,18 @@ class CampaignStateMachineTest(unittest.TestCase):
         )
         self.assertNotIn("selection_rationale", campaign.research_direction(snapshot))
 
-    def test_a_supplied_brief_must_state_a_direction(self) -> None:
+    def test_there_is_no_persistent_brief_or_must_preserve_list(self) -> None:
         self.campaign.run_discovery()
         self.campaign.run_development()
-        with self.assertRaises(CampaignError) as raised:
-            campaign.apply_human_action(
-                self.campaign.snapshot,
-                {
-                    "action": "select_lineage",
-                    "selected_lineage": self.frozen_lineage(),
-                    "selection_rationale": "it leads on the three-seed mean",
-                    "research_brief": "go",
-                },
-            )
-        self.assertIn("omit it entirely", str(raised.exception))
-
-    def test_a_brief_can_be_created_revised_and_removed(self) -> None:
-        self.campaign.run_discovery()
-        self.campaign.run_development()
+        with self.assertRaisesRegex(ProtocolError, "research_brief"):
+            campaign.apply_human_action(self.campaign.snapshot, {
+                "action": "select_lineage", "selected_lineage": self.frozen_lineage(),
+                "selection_rationale": "it leads on the three-seed mean",
+                "research_brief": "concentrate on the acquisition stage"})
         self.campaign.enter_depth()
-        snapshot = self.campaign.snapshot
-        self.assertIsNone(snapshot["research_direction"]["research_brief"])
-
-        snapshot = campaign.apply_human_action(
-            snapshot,
-            {
-                "action": "revise_research_brief",
-                "research_brief": "concentrate on the acquisition stage under tighter feedback",
-                "must_preserve": ["de novo generation"],
-            },
-        )
-        self.assertIn("acquisition", snapshot["research_direction"]["research_brief"])
-        self.assertEqual(snapshot["research_direction"]["must_preserve"], ["de novo generation"])
-
-        snapshot = campaign.apply_human_action(
-            snapshot, {"action": "revise_research_brief", "research_brief": None, "must_preserve": []}
-        )
-        self.assertIsNone(snapshot["research_direction"]["research_brief"], "a brief can be removed")
-        self.assertEqual(snapshot["research_direction"]["must_preserve"], [])
+        with self.assertRaises(ProtocolError):
+            campaign.apply_human_action(self.campaign.snapshot, {
+                "action": "revise_research_brief", "research_brief": None, "must_preserve": []})
 
     def test_guidance_changes_only_at_a_frozen_boundary(self) -> None:
         self.campaign.run_discovery()
@@ -396,7 +369,6 @@ class CampaignStateMachineTest(unittest.TestCase):
         snapshot = self.campaign.snapshot
         snapshot["pending_anchor_selection"] = {"L01": {}}
         for action in (
-            {"action": "revise_research_brief", "research_brief": None},
             {"action": "adjust_budget", "budget_updates": {"deep_research_soft_round_budget": 5}},
         ):
             with self.assertRaises(CampaignError) as raised:

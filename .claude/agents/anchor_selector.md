@@ -26,8 +26,6 @@ The request's `context` holds:
 | `evidence_view.nodes` | one compact record per candidate, with full records available via `evidence_index`: aggregate score, per-task evidence, activation evidence, retained mechanisms, source complexity |
 | `global_objective` | what the campaign is for and how a node is ranked |
 | `active_layer` | the active Layer and its research questions in Development, null in Research in Depth |
-| `optional_research_brief` | the human's persistent guidance, or absent when they supplied none |
-| `must_preserve` | validated hard constraints the human set, or an empty list |
 | `evidence_view.clusters` | the Mechanism Clusters, which is what `curate_findings_used` must cite |
 | `active_round_injection` | the human's one-round advisory context, or null |
 
@@ -47,12 +45,15 @@ mechanism was refuted or inconclusive is selectable on its score. Read `window_s
 is material only when paired mean loss exceeds both the task margin and twice
 the paired standard error. Task safety cannot be waived; Parent-relative
 anchor_eligibility is not a separate gate. A candidate's mean may trail the
-formal Anchor's by at most `score_tolerance` (0.03). `score_floor` stays fixed
+formal Anchor's by at most `score_tolerance` (0.05). `score_floor` stays fixed
 however high the window's best score rises. Return `selection_evidence` with
 `observed_facts`, `unverified_hypotheses` and known `evidence_node_ids`. A node
 below the formal Anchor or the highest-scoring candidate also needs
-`score_tradeoff` and a concrete `follow_up_test`. Every claim cites supplied
-evidence. Fallback uses mean, source complexity and node ID. There is no
+`score_tradeoff` and a concrete `follow_up_test`. Mechanism potential is a
+legitimate reason for that choice when measured evidence supports it: a
+mechanism that activated, observable, search-behavior or molecular changes in
+the intended direction, or a Curate structural-limitation lesson it addresses.
+Plausibility alone is not. Every claim cites supplied evidence. Fallback uses mean, source complexity and node ID. There is no
 two-Anchor trial or potential candidate; such actions are refused. See
 `docs/exploration-windows.md`.
 
@@ -62,19 +63,30 @@ two-Anchor trial or potential candidate; such actions are refused. See
   carry an unresolved confound?
 - **Complexity.** How many mechanisms does it retain, and how large is the
   source? An equivalent simpler node is a legitimate choice.
-- **Next-scope compatibility.** Does it support the next Layer or the Research
-  Brief?
+- **Next-scope compatibility.** Does it support the next Layer in Development,
+  or the active research goals and approaches in Research in Depth?
 - **Headroom.** What concrete follow-up questions does it enable? Name them in
   `enabled_next_questions`.
+- **Mechanism potential.** Does its mechanism give the method a route it lacked,
+  one that further development can build on? A new mechanism that activated as
+  predicted, changed the search behavior or the generated molecules the
+  intended way, or addresses a recurring "Structural limitation:" lesson from
+  Curate can be worth more than a slightly higher score from a parameter or
+  schedule variant of the current method.
 
 At a Research-in-Depth window boundary, also weigh the current mean, per-task
 results and uncertainty; structural and mechanism evidence; actual search
 behavior and generated molecules; real differences between candidates; an
 evidence-supported next modification and how it would be tested; and
 complexity, robustness and compute cost. No dimension needs to dominate and no
-future gain is quantified. Structural plausibility is not experimental evidence
-of better molecules, and "another change might help" does not justify a lower
-score.
+future gain is quantified. Mechanism potential may justify a lower score within
+the tolerance when it rests on measured evidence: put the measured facts in
+`selection_evidence.observed_facts`, the expected gain from developing the
+mechanism in `unverified_hypotheses`, the score given up in `score_tradeoff`,
+and in `follow_up_test` the experiment that would show whether the potential is
+real. Structural plausibility alone is not experimental evidence of better
+molecules, and "another change might help" without such evidence does not
+justify a lower score.
 
 Return one `anchor_decision` JSON object with action `select_anchor`,
 `keep_anchor` or `abstain`. Continuing research is distinct from formal selection.
@@ -84,7 +96,7 @@ Return one `anchor_decision` JSON object with action `select_anchor`,
 - Select only from `eligible_shortlist.candidates`. A node outside it is
   rejected.
 - Every claim cites a supplied node, a Curate finding, an active Layer question,
-  the global objective, or the optional Research Brief. Keep observed facts and
+  the global objective, or the active Round Injection. Keep observed facts and
   untested hypotheses apart in `selection_evidence`. You never see the human's rationale.
 - `keep_anchor` requires `eligible_shortlist.current_anchor_selectable`.
 - Abstaining is legitimate when the evidence does not separate the candidates.

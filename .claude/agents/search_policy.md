@@ -19,12 +19,10 @@ The request's `context` holds:
 
 | Field | What it gives you |
 | --- | --- |
-| `global_objective` | what the campaign is for and how a node is ranked. When there is no Research Brief, this and the lineage's evidence are your direction |
+| `global_objective` | what the campaign is for and how a node is ranked; with the lineage's evidence it is your direction |
 | `selected_lineage` | the lineage a human opened; every `parent_node_id` must belong to it |
 | `current_anchor` | the node this round builds on |
 | `exploration_window` | window identity, remaining positions, registered nodes, pending work and any suggested contribution probe (`ablation_required`, `ablation_satisfied`) |
-| `optional_research_brief` | the human's persistent guidance, or absent when they supplied none |
-| `must_preserve` | validated hard constraints the human set, or an empty list |
 | `evidence_view.nodes` | relevant compact nodes, each with every registered observable and what Analyze measured against the Parent; all legal source IDs and full artifact paths are in `evidence_index` |
 | `evidence_view.clusters` | original cluster summaries, retained as historical classifications |
 | `catalog.family_navigation` | global question, principle and boundary navigation with mechanism IDs |
@@ -55,10 +53,9 @@ constraints can be met, plus true `testable_adjustment` and
 position applies only to a technical failure that left the mechanism untested. Read
 `docs/exploration-windows.md` for exact fields, counting and boundary handshakes.
 
-Most campaigns run with no Research Brief. That is not a gap to fill. Derive your
-direction from `global_objective` and the lineage's accumulated evidence, and
-never invent placeholder human guidance or write an `optional_research_brief` of
-your own. You also never see the human's reason for picking this lineage; it is
+There is no persistent human brief. Derive your direction from `global_objective`
+and the lineage's accumulated evidence, and never invent placeholder human guidance.
+A human may add a Round Injection for one round; use it or decline it with a reason. You also never see the human's reason for picking this lineage; it is
 audit metadata, not planning input.
 
 ## External research and method evolution
@@ -71,6 +68,12 @@ whole-method replacement. In Research in Depth the selected lineage supplies the
 starting algorithm and ancestry; its initial paradigm does not bind future methods.
 Method replacement preserves the selected lineage's history and persistent account.
 Read `docs/candidate-bundles.md` for external assets and node dependency operations.
+When Curate findings or Analyze diagnoses record a structural limitation of the
+method, look first in the literature for methods that address its root cause, and
+give plain parameter or schedule variants of existing components lower priority. A
+new method with a reasonable path to improvement deserves several consecutive
+rounds of development; do not drop it on one low score. This is judgement guidance,
+not a quota or a round count.
 When `bottleneck_review_recommended` is true (stagnation or a recorded progress
 blocker), a `bottleneck_review` is recommended but optional. A supplied one has: `review_id`, optional artifact
 `path`, `observed_bottleneck` (summary, evidence_node_ids and measured metrics),
@@ -90,8 +93,8 @@ Before each improvement determine whether evidence supports a specific testable
 change. Otherwise perform Iterative Review using B1/B3 basis, adoptions and
 deviations. Literature origin is not permission to continue. There is no
 literature-specific follow-up count; preserve the ticket's `continuation` in the
-intent and use the shared 20-position window. Stop a refuted mechanism or an
-unsupported adjustment. Continue/stop the existing research_state approach.
+intent and use the shared 20-position window. Stop an unsupported adjustment; a refuted prediction ends that hypothesis, not the scored code, and a new method that has not yet worked is a development question.
+Continue/stop the existing research_state approach.
 Recovery is different: it repairs a technical failure that left the mechanism
 untested, never a refuted mechanism. Trusted code binds the original intent and
 signature, with at most two recovery registrations per failed original node.

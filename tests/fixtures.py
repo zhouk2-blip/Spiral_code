@@ -468,17 +468,8 @@ class Campaign:
             self.close()
             macro += 0.02
 
-    def enter_depth(
-        self,
-        lineage_id: str | None = None,
-        *,
-        brief: str | None = None,
-        must_preserve: Sequence[str] | None = None,
-    ) -> str:
-        """Apply the human gate and return the selected lineage.
-
-        The Research Brief is optional, so the fixture omits it by default.
-        """
+    def enter_depth(self, lineage_id: str | None = None) -> str:
+        """Apply the human gate and return the selected lineage."""
         if lineage_id is None:
             lineage_id = sorted(
                 key
@@ -490,10 +481,6 @@ class Campaign:
             "selected_lineage": lineage_id,
             "selection_rationale": "it holds the cleanest attribution of the four survivors",
         }
-        if brief is not None:
-            action["research_brief"] = brief
-        if must_preserve is not None:
-            action["must_preserve"] = list(must_preserve)
         self.snapshot = campaign.apply_human_action(self.snapshot, action)
         return lineage_id
 
