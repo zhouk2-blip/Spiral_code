@@ -159,6 +159,9 @@ For catalog-enabled requests also return `evidence_interpretation` with all five
 Each names status, prediction, observed result, baseline_type, sources and reason.
 Sources use run-relative published paths (for example `policy/nodes/<node>.json`
 and `nodes/<node>/optimize.py`), optionally with a fragment locating the passage.
+Every source is one existing file inside the run: cite
+`nodes/<node>/seed-0/trajectories/deco_hop.jsonl`, each file you read, never the
+`trajectories` directory that holds them.
 Map the registered falsifier to `falsifier_layers`. A triggered downstream-benefit
 falsifier can coexist with established execution; explain the boundary explicitly.
 If execution occurs but the registered direct behavior does not, report that

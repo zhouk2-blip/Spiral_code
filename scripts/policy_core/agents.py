@@ -122,13 +122,15 @@ def request(
     role: str,
     context: Mapping[str, Any],
     adapter: Callable[[str, Mapping[str, Any]], Mapping[str, Any]],
+    *,
+    sources_root: Path | str | None = None,
 ) -> dict[str, Any]:
     """Dispatch one research role and return its validated structured decision."""
     if role not in ROLE_PAYLOADS:
         raise AgentContractError(f"unknown research role {role}")
     decision = adapter(role, context)
     try:
-        return validate(role, decision, context)
+        return validate(role, decision, context, sources_root=sources_root)
     except ProtocolError as exc:
         # The refusal names the request it answers, so the role can correct its
         # response in place; the error keeps its own type.
@@ -139,11 +141,22 @@ def request(
 
 
 def validate(
-    role: str, decision: Mapping[str, Any], context: Mapping[str, Any]
+    role: str,
+    decision: Mapping[str, Any],
+    context: Mapping[str, Any],
+    *,
+    sources_root: Path | str | None = None,
 ) -> dict[str, Any]:
-    """Validate one decision against its schema and the supplied evidence."""
-    payload = validate_payload(payload_kind(role, context), dict(decision), label=f"{role} decision")
-    if payload_kind(role, context) != ROLE_PAYLOADS[role]:
+    """Validate one decision against its schema and the supplied evidence.
+
+    ``sources_root`` is the run directory a citation is relative to. Supplied,
+    every cited evidence file is checked where the role can still correct it.
+    """
+    kind = payload_kind(role, context)
+    payload = validate_payload(kind, dict(decision), label=f"{role} decision")
+    if sources_root is not None:
+        _check_cited_sources(kind, payload, sources_root)
+    if kind != ROLE_PAYLOADS[role]:
         _check_historical_review(payload, context)
         return payload
     checker = {
@@ -177,6 +190,71 @@ def context_for(role: str, **fields: Any) -> dict[str, Any]:
 # --------------------------------------------------------------------------
 # Per-role contract checks
 # --------------------------------------------------------------------------
+
+
+#: The five fields the protocol schema leaves free. An agent may use any key
+#: inside a prediction, an observation or a measured value, ``sources`` among
+#: them, for something that is not a path at all.
+_FREE_FIELDS = frozenset({'observed', 'prediction', 'value', 'parent_value', 'threshold'})
+
+#: Where a decision cites evidence files relative to the run. Elsewhere
+#: ``sources`` names something else entirely: a research goal cites node IDs and
+#: a literature review cites URLs.
+_EVIDENCE_SUBTREES: dict[str, tuple[str | None, ...]] = {
+    'catalog_review': (None,),
+    'curate_report': ('catalog_review',),
+    'analysis_report': ('evidence_interpretation',),
+}
+
+
+def cited_sources(record: Any) -> set[str]:
+    """Every evidence path a record cites where the schema declares one."""
+    found: set[str] = set()
+    if isinstance(record, Mapping):
+        for key, value in record.items():
+            if key in _FREE_FIELDS:
+                continue
+            if key == 'sources' and isinstance(value, list):
+                found.update(item for item in value if isinstance(item, str))
+            elif key == 'source_hashes' and isinstance(value, Mapping):
+                found.update(str(item) for item in value)
+            else:
+                found |= cited_sources(value)
+    elif isinstance(record, list):
+        for item in record:
+            found |= cited_sources(item)
+    return found
+
+
+def _check_cited_sources(kind: str, payload: Mapping[str, Any], root: Path | str) -> None:
+    """Refuse a citation the catalog could not read, while its role can still fix it.
+
+    ``CatalogStore.build`` requires a file inside the run of every scientific
+    source it carries into a release: a directory and a path outside the run are
+    nothing anyone can hash or read back. Checked here, the role that wrote the
+    citation is the one asked to correct it. Checked only at build time, the same
+    mistake reaches a round close that has already frozen the answer, and no
+    correction can be bound to the round any more.
+    """
+    root = Path(root).resolve()
+    records = [payload if key is None else payload.get(key)
+               for key in _EVIDENCE_SUBTREES.get(kind, ())]
+    # An Analyze report is bound before the recording that publishes its own
+    # node: the node record, the candidate archive and the replicas all appear
+    # at ``record``, after this check. Its own evidence is therefore taken on
+    # trust and checked at build time; everything else it cites, a Parent, a
+    # sibling or the catalog, is already published.
+    own = str(payload.get('node_id') or '') if kind == 'analysis_report' else ''
+    for source in sorted(cited_sources(records)):
+        relative = source.split('#', 1)[0]
+        if own and (relative == f'policy/nodes/{own}.json'
+                    or relative.startswith((f'nodes/{own}/', f'policy/replicas/{own}/'))):
+            continue
+        path = (root / relative).resolve()
+        if not path.is_relative_to(root) or not path.is_file():
+            raise AgentContractError(
+                f'cited source {source} is not a file inside the run; cite each evidence file '
+                'itself, never a directory and nothing outside the run')
 
 
 def _known_nodes(context: Mapping[str, Any]) -> set[str]:

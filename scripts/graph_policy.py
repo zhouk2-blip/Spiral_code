@@ -1772,7 +1772,7 @@ def check_post_run_report(paths, snapshot, ticket, role, report, node_id, intent
             molecular_digest=molecular_digest(paths, ticket, settings),
             citation_trajectory_paths=handoffs.trajectories(
                 handoffs.active_seed_dirs(paths, ticket, settings['search_seeds'])))
-    return agents.validate(role, report, context)
+    return agents.validate(role, report, context, sources_root=paths.run)
 
 
 def _injection_disposition(
@@ -1830,6 +1830,7 @@ def close_round_command(paths: Paths) -> dict[str, Any]:
                     evidence_view=view,
                 ), paths.root, snapshot, view=view),
                 paths.adapter(),
+                sources_root=paths.run,
             )
             if not reviews.enabled(paths.root):
                 ledger.apply_curate_report(curate, observations, int(snapshot["round"]))

@@ -339,7 +339,7 @@ class AdvanceLoopTest(unittest.TestCase):
             self.assertEqual(refused['status'], 'work')
             [returned] = refused['work']
             self.assertEqual(returned['id'], follow['id'])
-            self.assertIn('review source changed', returned['rejection'])
+            self.assertIn('policy/absent.json is not a file inside the run', returned['rejection'])
 
             operator.do(follow)
             planned = operator.advance()

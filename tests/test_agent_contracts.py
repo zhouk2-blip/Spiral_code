@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import copy
+import tempfile
 import unittest
+from pathlib import Path
 from typing import Any, Sequence
 
 from scripts.policy_core import ProtocolError, agents, campaign, contexts, literature, validate_payload
@@ -377,6 +379,104 @@ class AnalysisContractTest(unittest.TestCase):
                 payload = agents.validate("analyze", self._layered(node_id, targets),
                                           self._catalog_context(node_id))
                 self.assertEqual(payload["evidence_interpretation"]["contribution"]["target_mechanism_ids"], targets)
+
+
+class CitedSourceContractTest(unittest.TestCase):
+    """A citation is evidence: a file inside the run, refused where its role can still fix it.
+
+    ``CatalogStore.build`` applies the same rule, but only once a round close has
+    frozen the answer. One directory in one Curate review was enough to leave a
+    finished round unclosable, so the rule is checked when the citation is bound.
+    """
+
+    def setUp(self) -> None:
+        handle = tempfile.TemporaryDirectory(prefix="haco-sources-")
+        self.addCleanup(handle.cleanup)
+        self.run = Path(handle.name)
+        self.node_id, self.parent_id = "n-c4c934fd6a68", "n-61b9b3bfb40d"
+        (self.run / "policy/nodes").mkdir(parents=True)
+        (self.run / f"policy/nodes/{self.parent_id}.json").write_text("{}\n")
+        self.directory = f"nodes/{self.parent_id}/seed-0/trajectories"
+        (self.run / self.directory).mkdir(parents=True)
+        (self.run / self.directory / "deco_hop.jsonl").write_text("{}\n")
+        (self.run.parent / "outside.json").write_text("{}\n")
+
+    def _analysis(self, sources: Sequence[str]) -> dict[str, Any]:
+        report = fixtures.analysis(self.node_id)
+        report["evidence_interpretation"] = {
+            "claims": {"execution": {"status": "supported", "prediction": "Fixture prediction.",
+                                     "observed": "Synthetic fixture output.", "baseline_type": "code_parent",
+                                     "sources": list(sources), "reason": "Exercise the contract only."}},
+            "interpretation_status": "needs_review"}
+        return report
+
+    def _validate(self, report: dict[str, Any]) -> dict[str, Any]:
+        return agents.validate("analyze", report, {}, sources_root=self.run)
+
+    def test_a_cited_evidence_file_is_accepted(self) -> None:
+        for source in (f"{self.directory}/deco_hop.jsonl", f"policy/nodes/{self.parent_id}.json",
+                       f"policy/nodes/{self.parent_id}.json#claims"):
+            with self.subTest(source=source):
+                payload = self._validate(self._analysis([source]))
+                self.assertEqual(payload["evidence_interpretation"]["claims"]["execution"]["sources"], [source])
+
+    def test_a_cited_directory_is_refused(self) -> None:
+        with self.assertRaises(AgentContractError) as raised:
+            self._validate(self._analysis([self.directory]))
+        self.assertIn("not a file inside the run", str(raised.exception))
+        self.assertIn(self.directory, str(raised.exception))
+
+    def test_a_citation_outside_the_run_is_refused(self) -> None:
+        for source in ("../outside.json", "/etc/hostname"):
+            with self.subTest(source=source):
+                with self.assertRaises(AgentContractError):
+                    self._validate(self._analysis([source]))
+
+    def test_a_missing_citation_is_refused(self) -> None:
+        with self.assertRaises(AgentContractError):
+            self._validate(self._analysis([f"{self.directory}/median_2.jsonl"]))
+
+    def test_without_a_run_root_citations_are_not_checked(self) -> None:
+        """The check needs the run it is relative to; a fixture without one is unaffected."""
+        payload = agents.validate("analyze", self._analysis([self.directory]), {})
+        self.assertEqual(payload["evidence_interpretation"]["claims"]["execution"]["sources"], [self.directory])
+
+    def test_a_curate_review_citation_is_checked_in_both_curate_modes(self) -> None:
+        review = {"reason": "Exercise the contract only.",
+                  "coverage": {"nodes": {self.node_id: {
+                      "status": "interpreted", "gaps": [], "reason": "Exercise the contract only.",
+                      "sources": [self.directory]}}}}
+        report = {**fixtures.curate_report("calibrated surrogate variance"), "catalog_review": review}
+        with self.assertRaises(AgentContractError):
+            agents.validate("curate", report, agents.context_for("curate"), sources_root=self.run)
+        with self.assertRaises(AgentContractError):
+            agents.validate("curate", review, agents.context_for("curate", mode="historical_review"),
+                            sources_root=self.run)
+
+    def test_the_reports_own_node_is_not_published_yet(self) -> None:
+        """Analyze is bound before ``record`` writes its node, archive and replicas."""
+        for source in (f"policy/nodes/{self.node_id}.json", f"nodes/{self.node_id}/optimize.py",
+                       f"policy/replicas/{self.node_id}/seed-0.json"):
+            with self.subTest(source=source):
+                self.assertFalse((self.run / source).exists())
+                self.assertTrue(self._validate(self._analysis([source])))
+        with self.assertRaises(AgentContractError):
+            self._validate(self._analysis([f"nodes/{self.parent_id}/seed-0/logs"]))
+
+    def test_a_free_field_may_hold_anything_a_role_calls_a_source(self) -> None:
+        """``prediction``, ``observed`` and a measured value carry no schema at all."""
+        report = self._analysis([f"policy/nodes/{self.parent_id}.json"])
+        claim = report["evidence_interpretation"]["claims"]["execution"]
+        claim["observed"] = {"sources": ["n-61b9b3bfb40d", self.directory]}
+        claim["prediction"] = {"source_hashes": {"not a path": "irrelevant"}}
+        claim["measurements"] = [{"name": "scaffold_count", "criterion": "lower is worse",
+                                  "value": {"sources": [self.directory]}}]
+        self.assertTrue(self._validate(report))
+
+    def test_a_role_whose_sources_are_not_paths_is_untouched(self) -> None:
+        """An Agent Search Policy cites node IDs under the same field name."""
+        agents._check_cited_sources("search_policy", {"research_updates": {"goals": [
+            {"goal_id": "g-1", "sources": ["n-61b9b3bfb40d", "n-c4c934fd6a68"]}]}}, self.run)
 
 
 class BlueprintContractTest(unittest.TestCase):

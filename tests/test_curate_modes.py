@@ -150,10 +150,12 @@ class CurateModesTest(unittest.TestCase):
                                          'gaps': []}}}}, ProtocolError, 'current sourced interpretation'),
             ({'mechanisms': [{'mechanism_id': 'm-new', 'name': 'm-new', 'source_nodes': [C], 'reason': 'Unselected.'}]},
              ProtocolError, 'identity admission requires a search decision'),
-            ({'source_hashes': {'policy/absent.json': '0' * 64}}, ProtocolError, 'review source changed'),
+            ({'source_hashes': {f'policy/nodes/{C}.json': '0' * 64}}, ProtocolError, 'review source changed'),
+            ({'source_hashes': {'policy/absent.json': '0' * 64}}, agents.AgentContractError,
+             'not a file inside the run'),
         ]
         for extra, error, message in refused:
-            with self.subTest(extra=sorted(extra)):
+            with self.subTest(extra=sorted(extra), message=message):
                 write_json(response_path, {'reason': 'Fixture.', 'base_version': version, **extra})
                 with self.assertRaisesRegex(error, message) as raised:
                     reviews.request_review(self.root, self.snapshot, self.view())

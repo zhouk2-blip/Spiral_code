@@ -198,7 +198,7 @@ def request_review(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str,
                    'boundary': f"{snapshot['stage']}:{snapshot['campaign_status']}"}
         write_json(pending_path, pending)
     adapter = agents.FileAdapter(policy / 'catalog/reviews')
-    response = agents.request('curate', pending['context'], adapter)
+    response = agents.request('curate', pending['context'], adapter, sources_root=policy.parent)
     try:
         if response.get('base_version') not in (None, pending['context']['catalog_version']):
             raise ProtocolError('review response cites another catalog version')

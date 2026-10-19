@@ -22,6 +22,11 @@ These bind every role.
    already exist in the evidence view or evidence_index you were given. Indexed
    artifacts may be read on demand; an excerpt need not inline every legal citation. Inventing an identifier is
    a rejection, not a rounding error.
+   A `sources` entry is a path to one file inside the run, relative to
+   `runs/RUN_TAG/`, optionally with a `#fragment`. A directory is not evidence:
+   cite `nodes/N/seed-0/trajectories/deco_hop.jsonl`, each file you read, never
+   `nodes/N/seed-0/trajectories`. A path outside the run is rejected, and so is a
+   file that does not exist.
 3. **One attributable intervention per Child.** A bundle of unrelated modifications is
    split into separate experiments. In Development your change is scoped to the
    active Layer; every other Layer and its declared interface stays frozen.

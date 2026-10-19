@@ -144,7 +144,7 @@ def repair(policy, transaction_path, snapshot, view, reason):
     if journal.get('transaction_hash') != transaction_hash(transaction) or journal.get('reason') != reason:
         raise ProtocolError('recovery request identity or reason changed')
     adapter = agents.FileAdapter(root.resolve())
-    report = agents.request('curate', journal['context'], adapter)
+    report = agents.request('curate', journal['context'], adapter, sources_root=policy.parent)
     if report != expected:
         raise ProtocolError('source-pin repair may only remove the proven mutable pointer hashes')
     _unchanged_sources(policy, report)

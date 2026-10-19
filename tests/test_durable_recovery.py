@@ -158,7 +158,8 @@ class RecoveryScenarios:
             analysis['evidence_interpretation'] = {
                 'claims': {layer: {'status': 'undetermined', 'prediction': 'Fixture prediction.',
                                    'observed': 'Synthetic fixture output.', 'baseline_type': 'code_parent',
-                                   'sources': ['policy/nodes/fixture.json'], 'reason': 'Protocol only.'}
+                                   'sources': [f"policy/nodes/{analysis['node_id']}.json"],
+                                   'reason': 'Protocol only.'}
                            for layer in ('execution', 'direct_behavior', 'downstream_behavior', 'score', 'contribution')},
                 'falsifier_layers': ['direct_behavior'], 'interpretation_status': 'needs_review'}
         write_json(Path(analyze['response_path']), analysis)

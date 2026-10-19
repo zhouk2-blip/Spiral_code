@@ -119,7 +119,10 @@ wording never establishes equivalence. New identities need the same
 `revisions`; a node whose sources changed may be re-interpreted wholesale in
 `interpretations`. Separate execution, direct behavior, downstream behavior, score
 and contribution; claims carry prediction, observation, baseline, sources and
-reason. Distinguish no measurement, insufficient evidence and counterexample.
+reason. Every `sources` entry, in a claim and in a coverage, mechanism, family or
+composition record alike, is one existing file inside the run: cite
+`nodes/<node>/seed-0/trajectories/deco_hop.jsonl`, each file you read, never the
+`trajectories` directory that holds them. Distinguish no measurement, insufficient evidence and counterexample.
 Never classify an execution failure as a scientific refutation, and never make
 old evidence recent by reclassifying it.
 
