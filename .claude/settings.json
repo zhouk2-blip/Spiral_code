@@ -71,7 +71,7 @@
         ]
       }
     ],
-    "_PreToolUse_OFF": [
+    "_PreToolUse_off": [
       {
         "matcher": "Edit|Write|NotebookEdit|MultiEdit|Bash",
         "hooks": [
