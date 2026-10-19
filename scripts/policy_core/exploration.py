@@ -131,9 +131,14 @@ def context(snapshot, view, lineage_id):
         open_window(state)
     sync_tickets(state)
     window = copy.deepcopy(lineage['exploration_window'])
+    # Only an active reservation holds positions. ``remaining`` is twenty minus
+    # ``used`` and ``outstanding`` both, so it is already net of what is held, and
+    # a released route's positions are back in it rather than shown as still held.
     window['used'] = used(window)
+    window['outstanding'] = outstanding(window)
     window['reserved_followups'] = {approach_id: {'reserved': r['reserved'], 'redeemed': len(redeemed(window, r)),
-                                                  'outstanding': max(0, r['reserved'] - len(redeemed(window, r))),
+                                                  'outstanding': max(0, r['reserved'] - len(redeemed(window, r)))
+                                                                 if r['status'] == 'active' else 0,
                                                   'status': r['status']}
                                     for approach_id, r in (window.get('reservations') or {}).items()}
     window['remaining'] = max(0, WINDOW_LIMIT - committed(window))

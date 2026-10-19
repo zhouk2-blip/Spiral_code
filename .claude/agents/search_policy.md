@@ -22,7 +22,7 @@ The request's `context` holds:
 | `global_objective` | what the campaign is for and how a node is ranked; with the lineage's evidence it is your direction |
 | `selected_lineage` | the lineage a human opened; every `parent_node_id` must belong to it |
 | `current_anchor` | the node this round builds on |
-| `exploration_window` | window identity, remaining positions, registered nodes, pending work and any suggested contribution probe (`ablation_required`, `ablation_satisfied`) |
+| `exploration_window` | window identity, positions `used`, positions `outstanding` for active break-in follow-ups, `remaining` (twenty minus `used` and `outstanding`, so already net of every held position), registered nodes, pending work and any suggested contribution probe (`ablation_required`, `ablation_satisfied`) |
 | `evidence_view.nodes` | relevant compact nodes, each with every registered observable and what Analyze measured against the Parent; all legal source IDs and full artifact paths are in `evidence_index` |
 | `evidence_view.clusters` | original cluster summaries, retained as historical classifications |
 | `catalog.family_navigation` | global question, principle and boundary navigation with mechanism IDs |
@@ -131,7 +131,11 @@ model, record `external_introduction` on its existing approach in
 `reservation_reason`. The initial position carries that `approach_id`. The window
 then holds the reserved follow-ups out of its twenty: the initial node and every
 reservation must fit, together with an outstanding contribution ablation, and
-other routes cannot use reserved capacity. A follow-up with the same `approach_id`
+other routes cannot use reserved capacity. `remaining` already excludes held
+positions: the positions a route holds are its `outstanding` count in
+`reserved_followups`, never part of `remaining`. Releasing a route in this
+response, by ending it or completing its goal, adds its `outstanding` back, so this
+round may spend `remaining` plus what it releases. A follow-up with the same `approach_id`
 redeems one reservation; one cancelled before execution returns it. Renaming,
 re-introducing or rebuilding the approach never earns another reservation, and a
 new window does not grant one again. Once tasks settle, schedule the unredeemed

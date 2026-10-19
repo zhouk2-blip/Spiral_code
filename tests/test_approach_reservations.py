@@ -91,6 +91,26 @@ class ReservationTest(unittest.TestCase):
         self.assertEqual(self.window()['reserved_followups'][ROUTE]['status'], 'released')
         self.assertEqual(self.window()['remaining'], 20 - self.window()['used'])
 
+    def test_remaining_is_already_net_of_held_positions_and_a_release_shows_none_held(self):
+        """A planner read four remaining as the four held, and left two slots idle.
+
+        ``remaining`` excludes what active reservations hold; the window says how
+        many that is, and a released route shows nothing still held.
+        """
+        first = self.w.batch(self.policy(intro=introduction(3)))[0]['node_id']
+        window = self.window()
+        self.assertEqual((window['used'], window['outstanding'], window['remaining']), (1, 3, 16))
+        self.assertEqual(window['remaining'], 20 - window['used'] - window['outstanding'])
+        stop = {'id': ROUTE, 'status': 'ended', 'reason': 'The decoder cannot meet the memory limit.',
+                'stop_basis': {'category': 'hard_constraint_unsatisfiable', 'evidence_node_ids': [first],
+                               'reason': 'Peak memory exceeds the frozen node limit on every seed.'}}
+        self.w.batch(self.policy(route=None, transitions=[stop]))
+        window = self.window()
+        self.assertEqual(window['reserved_followups'][ROUTE],
+                         {'reserved': 3, 'redeemed': 0, 'outstanding': 0, 'status': 'released'})
+        self.assertEqual((window['used'], window['outstanding'], window['remaining']), (2, 0, 18),
+                         'the three released positions came back in full, less the one this round spent')
+
     def test_renaming_or_reintroducing_never_resets_the_opportunity(self):
         self.w.batch(self.policy(intro=introduction(2)))
         with self.assertRaisesRegex(campaign.CampaignError, 'already received its break-in reservation'):

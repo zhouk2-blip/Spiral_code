@@ -451,7 +451,9 @@ A first external method or pretrained model records `external_introduction`
 discriminating questions, observables, stop conditions and 2-3 reserved
 follow-ups) on its approach. Reservations come out of the window's twenty,
 redeem once per follow-up, return on unstarted cancellation, and release when the
-route ends, its goal completes or the window closes. Renaming or re-introducing
+route ends, its goal completes or the window closes. `remaining` is twenty minus
+`used` and `outstanding` both, so it never contains a held position; a route the
+response releases adds its `outstanding` positions to what the round may spend. Renaming or re-introducing
 never resets them. Ending such a route needs a `stop_basis` citing evidence; a low
 score alone is not one. Round goals need not be framed as bottlenecks. Read
 `docs/exploration-windows.md` for exact fields, counting and boundary handshakes.

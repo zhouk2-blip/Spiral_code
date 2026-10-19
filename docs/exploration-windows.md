@@ -9,8 +9,10 @@ closed batch boundary; historical nodes are not retroactively charged or offered
 
 ## Planning and accounting
 
-Search Policy receives `exploration_window` with remaining positions, registered
-results and pending work, plus existing `research_state.approaches`. It chooses
+Search Policy receives `exploration_window` with `used`, `outstanding` (positions
+held by active break-in reservations) and `remaining` (twenty minus both), registered
+results and pending work, plus existing `research_state.approaches`. A released
+reservation shows `outstanding` 0: its positions are already back in `remaining`. It chooses
 width, depth, routes and stopping; there are no per-Parent or per-route quotas.
 Twenty nodes is a ceiling, not a target. Each batch is an ordinary round with at
 most `execution_slot_count` admitted tickets. A later batch can use an evaluated,
