@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest import mock
 
 from scripts import graph_policy
-from scripts.policy_core import agents, contexts, read_json, transactions, write_json
+from scripts.policy_core import ProtocolError, agents, catalog, contexts, read_json, transactions, write_json
 from scripts.policy_core.catalog import CatalogStore
 from scripts.policy_core.research import ResearchStore
 from tests import test_campaign_end_to_end as fixture
@@ -81,6 +81,37 @@ class ManagedCampaignTest(unittest.TestCase):
                 node = read_json(h.paths.root / 'nodes' / (exp['node_id'] + '.json'))
                 self.assertEqual(node['research_intent']['goal_id'], 'g-main')
                 self.assertEqual(node['research_intent']['rationale'], exp['ticket']['rationale'])
+
+    def test_no_type_mix_an_answered_ablation_returns_to_the_planner_and_improve_stays_improve(self):
+        h = self.h; h.run_rounds(12, until='awaiting_human_selection')
+        store = CatalogStore(h.paths.root); store.publish(store.stage(store.build()))
+        lineage = graph_policy.dossiers_command(h.paths)['dossiers'][0]
+        action = h.repo / 'human.json'
+        write_json(action, {'action': 'select_lineage', 'selected_lineage': lineage, 'selection_rationale': 'Temporary fixture only.'})
+        graph_policy.human_command(h.paths, action); h.run_rounds(1)
+        seen, decide = [], self.decide
+        self.decide = lambda role, context: (seen.append(context) if role == 'search_policy' else None) or decide(role, context)
+        with mock.patch.object(catalog, 'answered_contribution', return_value=['n-0123456789ab']):
+            with self.assertRaisesRegex(ProtocolError, 'repeats a contribution question') as caught:
+                for _ in range(10):
+                    try:
+                        graph_policy.plan_command(h.paths)
+                    except agents.PendingAgentDecision:
+                        self.answer_requests()
+                        continue
+                    self.fail('the plan admitted an ablation that applicable evidence already answers')
+        self.assertTrue(caught.exception.response_path, 'the refusal names the response to correct')
+        self.assertTrue(seen)
+        self.assertFalse([c for c in seen if 'role_weights' in c], 'no experiment-type prior reaches the planner')
+        release = CatalogStore(h.paths.root).current()
+        ticket = {'ticket_id': 't-improve', 'kind': 'improve', 'stage': 'research_in_depth', 'parent_node_id': None,
+                  'catalog_version': release['version'], 'mechanism_ids': [sorted(release['mechanisms'])[0]]}
+        for direction in ('remove', 'validate'):
+            with self.subTest(direction=direction), self.assertRaisesRegex(ProtocolError, 'does not become a removal'):
+                graph_policy._catalog_intent(h.paths, ticket, {'direction': direction})
+        self.assertEqual(graph_policy._catalog_intent(h.paths, ticket, {'direction': 'modify'})['direction'], 'modify')
+        frozen = dict(ticket, intervention_direction='remove')  # Search Policy may schedule a removal
+        self.assertEqual(graph_policy._catalog_intent(h.paths, frozen, {})['direction'], 'remove')
 
     def test_interrupted_plan_admission_recovers_without_double_charging(self):
         h = self.h; h.run_rounds(12, until='awaiting_human_selection')
@@ -215,7 +246,10 @@ class ManagedCampaignTest(unittest.TestCase):
                 alternative.update(idea='Combine a calibration finding with the allocation result.',
                                    reuses_approach_ids=['a-one'], counterexample_node_ids=[rejected])
                 payload['research_updates'] = {'approaches': [alternative],
-                    'transitions': [{'id': 'a-one', 'status': 'ended', 'reason': 'The intermediate prediction failed.'}],
+                    'transitions': [{'id': 'a-one', 'status': 'ended', 'reason': 'The intermediate prediction failed.',
+                        'stop_basis': {'category': 'core_mechanism_refuted', 'evidence_node_ids': [rejected],
+                            'reason': 'The residual the route depends on did not move after execution.',
+                            'scope': 'Every variant of this route acts through that residual, so its core claim fails.'}}],
                     'progress': [{'kind': 'counterexample', 'source_nodes': [rejected],
                                   'finding': 'Execution did not establish the predicted intermediate benefit.'}],
                     'review': {'decision': 'combine', 'reason': 'Test the joint route under the declared compatibility conditions.'}}

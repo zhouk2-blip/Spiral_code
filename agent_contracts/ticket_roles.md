@@ -43,12 +43,14 @@ Use the explicit `phase` in the brief.
 
 **plan** returns a Research Intent without editing source. The ticket is frozen:
 the Agent Search Policy, Blueprint or Discovery gate already chose the goal,
-Parent, intervention direction, combination and continuation. Add only the
+Parent, intervention direction, combination, continuation (with its
+`mechanism_change`) and, for a probe, `ablation_basis`. Add only the
 experiment design it leaves open: which algorithm behavior changes, the mechanism
 and its path of effect, the implementation scope, the observables and how they are
 measured, the falsifier, and the dependencies, assets and exact literature
 adoptions the implementation needs. Do not choose another Parent, restate the
-round's portfolio or rewrite the frozen goal. Changing a frozen field is refused.
+round's portfolio, add ablation arms or controls, or rewrite the frozen goal.
+Changing a frozen field is refused.
 
 If the direction is infeasible, the evidence is insufficient, or the design would
 need a different frozen scope, do not substitute another experiment. In Research

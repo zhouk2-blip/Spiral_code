@@ -39,7 +39,7 @@ class DepthAnchorTest(unittest.TestCase):
 
     def policy(self, parents):
         return fixtures.Campaign.depth_policy(None, self.anchor, portfolio=[{
-            'kind': 'ablation', 'role': 'probe_or_ablation', 'parent_node_id': nid,
+            'kind': 'ablation', 'parent_node_id': nid, 'ablation_basis': fixtures.ablation_basis(),
             'objective': 'Measure the generator contribution on the selected branch.'} for nid in parents])
 
     def test_development_shortlist_retains_original_shape_and_cap(self):

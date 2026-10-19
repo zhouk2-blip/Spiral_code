@@ -317,12 +317,15 @@ any pending historical review; a subsequent plan resumes it before new work.
 
 Research in Depth uses exploration windows of at most 20 registered improve/ablation
 nodes across all descendants. Batches obey only execution-slot capacity; there
-are no width, depth or route quotas. Read `exploration_window` and existing
-`research_state.approaches`. A non-Anchor Parent requires structured `continuation`
+are no width, depth, route or experiment-type quotas. Read `exploration_window` and existing
+`research_state.approaches`. Any evaluated, analyzed node of the lineage in the
+current epoch may be a Parent. A non-Anchor Parent requires structured `continuation`
 with result citations, interpretation, obstacle, concrete change, expected
 observable and falsifier, a `constraint_basis` explaining why the hard
-constraints can be met, plus true `testable_adjustment` and
-`hard_constraints_satisfied`. Stop refuted or unsupported routes. A `recovery`
+constraints can be met, true `testable_adjustment` and
+`hard_constraints_satisfied`, and a `mechanism_change`. A refuted intervention
+ends its prediction, not its route; ending an approach or goal needs a scoped
+`stop_basis`. An ablation carries an `ablation_basis`; there is no type mix. A `recovery`
 position applies only to a technical failure that left the mechanism untested. Read
 `docs/exploration-windows.md` for exact fields, counting and boundary handshakes.
 

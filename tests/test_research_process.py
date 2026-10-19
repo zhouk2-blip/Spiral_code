@@ -23,6 +23,12 @@ def approach(aid='a-one', gid='g-main'):
             'next_discriminator': 'Compare complete paired endpoints.', 'reason': 'Isolate contribution.'}
 
 
+def stop_basis(category='core_mechanism_refuted', *nodes):
+    return {'category': category, 'evidence_node_ids': list(nodes) or ['n-aaaaaaaaaaaa'],
+            'reason': 'The residual did not move after the removal executed.',
+            'scope': 'The route has one claim, that the residual carries the gain, and it failed.'}
+
+
 class ResearchProcessTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
@@ -48,7 +54,8 @@ class ResearchProcessTest(unittest.TestCase):
         self.store.absorb({'t1': {'status': 'completed', 'node_id': 'n-aaaaaaaaaaaa'}},
                           {'n-aaaaaaaaaaaa': {'oracle_usage': 270, 'mechanism_result': 'confirmed'}})
         state = self.store.update({'approaches': [approach('a-alt')],
-            'transitions': [{'id': 'a-one', 'status': 'ended', 'reason': 'Intermediate prediction failed.'}],
+            'transitions': [{'id': 'a-one', 'status': 'ended', 'reason': 'Intermediate prediction failed.',
+                             'stop_basis': stop_basis()}],
             'progress': [{'kind': 'counterexample', 'source_nodes': ['n-aaaaaaaaaaaa'],
                           'finding': 'The intermediate benefit did not occur despite execution.'}],
             'review': {'decision': 'alternative', 'reason': 'Investigate calibration instead.'}}, self.evidence, 'v-test')
@@ -67,7 +74,8 @@ class ResearchProcessTest(unittest.TestCase):
         for index in range(80):
             gid, aid = f'g-extra-{index}', f'a-extra-{index}'
             self.store.update({'goals': [goal(gid)], 'approaches': [approach(aid, gid)],
-                               'transitions': [{'id': aid, 'status': 'ended', 'reason': 'Recipe settled.'}]},
+                               'transitions': [{'id': aid, 'status': 'ended', 'reason': 'Recipe settled.',
+                                                'stop_basis': stop_basis()}]},
                               self.evidence, 'v-test')
         state = self.store.update({'approaches': [{**approach('a-combined'),
                                                    'combines_approach_ids': ['a-extra-0', 'a-extra-79']}]},
@@ -81,6 +89,52 @@ class ResearchProcessTest(unittest.TestCase):
                                    't2': {'status': 'cancelled', 'slot': 0, 'execution_started': True}}, {})
         self.assertEqual(state['account']['completed_actions'], 1, 'only the started ticket tested anything')
         self.assertEqual(state['experiments']['t1']['oracle_spent'], 0)
+
+    def test_ending_a_direction_needs_evidence_of_the_directions_scope(self):
+        self.start()
+        self.evidence['n-scoreonly'] = {'source_hash': 's', 'parent_id': 'n-parent', 'latest': {'mechanism_result': 'confirmed'},
+            'score': {'paired_complete': True, 'paired_mean_delta': -.05},
+            'claims': {'execution': {'status': 'supported'}, 'direct_behavior': {'status': 'supported'},
+                       'score': {'status': 'counterexample'}}}
+        self.evidence['n-crashed'] = {'source_hash': 'c', 'parent_id': 'n-parent', 'latest': {'mechanism_result': 'refuted'},
+            'claims': {'execution': {'status': 'counterexample'}}}
+        end = lambda target, basis=None: {'transitions': [{'id': target, 'status': 'ended', 'reason': 'One test failed.',
+                                                          **({'stop_basis': basis} if basis else {})}]}
+        for target in ('a-one', 'g-main'):
+            with self.subTest(target=target), self.assertRaisesRegex(ProtocolError, 'needs a stop_basis'):
+                self.store.update(end(target), self.evidence, 'v-test')
+        unscoped = {k: v for k, v in stop_basis().items() if k != 'scope'}
+        with self.assertRaisesRegex(ProtocolError, 'scope'):
+            self.store.update(end('a-one', unscoped), self.evidence, 'v-test')
+        # A score shortfall and a technical failure are other outcomes, not a refuted mechanism.
+        for node in ('n-scoreonly', 'n-crashed'):
+            with self.subTest(node=node), self.assertRaisesRegex(ProtocolError, 'mechanism ran and the evidence contradicts it'):
+                self.store.update(end('a-one', stop_basis('core_mechanism_refuted', node)), self.evidence, 'v-test')
+        # A goal is completed by answering it, and a route by its goal's answer.
+        with self.assertRaisesRegex(ProtocolError, 'needs a stop_basis'):
+            self.store.update(end('g-main', stop_basis('goal_completed')), self.evidence, 'v-test')
+        with self.assertRaisesRegex(ProtocolError, 'not answered or achieved'):
+            self.store.update(end('a-one', stop_basis('goal_completed')), self.evidence, 'v-test')
+        # Waiting is not ending: suspending needs only a reason.
+        state = self.store.update({'transitions': [{'id': 'a-one', 'status': 'suspended', 'reason': 'Awaits a prerequisite.'}]},
+                                  self.evidence, 'v-test')
+        self.assertEqual(state['approaches']['a-one']['status'], 'suspended')
+        state = self.store.update(end('g-main', stop_basis('hard_constraint_unsatisfiable', 'n-scoreonly')), self.evidence, 'v-test')
+        self.assertEqual((state['goals']['g-main']['status'], state['goals']['g-main']['stop_basis']['category']),
+                         ('ended', 'hard_constraint_unsatisfiable'))
+
+    def test_contingent_followups_are_recorded_and_authorize_nothing(self):
+        followup = {'trigger': 'The removal executes but the residual still rises in late batches.',
+                    'next_mechanism': 'Damp the residual through a schedule rather than removing it.',
+                    'expected_observable': 'Late-batch residual variance falls below the Parent value.',
+                    'stop_condition': 'Late-batch residual variance does not fall on any seed.'}
+        state = self.store.update({'goals': [goal()], 'approaches': [{**approach(), 'contingent_followups': [followup]}]},
+                                  self.evidence, 'v-test')
+        self.assertEqual(state['approaches']['a-one']['contingent_followups'], [followup])
+        self.assertEqual(state['experiments'], {}, 'a recorded follow-up schedules nothing')
+        with self.assertRaises(ProtocolError):
+            from scripts.policy_core import validate_payload
+            validate_payload('research_updates', {'approaches': [{**approach(), 'contingent_followups': [{'trigger': 'too short'}]}]})
 
     def test_prerequisite_combination_and_no_parent_completion_cascade(self):
         self.start()

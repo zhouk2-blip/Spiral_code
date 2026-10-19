@@ -53,14 +53,15 @@ class ExplorationWindowTest(unittest.TestCase):
         self.assertEqual(len(registered['lineages']['L01']['exploration_window']['registered_ticket_ids']), 1)
         self.assertNotIn('exploration_window', self.snapshot['lineages']['L01'])
 
-    def continuation(self, parent):
+    def continuation(self, parent, relation='obstacle_intervention'):
         return {'result_node_ids': [parent], 'interpretation': 'The mechanism activated but proposals remained correlated.',
             'unresolved_obstacle': 'Correlated candidates reduce useful batch diversity.',
-            'change': 'Increase only the proposal temperature to reduce correlation.',
+            'change': 'Select each batch with a determinantal rule that rejects correlated proposals.',
             'expected_observable': 'Measured pairwise proposal similarity should decrease.',
-            'falsifier': 'Stop this route if pairwise similarity does not decrease.',
+            'falsifier': 'The selector is refuted if pairwise similarity does not decrease.',
             'testable_adjustment': True, 'hard_constraints_satisfied': True,
-            'constraint_basis': 'Only the proposal temperature changes; budget, seeds and interfaces stay fixed.'}
+            'constraint_basis': 'Only batch selection changes; budget, seeds and interfaces stay fixed.',
+            'mechanism_change': fixtures.mechanism_change(relation)}
 
     def end_decision(self, reason='evidence_sufficient'):
         return {'reason': reason, 'evidence_node_ids': [self.anchor],
@@ -116,12 +117,116 @@ class ExplorationWindowTest(unittest.TestCase):
         policy['portfolio'][0]['continuation'] = self.continuation(parent)
         for field in ('testable_adjustment', 'hard_constraints_satisfied'):
             policy['portfolio'][0]['continuation'][field] = False
-            with self.assertRaisesRegex(campaign.CampaignError, 'stop a route'):
+            with self.assertRaisesRegex(campaign.CampaignError, 'no testable adjustment'):
                 campaign.plan(self.snapshot, self.view, policy)
             policy['portfolio'][0]['continuation'][field] = True
         # A refuted prediction ends that hypothesis, not the scored code: it can still be built on.
         self.view['nodes'][parent]['mechanism_result'] = 'refuted'
         campaign.plan(self.snapshot, self.view, policy)
+
+    def test_a_refuted_parent_continues_only_with_a_different_mechanism_or_an_obstacle_intervention(self):
+        parent = self.batch()[0]['node_id']
+        self.view['nodes'][parent].update(mechanism_result='refuted', research_intent={'mechanism_ids': ['m-temperature']})
+        policy = self.policy([parent])
+        position = policy['portfolio'][0]
+        position['continuation'] = self.continuation(parent)
+        position['continuation'].pop('mechanism_change')
+        with self.assertRaisesRegex(campaign.CampaignError, 'mechanism_change'):
+            campaign.plan(self.snapshot, self.view, policy)
+        for relation in ('extends_parent_mechanism', 'parameter_adjustment'):
+            position['continuation'] = self.continuation(parent, relation)
+            with self.subTest(relation=relation), self.assertRaisesRegex(campaign.CampaignError, 'refuted its mechanism'):
+                campaign.plan(self.snapshot, self.view, policy)
+        # A different mechanism must be one: the refuted identity under a new label is refused.
+        position['continuation'] = self.continuation(parent, 'different_mechanism')
+        position['mechanism_ids'] = ['m-temperature']
+        with self.assertRaisesRegex(campaign.CampaignError, 'new name does not make a different mechanism'):
+            campaign.plan(self.snapshot, self.view, policy)
+        position['mechanism_ids'] = ['m-determinantal-batch']
+        plan = campaign.plan(self.snapshot, self.view, policy)
+        # The Child keeps its Parent, the original conclusion and the declared change.
+        ticket = plan['tickets'][0]
+        self.assertEqual(ticket['parent_node_id'], parent)
+        self.assertEqual(ticket['continuation_parent']['mechanism_result'], 'refuted')
+        self.assertEqual(ticket['continuation_parent']['mechanism_ids'], ['m-temperature'])
+        self.assertEqual(ticket['continuation']['mechanism_change']['relation'], 'different_mechanism')
+        # A substantive intervention on the observed obstacle may keep the identity it addresses.
+        position['continuation'] = self.continuation(parent, 'obstacle_intervention')
+        position['mechanism_ids'] = ['m-temperature']
+        campaign.plan(self.snapshot, self.view, policy)
+
+    def test_a_low_scoring_task_regressing_parent_may_continue(self):
+        parent = self.batch()[0]['node_id']
+        self.view['nodes'][parent].update(mechanism_result='refuted', anchor_eligibility='rejected', task_safe=False)
+        self.view['nodes'][parent]['aggregate_score']['macro_mean'] = 0.3
+        policy = self.policy([parent])
+        policy['portfolio'][0]['continuation'] = self.continuation(parent, 'different_mechanism')
+        self.assertEqual(campaign.plan(self.snapshot, self.view, policy)['tickets'][0]['parent_node_id'], parent)
+        # Evaluation and analysis remain required.
+        self.view['nodes'][parent]['aggregate_score']['complete'] = False
+        with self.assertRaisesRegex(campaign.CampaignError, 'evaluation and analysis'):
+            campaign.plan(self.snapshot, self.view, policy)
+
+    def test_inherited_capabilities_must_be_implemented_on_the_code_ancestry(self):
+        parent = self.batch()[0]['node_id']
+        stranger = self.node(900, self.anchor)
+        broken = self.node(901, None, execution_status='failed', mechanism_result='inconclusive')
+        self.view['nodes'][parent]['parent_id'] = broken
+        policy = self.policy([parent])
+        position = policy['portfolio'][0]
+        position['continuation'] = self.continuation(parent)
+        position['continuation']['mechanism_change'] = fixtures.mechanism_change('obstacle_intervention', stranger)
+        with self.assertRaisesRegex(campaign.CampaignError, 'neither Parent'):
+            campaign.plan(self.snapshot, self.view, policy)
+        position['continuation']['mechanism_change'] = fixtures.mechanism_change('obstacle_intervention', broken)
+        with self.assertRaisesRegex(campaign.CampaignError, 'never executed'):
+            campaign.plan(self.snapshot, self.view, policy)
+        position['continuation']['mechanism_change'] = fixtures.mechanism_change('obstacle_intervention', parent)
+        campaign.plan(self.snapshot, self.view, policy)
+
+    def test_numbers_are_retuned_once_per_parent_and_never_after_a_retune(self):
+        parent = self.batch()[0]['node_id']
+        retune = self.policy([parent, parent])
+        for position in retune['portfolio']:
+            position['continuation'] = self.continuation(parent, 'parameter_adjustment')
+        with self.assertRaisesRegex(campaign.CampaignError, 'already had its numeric retune'):
+            campaign.plan(self.snapshot, self.view, retune)
+        retune['portfolio'].pop()
+        first = self.batch(retune)[0]['node_id']
+        self.view['nodes'][first]['research_intent'] = {'continuation': self.continuation(parent, 'parameter_adjustment')}
+        # A second retune of the same Parent, after its result, is refused...
+        with self.assertRaisesRegex(campaign.CampaignError, 'already had its numeric retune'):
+            campaign.plan(self.snapshot, self.view, retune)
+        # ...and so is a retune of the retune.
+        again = self.policy([first])
+        again['portfolio'][0]['continuation'] = self.continuation(first, 'parameter_adjustment')
+        with self.assertRaisesRegex(campaign.CampaignError, 'retune may not follow a retune'):
+            campaign.plan(self.snapshot, self.view, again)
+        # A mechanism-level change on either node remains open.
+        again['portfolio'][0]['continuation'] = self.continuation(first, 'different_mechanism')
+        campaign.plan(self.snapshot, self.view, again)
+
+    def test_the_kind_says_what_an_experiment_is_and_a_round_may_be_all_improve(self):
+        policy = self.policy([self.anchor, self.anchor])
+        policy['portfolio'][0]['role'] = 'probe_or_ablation'  # legacy label, ignored
+        policy['portfolio'][1].pop('role')
+        plan = campaign.plan(self.snapshot, self.view, policy)
+        self.assertEqual([t['role'] for t in plan['tickets']], ['improve', 'improve'])
+
+    def test_an_ablation_states_its_question_gap_and_decision(self):
+        policy = self.policy()
+        policy['portfolio'][0].update(kind='ablation')
+        with self.assertRaisesRegex(campaign.CampaignError, 'ablation_basis'):
+            campaign.plan(self.snapshot, self.view, policy)
+        policy['portfolio'][0].update(kind='improve', intervention_direction='validate')
+        with self.assertRaisesRegex(campaign.CampaignError, 'ablation_basis'):
+            campaign.plan(self.snapshot, self.view, policy)
+        policy['portfolio'][0]['ablation_basis'] = fixtures.ablation_basis('n-ffffffffffff')
+        with self.assertRaisesRegex(campaign.CampaignError, 'unknown evidence'):
+            campaign.plan(self.snapshot, self.view, policy)
+        policy['portfolio'][0]['ablation_basis'] = fixtures.ablation_basis(self.anchor)
+        ticket = campaign.plan(self.snapshot, self.view, policy)['tickets'][0]
+        self.assertEqual(ticket['ablation_basis']['evidence_node_ids'], [self.anchor])
 
     def test_a_refuted_mechanism_node_is_an_anchor_candidate_on_its_score(self):
         node = self.batch()[0]['node_id']
@@ -455,7 +560,7 @@ class ExplorationWindowTest(unittest.TestCase):
         self.assertFalse(window['ablation_satisfied'], 'the outstanding probe stays visible')
         campaign.plan(self.snapshot, self.view, self.policy())   # the last position is the planner's choice
         policy = self.policy()
-        policy['portfolio'][0].update(kind='ablation', role='probe_or_ablation')
+        policy['portfolio'][0].update(kind='ablation', ablation_basis=fixtures.ablation_basis(self.anchor))
         self.batch(policy, status='buggy')
         window = campaign.research_anchor_context(self.snapshot, self.view, 'L01')
         self.assertTrue(window['ablation_satisfied'])

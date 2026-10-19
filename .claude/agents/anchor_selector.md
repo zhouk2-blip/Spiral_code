@@ -111,6 +111,8 @@ limits, and `context.research_state` for persistent goals and remaining routes.
 Selection eligibility and actual promotion history are distinct from mechanism
 contribution. A new Anchor's changed variants or conditions may invalidate reuse
 of older contribution evidence; identify that gap for the next planning boundary.
+Without isolating contribution evidence a retained mechanism's contribution is
+undetermined; say so rather than calling it established.
 
 `context.current_curate_report` carries this round's Curate findings and sourced
 handoffs before selection. The catalog remains pinned to the round version; a

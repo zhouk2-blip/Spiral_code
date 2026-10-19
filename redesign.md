@@ -237,7 +237,7 @@ The research agent may:
 
 - choose evidence-supported questions and Anchors from the allowed set;
 - create Research Intents and method-specific experiments;
-- allocate the current research portfolio across structural changes, probes, ablations, conservative changes, replication, and recovery;
+- choose the current research portfolio from the evidence: new interventions, probes or ablations that answer a stated question, replication, and recovery, with no target mix;
 - revise its local plan after every completed round;
 - use or decline a Round Injection with a recorded reason.
 
@@ -630,15 +630,7 @@ active_investigation_capacity = current execution_slot_count
 
 This is the maximum number of temporarily active investigation positions, not a permanent batch of fixed roles. The agent may fill positions with new Children, ablation, missing replicas, or recovery. One Child can generate three replica jobs, so the replica queue may exceed the portfolio width; no more than `execution_slot_count` replicas execute simultaneously.
 
-The default planning prior is:
-
-```text
-50% structural methodology research
-25% probe or ablation
-25% conservative evidence-backed improvement
-```
-
-The percentages guide the initial portfolio; they are not hard quotas. With few slots, roles rotate across rounds. The agent may concentrate all available capacity on a well-supported question, replication need, or recovery task if it records the reason. A batch contains at most execution_slot_count tickets; a descendant waits for its evaluated and analyzed Parent and a later batch.
+There is no planning prior or target mix of experiment types. A round may be all improvement and contain no ablation. Search Policy schedules an ablation only for a stated question (separating competing explanations, a retained component's contribution, or an interaction's attribution), recording the question, why existing evidence does not answer it, and which decision its result changes; an ablation that applicable evidence already answers is refused. Improve carries out its frozen improvement and does not add ablations of its own. A batch contains at most execution_slot_count tickets; a descendant waits for its evaluated and analyzed Parent and a later batch.
 
 Every new Child contains one coherent intervention and runs on all three Search Seeds. Research in Depth may replace the complete method, including necessary coordinated changes; this establishes a joint effect and preserves the selected lineage's ancestry and investment. Literature review is triggered by stagnation, a progress blocker, literature-based positions, method changes or new external assets/dependencies. A stagnating Search Policy first records a bottleneck review with source elements mapped to positions. Improve may reuse that frozen review and declares basis, adoptions and deviations. Iterative Review and structured continuation govern follow-ups inside the shared exploration window, without a literature-specific limit. See [Candidate bundles](docs/candidate-bundles.md) and the improve contract for exact fields.
 
@@ -659,11 +651,14 @@ Analyze
 
 Research in Depth uses exploration windows of at most 20 registered improve/ablation
 nodes across all descendants. Batches obey only execution-slot capacity; there
-are no width, depth or route quotas. Read `exploration_window` and existing
+are no width, depth, route or experiment-type quotas. Read `exploration_window` and existing
 `research_state.approaches`. A non-Anchor Parent requires structured `continuation`
 with result citations, interpretation, obstacle, concrete change, expected
-observable and falsifier, plus true `testable_adjustment` and
-`hard_constraints_satisfied`. Stop refuted or unsupported routes. Read
+observable and falsifier, true `testable_adjustment` and
+`hard_constraints_satisfied`, and a `mechanism_change`. A refuted intervention
+ends its prediction, not its route: the next Child may test a different mechanism
+or intervene on the observed obstacle. Ending an approach or goal needs evidence
+of the direction's own scope. Read
 `docs/exploration-windows.md` for exact fields, counting and boundary handshakes.
 
 Batch close performs Curate/accounting only. Formal selection occurs at window end.
@@ -1094,8 +1089,6 @@ node_timeout_seconds_by_stage =
     + task_count * task_timeout_seconds_by_stage[stage]
     + node_timeout_grace_seconds
 
-deep_research_default_role_weights =
-    {structural: 0.50, probe_or_ablation: 0.25, conservative: 0.25}
 deep_research_soft_round_budget = optional warning threshold
 ```
 

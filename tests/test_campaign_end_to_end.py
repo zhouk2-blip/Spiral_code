@@ -87,12 +87,12 @@ class EndToEndCampaignTest(unittest.TestCase):
             "cited_evidence_node_ids": [anchor],
             "curate_findings_used": [],
             "portfolio": [
-                {"kind": "improve", "role": "structural", "parent_node_id": anchor,
+                {"kind": "improve", "parent_node_id": anchor,
                  "objective": "replace the acquisition rule with an information-gain criterion"},
-                {"kind": "ablation", "role": "probe_or_ablation", "parent_node_id": anchor,
+                {"kind": "ablation", "parent_node_id": anchor, "ablation_basis": fixtures.ablation_basis(),
                  "objective": "remove the information-gain term to measure its contribution"},
             ],
-            "allocation_rationale": "one structural probe and one ablation fill both slots",
+            "allocation_rationale": "the acquisition change and the open contribution question fill both slots",
             "injection_disposition": {"status": "none_active", "reason": "no injection is active"},
         }
 

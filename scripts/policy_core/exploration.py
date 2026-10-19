@@ -195,6 +195,14 @@ def register(snapshot, tickets, reservations=None, releases=()):
 
 
 def check_continuation(position, anchor, view, epoch):
+    """A Parent must be evaluated and analyzed; a non-Anchor one needs a continuation.
+
+    Score below the Anchor, Anchor ineligibility and a performance task
+    regression do not bar a Parent. A refuted intervention ends its prediction,
+    not its route and not its code: the next Child may test a different
+    mechanism or a substantive intervention on the obstacle that result showed,
+    but not the same mechanism extended, retuned or renamed.
+    """
     parent = view['nodes'][position['parent_node_id']]
     if position['kind'] == 'replication':
         return
@@ -221,7 +229,107 @@ def check_continuation(position, anchor, view, epoch):
     if parent['node_id'] not in references or set(references) - set(view['nodes']):
         raise ProtocolError('continuation must cite its Parent result and known evidence nodes')
     if continuation['hard_constraints_satisfied'] is not True or not continuation['testable_adjustment']:
-        raise ProtocolError('stop a route without a testable adjustment or satisfiable hard constraints')
+        raise ProtocolError('this continuation has no testable adjustment or satisfiable hard constraints; plan a '
+                            'different position, or end the approach with a stop_basis of its own scope')
+    _check_mechanism_change(position, parent, view, continuation.get('mechanism_change'))
+
+
+#: A numeric retune, and the relations that keep testing the Parent's own mechanism.
+RETUNE = 'parameter_adjustment'
+SAME_MECHANISM = {'extends_parent_mechanism', RETUNE}
+
+
+def _relation(node):
+    """The mechanism_change relation a node's own continuation registered, if any."""
+    continuation = (node.get('research_intent') or {}).get('continuation') or {}
+    return (continuation.get('mechanism_change') or {}).get('relation')
+
+
+def _check_mechanism_change(position, parent, view, change):
+    if not change:
+        raise ProtocolError('continuation must give its mechanism_change: how this Child relates to what its '
+                            'Parent tested, and what it inherits from the Parent code')
+    identity = parent['node_id']
+    ancestry, current = [], identity
+    while current in view['nodes'] and current not in ancestry:
+        ancestry.append(current)
+        current = view['nodes'][current].get('parent_id')
+    for capability in change.get('inherited_capabilities', []):
+        for cited in capability['evidence_node_ids']:
+            if cited not in ancestry:
+                raise ProtocolError(f'an inherited capability cites {cited}, which is neither Parent {identity} nor on '
+                                    'its code ancestry; a Child inherits only what its Parent code contains')
+            node = view['nodes'][cited]
+            if technical_failure(node) or not node.get('mechanism_result'):
+                raise ProtocolError(f'an inherited capability cites {cited}, whose mechanism never executed or was not '
+                                    'analyzed; a capability not yet implemented and measured is not inherited')
+    relation = change['relation']
+    if parent.get('mechanism_result') == 'refuted':
+        if relation in SAME_MECHANISM:
+            raise ProtocolError(f'Parent {identity} refuted its mechanism; extending or retuning that mechanism is not '
+                                'a new hypothesis. Register a different mechanism, or a substantive intervention on '
+                                'the obstacle its result showed')
+        tested = set((parent.get('research_intent') or {}).get('mechanism_ids') or [])
+        targets = set(position.get('mechanism_ids') or [])
+        if relation == 'different_mechanism' and tested and targets and targets <= tested:
+            raise ProtocolError(f'this position targets only mechanism identities {sorted(targets)} that refuted '
+                                f'Parent {identity} already tested; a new name does not make a different mechanism')
+    if relation == RETUNE and _relation(parent) == RETUNE:
+        raise ProtocolError(f'Parent {identity} was itself a numeric retune; a retune may not follow a retune. '
+                            'Change the mechanism or intervene on an observed obstacle')
+
+
+def parent_record(node):
+    """The Parent's result as it stood when a Child was planned on it, kept with the Child."""
+    score = node.get('aggregate_score') or {}
+    return {'node_id': node['node_id'], 'mechanism_result': node.get('mechanism_result'),
+            'technical_failure': technical_failure(node), 'anchor_eligibility': node.get('anchor_eligibility'),
+            'macro_mean': score.get('macro_mean'),
+            'paired_delta_versus_parent': (score.get('paired_delta_versus_anchor') or {}).get('macro_mean'),
+            'mechanism_ids': list((node.get('research_intent') or {}).get('mechanism_ids') or []),
+            'mechanism_signature': node.get('mechanism_signature')
+                                   or (node.get('research_intent') or {}).get('mechanism_signature'),
+            'continuation_relation': _relation(node)}
+
+
+def check_retunes(portfolio, snapshot, view):
+    """A Parent gets one numeric retune; another must change the mechanism or address an obstacle."""
+    earlier = {}
+    for identity, node in view['nodes'].items():
+        if _relation(node) == RETUNE and node.get('parent_id'):
+            earlier.setdefault(node['parent_id'], identity)
+    for identity, ticket in snapshot.get('tickets', {}).items():
+        relation = ((ticket.get('continuation') or {}).get('mechanism_change') or {}).get('relation')
+        if (relation == RETUNE and ticket.get('parent_node_id')
+                and not (ticket.get('status') == 'cancelled' and not ticket.get('execution_started'))):
+            earlier.setdefault(ticket['parent_node_id'], identity)
+    for index, position in enumerate(portfolio, 1):
+        relation = ((position.get('continuation') or {}).get('mechanism_change') or {}).get('relation')
+        if relation != RETUNE:
+            continue
+        parent = position['parent_node_id']
+        if parent in earlier:
+            raise ProtocolError(f'portfolio position {index}: Parent {parent} already had its numeric retune '
+                                f'({earlier[parent]}); retuning numbers again after a result is score-chasing')
+        earlier[parent] = f'portfolio position {index}'
+
+
+def contribution_probe(position):
+    """A position that probes a contribution rather than improving the Parent."""
+    return position['kind'] == 'ablation' or position.get('intervention_direction') == 'validate'
+
+
+def check_ablation(position, view):
+    """Search Policy schedules an ablation for a stated question, never to fill a share of the round."""
+    if not contribution_probe(position):
+        return
+    basis = position.get('ablation_basis')
+    if not basis:
+        raise ProtocolError('an ablation needs ablation_basis: the question it answers, why existing evidence '
+                            'does not answer it, and which decision its result changes')
+    unknown = sorted(set(basis.get('evidence_node_ids', [])) - set(view['nodes']))
+    if unknown:
+        raise ProtocolError(f'ablation_basis cites unknown evidence {unknown}')
 
 
 def technical_failure(node):

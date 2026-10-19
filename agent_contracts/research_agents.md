@@ -129,9 +129,21 @@ Before each improvement determine whether evidence supports a specific testable
 change. Otherwise perform Iterative Review using B1/B3 basis, adoptions and
 deviations. Literature origin is not permission to continue. Iteration on a
 route preserves the ticket's `continuation` in the intent and uses the shared
-20-position window.
-Stop an unsupported adjustment; a refuted prediction ends that hypothesis, not the scored code, and a new method that has not yet worked is a development question. Continue/stop the existing
-research_state approach.
+20-position window. A refuted prediction ends that intervention's hypothesis, not
+its approach and not the scored code; a new method that has not yet worked is a
+development question. Approaches, Parents and ablations are Search Policy's
+decisions.
+
+Improve carries out the frozen ticket: its Parent, goal, approach, question,
+mechanism targets, `intervention_direction`, `continuation` and `ablation_basis`.
+It adds no ablation arm, control, condition or second intervention. An improve
+ticket without a frozen direction that binds `remove` or `validate` is refused;
+when evidence calls for a probe or a wider scope, return a `requires_scope_change`
+plan obstacle. With a continuation, the intent implements its `mechanism_change`
+as registered: a `different_mechanism` intent may not repeat the Parent's
+`mechanism_signature`, and the Child relies only on `inherited_capabilities` the
+Parent code implements. The falsifier concerns this intervention, never the end
+of its approach.
 Recovery is different: it repairs a technical failure that left the mechanism
 untested, never a refuted mechanism. Trusted code binds the original intent and
 signature, with at most two recovery registrations per failed original node.
@@ -261,6 +273,11 @@ observed counterexamples differ. A complete Child with an incomplete Parent pane
 has incomplete contribution evidence. Removal with increased score supports a
 conditional negative contribution of the removed component. Neither local
 activation nor score association proves mediation or transferable benefit.
+A falsifier settles the registered intervention, not its approach: say what the
+result leaves open, and leave ending a route to Search Policy. For a continuation,
+audit its `mechanism_change` against the implementation: a rename or numeric
+retune presented as a different mechanism, or a claimed capability the Parent
+code does not implement, is reported as such.
 
 `contribution.target_mechanism_ids` names mechanism identities, not descriptions:
 ids from `research_intent.mechanism_ids` or `context.catalog.mechanisms`, or, for a
@@ -433,18 +450,30 @@ never receives the human's Selection Rationale.
 `stop_recommendation`.
 
 Each portfolio position names a `kind` (`improve`, `ablation`, `replication`,
-`recovery`), a `role` (`structural`, `probe_or_ablation`, `conservative`,
-`replication`, `recovery`), a `parent_node_id` inside the selected lineage, and
-an `objective`.
+`recovery`), a `parent_node_id` inside the selected lineage, and an `objective`.
+The kind says what the experiment is. A legacy `role` label is accepted and
+ignored: the ticket's role is its kind, so a label cannot turn an improve into an
+ablation.
 
 Research in Depth uses exploration windows of at most 20 registered improve/ablation
 nodes across all descendants. Batches obey only execution-slot capacity; there
-are no width, depth or route quotas. Read `exploration_window` and existing
-`research_state.approaches`. A non-Anchor Parent requires structured `continuation`
+are no width, depth, route or experiment-type quotas. Read `exploration_window` and existing
+`research_state.approaches`. Any node of the selected lineage in the current
+profile epoch with complete Search Seed evaluation and Analyze may be a Parent; a
+score below the Anchor, a node outside the Anchor shortlist or a performance task
+regression does not rule it out by itself. A non-Anchor Parent requires structured `continuation`
 with result citations, interpretation, obstacle, concrete change, expected
 observable and falsifier, a `constraint_basis` explaining why the hard
-constraints can be met, plus true `testable_adjustment` and
-`hard_constraints_satisfied`. Stop refuted or unsupported routes. A `recovery`
+constraints can be met, true `testable_adjustment` and
+`hard_constraints_satisfied`, and a `mechanism_change`: `relation`
+(`different_mechanism`, `obstacle_intervention`, `extends_parent_mechanism`,
+`parameter_adjustment`), `parent_mechanism`, `child_mechanism`, `distinction` and
+`inherited_capabilities`, each capability citing the Parent or a code ancestor
+where it was implemented and measured, never a technical failure. A refuted
+Parent admits only a different mechanism, under identities other than the ones it
+tested, or a substantive obstacle intervention. A Parent gets one
+`parameter_adjustment`, and a retune never follows a retune. The ticket keeps the
+Parent's result as `continuation_parent`. A `recovery`
 position applies only to a technical failure that left the mechanism untested.
 A first external method or pretrained model records `external_introduction`
 (stable source URLs/model hashes, basis, adaptation issues, current capability,
@@ -454,9 +483,26 @@ redeem once per follow-up, return on unstarted cancellation, and release when th
 route ends, its goal completes or the window closes. `remaining` is twenty minus
 `used` and `outstanding` both, so it never contains a held position; a route the
 response releases adds its `outstanding` positions to what the round may spend. Renaming or re-introducing
-never resets them. Ending such a route needs a `stop_basis` citing evidence; a low
-score alone is not one. Round goals need not be framed as bottlenecks. Read
+never resets them. Round goals need not be framed as bottlenecks. Read
 `docs/exploration-windows.md` for exact fields, counting and boundary handshakes.
+
+Each Child tests one frozen intervention. Technical failure, insufficient
+evidence, no score improvement and a refuted mechanism are separate outcomes and
+never stand in for one another. A refuted intervention ends its prediction, not
+its approach or goal, and not its node's use as a Parent. Retuning numbers after a
+failed result, choosing favorable seeds or tasks, and renaming a refuted hypothesis
+are not new experiments. An approach may record `contingent_followups` (`trigger`,
+`next_mechanism`, `expected_observable`, `stop_condition`): candidates that
+authorize nothing until Search Policy checks them against actual results and plans
+each as a new position. Every `ended` approach or goal needs `stop_basis` with
+`category`, known `evidence_node_ids`, `reason` and `scope`, the reason that
+evidence covers the direction rather than only the interventions tested.
+Categories are `core_mechanism_refuted` (a cited node where the mechanism ran and
+the evidence contradicts it: a refuted result, or a direct-behavior,
+downstream-behavior or contribution counterexample), `hard_constraint_unsatisfiable`,
+`no_supported_adjustment`, and for an approach `goal_completed` (its goal answered
+or achieved). A low score, a technical failure or one Child's falsifier is not a
+stop basis. Suspend or block a waiting route instead.
 
 Stagnation (`no new supported learning or performance progress`) or a recorded
 progress blocker requires `bottleneck_review` before the portfolio: `review_id`,
@@ -473,16 +519,22 @@ objective and the selected lineage's accumulated evidence, and do not invent
 placeholder guidance. A human steers one round with a Round Injection, which you
 use or decline with a reason.
 
-Active capacity equals the Execution Slot count. The planning prior is 50%
-structural methodology research, 25% probe or ablation, 25% conservative
-evidence-backed improvement. These guide the portfolio; they are not quotas. You
-may concentrate all capacity on one well-supported question, a replication need,
-or a recovery task if you record the reason in `allocation_rationale`.
+Active capacity equals the Execution Slot count. There is no planning prior or
+target mix of experiment types: a round may be all improve and contain no
+ablation. `allocation_rationale` says why these positions follow from the evidence.
 
-When stale contribution evidence exists, a relevant ablation/contribution attempt
-within the window is recommended; choose the batch yourself. It never blocks the
-last positions or an early window end. A stagnation or blocker bottleneck review
-is likewise recommended, not required.
+An ablation, or a position with `intervention_direction: validate`, answers a
+stated question: separating competing explanations, verifying a retained
+component's contribution, or attributing an interaction. It carries
+`ablation_basis`: `question`, `evidence_gap` (why existing evidence does not answer
+it, with `evidence_node_ids`) and `decision_effect` (which decision its result
+changes). A probe whose every target already has applicable contribution evidence
+on that Parent is refused. When stale contribution evidence exists, a relevant
+ablation/contribution attempt within the window is recommended; choose the batch
+yourself. It is not a per-round quota and never blocks the last positions or an
+early window end. Missing contribution evidence leaves the contribution
+undetermined; it is never declared established to avoid an ablation. A stagnation
+or blocker bottleneck review is likewise recommended, not required.
 
 `oracle_suggestion_batch_size` is set **only** when `open_profile_epoch` is true
 (the first plan of the stage, or the start of an exploration window before any

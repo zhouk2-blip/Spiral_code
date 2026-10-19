@@ -269,6 +269,11 @@ def _known_clusters(context: Mapping[str, Any]) -> set[str]:
 
 
 
+def _words(text: str) -> list[str]:
+    """A signature's words, so case and punctuation do not make a new mechanism."""
+    return re.findall(r'[a-z0-9]+', text.lower())
+
+
 def _check_intent(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:
     if context.get('recovery_intent'):
         if dict(payload) != context['recovery_intent']:
@@ -297,6 +302,13 @@ def _check_intent(payload: Mapping[str, Any], context: Mapping[str, Any]) -> Non
         raise AgentContractError(
             "a Research Intent must name the one mechanism family it belongs to in "
             "mechanism_signature"
+        )
+    change = (context.get('continuation') or {}).get('mechanism_change') or {}
+    inherited = str((context.get('parent_intent') or {}).get('mechanism_signature') or '')
+    if change.get('relation') == 'different_mechanism' and _words(inherited) and _words(inherited) == _words(signature):
+        raise AgentContractError(
+            "the frozen continuation registers a different mechanism, but this intent repeats its Parent's "
+            "mechanism_signature; implement the registered mechanism or return a plan obstacle"
         )
     known = _known_nodes(context)
     if known:

@@ -159,12 +159,22 @@ seed panel, or any evaluator internal.
   decision or applies the deterministic fallback.
 - Research in Depth uses exploration windows of at most 20 registered improve/ablation
 nodes across all descendants. Batches obey only execution-slot capacity; there
-are no width, depth or route quotas. Read `exploration_window` and existing
-`research_state.approaches`. A non-Anchor Parent requires structured `continuation`
+are no width, depth, route or experiment-type quotas, and no target mix of
+improve and ablation. Read `exploration_window` and existing
+`research_state.approaches`. Any evaluated, analyzed node of the lineage in the
+current epoch may be a Parent, whatever its score or Anchor eligibility. A
+non-Anchor Parent requires structured `continuation`
 with result citations, interpretation, obstacle, concrete change, expected
-observable and falsifier, plus true `testable_adjustment` and
-`hard_constraints_satisfied`. Stop unsupported routes. A refuted mechanism ends that
-prediction, not the scored code: its node may still be a Parent through a continuation. Read
+observable and falsifier, true `testable_adjustment` and
+`hard_constraints_satisfied`, and a `mechanism_change` relating the Child to what
+the Parent tested. A refuted mechanism ends that intervention's prediction, not
+its approach and not the scored code: its node may still be a Parent through a
+different mechanism or an intervention on the obstacle it showed, never the same
+mechanism extended, retuned or renamed. Each Child tests one frozen intervention;
+technical failure, insufficient evidence, no score improvement and a refuted
+mechanism are recorded separately. Ending an approach or goal needs a `stop_basis`
+whose evidence covers the direction, not one Child's falsifier. An ablation
+answers a stated question with an `ablation_basis` and is never a quota. Read
 `docs/exploration-windows.md` for exact fields, counting and boundary handshakes.
 - Research in Depth selects only at an ended exploration window, via
 `reselect-anchor`, not at each batch close. One candidate pool holds the current

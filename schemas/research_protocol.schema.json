@@ -274,6 +274,8 @@
         },
         "deep_research_default_role_weights": {
           "type": "object",
+          "deprecated": true,
+          "description": "Legacy compatibility only. Retained when supplied to preserve frozen settings and hashes; ignored. Research in Depth has no target mix of experiment types.",
           "additionalProperties": false,
           "required": [
             "structural",
@@ -2239,7 +2241,6 @@
             "additionalProperties": false,
             "required": [
               "kind",
-              "role",
               "parent_node_id",
               "objective"
             ],
@@ -2252,7 +2253,19 @@
                   "recovery"
                 ]
               },
+              "ablation_basis": {
+                "type": "object", "additionalProperties": false,
+                "description": "Why this ablation or validation is scheduled. Required for kind ablation or intervention_direction validate.",
+                "required": ["question", "evidence_gap", "decision_effect", "evidence_node_ids"],
+                "properties": {
+                  "question": {"type": "string", "minLength": 20, "description": "The question this probe answers, such as separating competing explanations, a retained component's contribution, or an interaction's attribution."},
+                  "evidence_gap": {"type": "string", "minLength": 20, "description": "Why the existing evidence does not already answer it."},
+                  "decision_effect": {"type": "string", "minLength": 20, "description": "Which decision its result changes."},
+                  "evidence_node_ids": {"type": "array", "items": {"$ref": "#/$defs/node_id"}}
+                }
+              },
               "role": {
+                "description": "Legacy label from the former experiment-type mix; accepted and ignored. The kind says what the experiment is.",
                 "enum": [
                   "structural",
                   "probe_or_ablation",
@@ -2416,6 +2429,9 @@
         "search_policy_review": {"$ref": "#/$defs/bottleneck_review"},
         "require_literature_review": {"type": "boolean"},
         "continuation": {"$ref": "#/$defs/continuation"},
+        "continuation_parent": {"type": "object",
+          "description": "The Parent's result when this continuation was planned, kept with the Child."},
+        "ablation_basis": {"type": "object", "description": "The frozen question, evidence gap and decision effect of a probe."},
         "recovery_origin": {"$ref": "#/$defs/node_id"},
         "recovery_intent": {"$ref": "#/$defs/research_intent"},
         "execution_started": {"type": "boolean"},
@@ -3432,6 +3448,18 @@
       "properties": {
         "finding_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^h-[0-9a-f]{16}$"},
           "description": "Curate findings this research object answers or builds on."},
+        "contingent_followups": {
+          "type": "array",
+          "description": "Candidate next steps if a result fails in a stated way. They authorize nothing; Search Policy checks the trigger against real results and plans each as a new position.",
+          "items": {"type": "object", "additionalProperties": false,
+            "required": ["trigger", "next_mechanism", "expected_observable", "stop_condition"],
+            "properties": {
+              "trigger": {"type": "string", "minLength": 20, "description": "The observation that would make this follow-up worth considering."},
+              "next_mechanism": {"type": "string", "minLength": 20, "description": "The different mechanism it would test."},
+              "expected_observable": {"type": "string", "minLength": 20},
+              "stop_condition": {"type": "string", "minLength": 20}
+            }}
+        },
         "external_introduction": {
           "type": "object", "additionalProperties": false,
           "description": "The first introduction of an external literature method or pretrained model, and its bounded break-in plan.",
@@ -3628,12 +3656,14 @@
             "properties": {
               "stop_basis": {
                 "type": "object", "additionalProperties": false,
-                "description": "Required to end an approach that holds a break-in reservation; a low score alone is not a stop basis.",
+                "description": "Required to end any approach or goal. A low score, a technical failure or one intervention's falsifier alone is not a stop basis.",
                 "required": ["category", "evidence_node_ids", "reason"],
                 "properties": {
                   "category": {"enum": ["hard_constraint_unsatisfiable", "core_mechanism_refuted", "goal_completed", "no_supported_adjustment"]},
                   "evidence_node_ids": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/node_id"}},
-                  "reason": {"type": "string", "minLength": 20}
+                  "reason": {"type": "string", "minLength": 20},
+                  "scope": {"type": "string", "minLength": 20,
+                    "description": "Why the evidence covers the whole direction, not only the interventions tested; required for new endings."}
                 }
               },
               "id": {
@@ -4821,7 +4851,24 @@
         "testable_adjustment": {"type": "boolean"},
         "hard_constraints_satisfied": {"type": "boolean"},
         "constraint_basis": {"type": "string", "minLength": 20,
-          "description": "Why the hard constraints can be met, citing evidence; required for new plans."}
+          "description": "Why the hard constraints can be met, citing evidence; required for new plans."},
+        "mechanism_change": {
+          "type": "object", "additionalProperties": false,
+          "description": "How the Child relates to what its Parent tested; required for new plans. A refuted Parent admits only a different mechanism or an obstacle intervention.",
+          "required": ["relation", "parent_mechanism", "child_mechanism", "distinction", "inherited_capabilities"],
+          "properties": {
+            "relation": {"enum": ["different_mechanism", "obstacle_intervention", "extends_parent_mechanism", "parameter_adjustment"]},
+            "parent_mechanism": {"type": "string", "minLength": 20},
+            "child_mechanism": {"type": "string", "minLength": 20},
+            "distinction": {"type": "string", "minLength": 20,
+              "description": "Why this is not the Parent's mechanism renamed or numerically retuned."},
+            "inherited_capabilities": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+              "required": ["capability", "evidence_node_ids"], "properties": {
+                "capability": {"type": "string", "minLength": 10},
+                "evidence_node_ids": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/node_id"},
+                  "description": "The Parent or its code ancestors, where it was implemented and measured."}}}}
+          }
+        }
       }
     },
     "implementation_record": {

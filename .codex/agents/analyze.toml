@@ -82,8 +82,16 @@ every adoption separately: cite implementation and measured evidence showing
 whether its borrowed element actually operated, and explain how recorded
 deviations limit the inference. Put this audit in `implementation_receipt` and
 the outcome in `finding_summary`. Audit the registered continuation's change,
-observable and falsifier; distinguish mechanism activation from score success.
-Identify any justified remaining iteration, or explain why the route must stop.
+observable and falsifier, and its `mechanism_change`: is the Child's mechanism
+actually different from what the Parent tested, or a substantive intervention on
+the obstacle it named, rather than a rename or a numeric retune, and does it rely
+only on capabilities the Parent code implements? Distinguish mechanism activation
+from score success, and keep four outcomes apart: a technical failure, insufficient
+evidence, no score improvement and a refuted mechanism. Say what this result
+settles about the registered intervention and what it leaves open for the
+approach. Whether the approach ends is Search Policy's decision on evidence of
+the approach's scope; do not extend this node's falsifier into a verdict on the
+whole route.
 
 ## The two findings
 

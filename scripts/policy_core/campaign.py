@@ -68,11 +68,6 @@ _SETTING_DEFAULTS: dict[str, Any] = {
     "development_max_children_per_lineage": 24,
     "layer_consecutive_miss_limit": 8,
     "research_in_depth_timeout_multiplier": 2.0,
-    "deep_research_default_role_weights": {
-        "structural": 0.50,
-        "probe_or_ablation": 0.25,
-        "conservative": 0.25,
-    },
     "deep_research_soft_round_budget": None,
     "degenerate_task_ids": [],
 }
@@ -106,8 +101,10 @@ def normalize_settings(raw: Mapping[str, Any]) -> dict[str, Any]:
     ``calibrated`` value is present; the precise missing field is named so a
     bootstrap failure is actionable.
 
-    An explicitly supplied legacy ``recovery_attempt_limit`` is retained for
-    frozen settings/hash compatibility, but no longer controls campaign policy.
+    An explicitly supplied legacy ``recovery_attempt_limit`` or
+    ``deep_research_default_role_weights`` is retained for frozen settings/hash
+    compatibility, but no longer controls campaign policy: Research in Depth has
+    no target mix of experiment types.
     """
     if not isinstance(raw, Mapping):
         raise CampaignError("campaign settings must be a JSON object")
@@ -141,10 +138,6 @@ def normalize_settings(raw: Mapping[str, Any]) -> dict[str, Any]:
     unknown = sorted(set(settings["degenerate_task_ids"]) - set(tasks))
     if unknown:
         raise CampaignError(f"degenerate_task_ids names unknown tasks {unknown}")
-
-    weights = settings["deep_research_default_role_weights"]
-    if abs(sum(float(value) for value in weights.values()) - 1.0) > 1e-9:
-        raise CampaignError("deep_research_default_role_weights must sum to 1.0")
 
     settings["execution_slot_count"] = len(settings["assigned_gpu_ids"])
     settings["task_timeout_seconds_by_stage"] = {
@@ -982,6 +975,8 @@ def _depth_tickets(
             raise CampaignError(f'exploration window has {exploration.WINDOW_LIMIT - exploration.committed(window)} remaining positions')
         for position in admitted:
             exploration.check_continuation(position, lineage['anchor'], view, epoch['epoch'])
+            exploration.check_ablation(position, view)
+        exploration.check_retunes(admitted, snapshot, view)
         exploration.check_recoveries(admitted, snapshot, view)
         exploration.check_obstacles(admitted, window)
     except ProtocolError as exc:
@@ -1005,15 +1000,22 @@ def _depth_tickets(
                 seeds=missing or seeds,
                 parent_node_id=None if kind == "replication" else parent,
                 node_id=parent if kind == "replication" else None,
-                role=str(position["role"]),
+                # The kind says what the experiment is. A legacy role label
+                # from the old type mix is ignored, so it cannot turn an
+                # improve into an ablation.
+                role=kind,
                 objective=str(position["objective"]),
                 follow_up_of=position.get("follow_up_of"),
             )
         for key in ('goal_id', 'approach_id', 'question', 'rationale', 'mechanism_ids',
                     'source_node_ids', 'conditions', 'catalog_version', 'combination',
-                    'intervention_direction', 'parallel_rationale', 'literature_basis', 'continuation'):
+                    'intervention_direction', 'parallel_rationale', 'literature_basis', 'continuation',
+                    'ablation_basis'):
             if key in position:
                 ticket[key] = copy.deepcopy(position[key])
+        if position.get('continuation') and node is not None:
+            # The Parent's result as planned on, so the Child keeps its original conclusion.
+            ticket['continuation_parent'] = exploration.parent_record(node)
         if policy.get('bottleneck_review'):
             ticket['search_policy_review'] = copy.deepcopy(policy['bottleneck_review'])
         if kind == 'recovery':

@@ -646,6 +646,22 @@ def contribution_status(release: Mapping[str, Any], mechanism_id: str, anchor_id
             'needs_evidence': not any(e['applicable'] for e in evidence)}
 
 
+def answered_contribution(release: Mapping[str, Any], parent_id: str, mechanism_ids) -> list[str]:
+    """Nodes whose applicable evidence already answers every target's contribution on this Parent.
+
+    Empty when any target still lacks applicable evidence, so a probe of that
+    gap is never refused; missing evidence stays undetermined, not answered.
+    """
+    answered = set()
+    for mechanism_id in mechanism_ids:
+        applicable = [e['node_id'] for e in contribution_status(release, mechanism_id, parent_id)['evidence']
+                      if e['applicable']]
+        if not applicable:
+            return []
+        answered.update(applicable)
+    return sorted(answered)
+
+
 def check_revisit(release: Mapping[str, Any], ticket: Mapping[str, Any], intent: Mapping[str, Any]) -> None:
     targets = {mid for reference in (intent.get('mechanism_ids') or ticket.get('mechanism_ids') or [])
                for mid in resolve_reference(release, reference)}

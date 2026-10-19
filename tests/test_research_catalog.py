@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from scripts.policy_core import ProtocolError, write_json
-from scripts.policy_core.catalog import CatalogStore, contribution_status, check_revisit
+from scripts.policy_core.catalog import CatalogStore, answered_contribution, contribution_status, check_revisit
 
 
 class CatalogTest(unittest.TestCase):
@@ -102,6 +102,17 @@ class CatalogTest(unittest.TestCase):
         self.assertTrue(contribution_status(release, 'unrelated', 'n-aaaaaaaaaaaa')['needs_evidence'])
         self.assertEqual(release['statistics']['interventions_by_direction']['remove'], 1)
         self.assertEqual(release['statistics']['actual_anchor_changes'], 0)
+
+    def test_an_ablation_is_redundant_only_when_every_target_is_already_answered(self):
+        release = self.store.build(self.reviewed())
+        self.assertEqual(answered_contribution(release, 'n-aaaaaaaaaaaa', ['m-target']), ['n-bbbbbbbbbbbb'])
+        # One target without applicable evidence keeps the whole question open.
+        self.assertEqual(answered_contribution(release, 'n-aaaaaaaaaaaa', ['m-target', 'unrelated']), [])
+        # On another Parent the composition differs, so the answer does not apply there.
+        self.assertEqual(answered_contribution(release, 'n-bbbbbbbbbbbb', ['m-target']), [])
+        # An unresolved contribution stays undetermined, never answered.
+        release = self.store.build(self.reviewed(conclusion='unresolved'))
+        self.assertEqual(answered_contribution(release, 'n-aaaaaaaaaaaa', ['m-target']), [])
 
     def test_addition_and_incompatible_receipts_are_distinct_evidence(self):
         release = self.store.build(self.reviewed(direction='add', conclusion='positive'))

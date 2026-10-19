@@ -27,8 +27,22 @@ def evidence_revision(entry: Mapping[str, Any]) -> str:
     })
 
 
-#: Evidence-backed reasons to end a route that is still breaking in an external method.
+#: Evidence-backed reasons to end a direction. One refuted intervention, a low
+#: score or a technical failure is not one: it ends a prediction, not a route.
 STOP_CATEGORIES = {'hard_constraint_unsatisfiable', 'core_mechanism_refuted', 'goal_completed', 'no_supported_adjustment'}
+#: A goal is completed by answering or achieving it, never by ending it.
+GOAL_STOP_CATEGORIES = STOP_CATEGORIES - {'goal_completed'}
+#: Layers where a counterexample contradicts a mechanism, as opposed to its score or its execution.
+SCIENTIFIC_LAYERS = ('direct_behavior', 'downstream_behavior', 'contribution')
+
+
+def scientific_refutation(entry: Mapping[str, Any]) -> bool:
+    """The mechanism ran and the evidence contradicts it, not merely a lower score."""
+    claims = entry.get('claims') or {}
+    if (claims.get('execution') or {}).get('status') == 'counterexample':
+        return False  # the mechanism never ran: a technical failure, not a refutation
+    return ((entry.get('latest') or {}).get('mechanism_result') == 'refuted'
+            or any((claims.get(layer) or {}).get('status') == 'counterexample' for layer in SCIENTIFIC_LAYERS))
 
 
 class ResearchStore:
@@ -139,6 +153,7 @@ class ResearchStore:
             for other in route.get('reuses_approach_ids', []) + route.get('combines_approach_ids', []):
                 if other == aid or other not in routes:
                     raise ProtocolError('result reuse requires another known approach')
+        completing = []
         for transition in changes.get('transitions', []):
             ident = transition['id']; obj = goals.get(ident) or routes.get(ident)
             if obj is None or not transition.get('reason'):
@@ -157,13 +172,11 @@ class ResearchStore:
                 self._completion(obj, transition, evidence, catalog_version)
             elif ident in routes and status in {'answered', 'achieved'}:
                 raise ProtocolError('end an approach with a reason; assess the goal separately')
-            if ident in routes and status == 'ended' and obj.get('external_introduction'):
+            if status == 'ended':
                 basis = transition.get('stop_basis') or {}
-                if (basis.get('category') not in STOP_CATEGORIES or not basis.get('evidence_node_ids')
-                        or set(basis['evidence_node_ids']) - set(evidence)):
-                    raise ProtocolError('ending an externally introduced route needs a stop_basis citing evidence: '
-                                        'an unsatisfiable hard constraint, a refuted core mechanism, a completed '
-                                        'goal or no supported adjustment; a low score alone does not end it')
+                self._stop_basis(ident, ident in goals, basis, evidence)
+                if basis['category'] == 'goal_completed':
+                    completing.append((ident, obj['goal_id']))
                 obj['stop_basis'] = copy.deepcopy(basis)
             obj['status'] = status
             obj['status_reason'] = transition['reason']
@@ -171,6 +184,10 @@ class ResearchStore:
                 obj['assessment'] = copy.deepcopy(transition['assessment'])
                 obj['assessment_sources'] = {nid: evidence_revision(evidence[nid])
                     for row in transition['assessment'].get('criteria', []) for nid in row.get('source_nodes', [])}
+        for ident, gid in completing:
+            if goals[gid]['status'] not in {'answered', 'achieved'}:
+                raise ProtocolError(f'approach {ident} ends as goal_completed, but goal {gid} is not answered or '
+                                    'achieved; answer or achieve the goal with its assessment first')
         # A progress claim must cite a new source revision and an explicit outcome.
         seen = {p['evidence_key'] for p in state['progress']}
         seen_tokens = {token for p in state['progress'] for token in p.get('evidence_tokens', [])}
@@ -218,6 +235,29 @@ class ResearchStore:
         if persist:
             self.save(state)
         return state
+
+    @staticmethod
+    def _stop_basis(ident, is_goal, basis, evidence):
+        """Ending a direction needs evidence of the direction's own scope.
+
+        A refuted intervention, a low score or one Child's falsifier ends that
+        prediction, not the approach or goal it was planned under.
+        """
+        allowed = GOAL_STOP_CATEGORIES if is_goal else STOP_CATEGORIES
+        cited = basis.get('evidence_node_ids') or []
+        if (basis.get('category') not in allowed or not cited or set(cited) - set(evidence)
+                or not str(basis.get('scope') or '').strip()):
+            raise ProtocolError(
+                f'ending {ident} needs a stop_basis citing known evidence: a category ('
+                + ', '.join(sorted(allowed)) + ') and a scope explaining why that evidence covers the whole '
+                'direction, not only the interventions tested; a low score, a technical failure or one '
+                "intervention's falsifier does not end it. Suspend or block a route that is waiting")
+        if basis['category'] == 'core_mechanism_refuted' and not any(
+                scientific_refutation(evidence[nid]) for nid in cited):
+            raise ProtocolError(
+                f'ending {ident} as core_mechanism_refuted needs a cited node where the mechanism ran and the '
+                'evidence contradicts it (a refuted result, or a counterexample at a behavior or contribution '
+                'layer); a score shortfall or a technical failure is a different outcome')
 
     def _dependencies(self, goals, routes):
         objects = {**goals, **routes}

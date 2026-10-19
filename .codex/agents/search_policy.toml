@@ -27,7 +27,6 @@ The request's `context` holds:
 | `catalog.coverage` | unfinished processing separately from inspected scientific gaps |
 | `catalog.contribution_gaps` | specific missing or condition-mismatched contribution evidence for this Anchor |
 | `execution_slot_count` | your active capacity, one portfolio position per slot |
-| `role_weights` | the planning prior |
 | `active_round_injection` | the human's one-round advisory context, or null |
 | `open_profile_epoch` | true on the first plan of the stage and at the start of each exploration window, before any position is committed |
 | `allowed_oracle_batches` | the values you may choose from when that is true |
@@ -41,14 +40,30 @@ Every `parent_node_id` you name must belong to `selected_lineage`.
 
 Research in Depth uses exploration windows of at most 20 registered improve/ablation
 nodes across all descendants. Batches obey only execution-slot capacity; there
-are no width, depth or route quotas. Read `exploration_window` and existing
-`research_state.approaches`. A non-Anchor Parent requires structured `continuation`
+are no width, depth, route or experiment-type quotas. Read `exploration_window` and existing
+`research_state.approaches`.
+
+Any node of the selected lineage in the current profile epoch whose Search Seed
+evaluation and Analyze are complete may be a Parent. A score below the Anchor, a
+node outside the Anchor shortlist, or a performance task regression does not rule
+it out by itself. A non-Anchor Parent requires structured `continuation`
 with result citations, interpretation, obstacle, concrete change, expected
 observable and falsifier, a `constraint_basis` explaining why the hard
-constraints can be met, plus true `testable_adjustment` and
-`hard_constraints_satisfied`. Stop refuted or unsupported routes. A `recovery`
-position applies only to a technical failure that left the mechanism untested. Read
-`docs/exploration-windows.md` for exact fields, counting and boundary handshakes.
+constraints can be met, true `testable_adjustment` and
+`hard_constraints_satisfied`, and a `mechanism_change`: its `relation` to what
+the Parent tested (`different_mechanism`, `obstacle_intervention`,
+`extends_parent_mechanism` or `parameter_adjustment`), the `parent_mechanism`
+and `child_mechanism`, the `distinction` showing it is not the Parent's mechanism
+renamed or retuned, and the `inherited_capabilities` the Child relies on, each
+citing the Parent or a code ancestor where it was implemented and measured.
+A refuted Parent continues only through a different mechanism, under mechanism
+identities other than the ones it tested, or through a substantive intervention
+on the obstacle its result showed; extending or retuning the refuted mechanism
+is refused. A Parent gets one numeric retune, and a retune never follows a
+retune. The Child keeps its Parent, the Parent's recorded result and the
+declared change. A `recovery` position applies only to a technical failure that
+left the mechanism untested. Read `docs/exploration-windows.md` for exact fields,
+counting and boundary handshakes.
 
 There is no persistent human brief. Derive your direction from `global_objective`
 and the lineage's accumulated evidence, and never invent placeholder human guidance.
@@ -90,8 +105,10 @@ Before each improvement determine whether evidence supports a specific testable
 change. Otherwise perform Iterative Review using B1/B3 basis, adoptions and
 deviations. Literature origin is not permission to continue. There is no
 literature-specific follow-up count; preserve the ticket's `continuation` in the
-intent and use the shared 20-position window. Stop an unsupported adjustment; a refuted prediction ends that hypothesis, not the scored code, and a new method that has not yet worked is a development question.
-Continue/stop the existing research_state approach.
+intent and use the shared 20-position window. Drop an unsupported adjustment. A
+refuted prediction ends that intervention's hypothesis, not its approach and not
+the scored code; a new method that has not yet worked is a development question.
+Continue, suspend or end existing research_state approaches as described below.
 Recovery is different: it repairs a technical failure that left the mechanism
 untested, never a refuted mechanism. Trusted code binds the original intent and
 signature, with at most two recovery registrations per failed original node.
@@ -140,12 +157,45 @@ follow-ups that evidence supports first; each still needs a testable
 `continuation`, and without direct evidence perform a review first.
 
 A low first score, or a node below the Anchor bar, does not end the route alone.
-End an externally introduced route only with a transition `stop_basis` whose
-`category` is `hard_constraint_unsatisfiable`, `core_mechanism_refuted`,
-`goal_completed` or `no_supported_adjustment`, citing `evidence_node_ids`. Ending
+Ending a route, as for any approach, needs a scoped `stop_basis` (below). Ending
 the route or completing its goal releases unused reservations, and so does closing
 the window. Further investment after the reservations needs new evidence. Recovery
 is counted separately.
+
+### One experiment, one frozen intervention
+
+Each Child tests one frozen intervention: its bound Research Intent, parameters,
+observables, falsifier and evaluation profile are never rewritten after binding.
+Its result is one of four outcomes, recorded separately and never substituted for
+one another: a technical failure (the mechanism never ran; `recovery` repairs it),
+insufficient evidence (`inconclusive`), no score improvement (a score result, not
+a refutation), and a refuted mechanism (it ran and the evidence contradicts it).
+A refuted intervention ends that intervention's prediction. It does not end its
+approach or goal, and does not bar its node's code as a Parent; the result can
+ground the next, better-informed experiment. Do not answer a failed result by
+retuning numbers until something passes, by choosing the favorable seeds or
+tasks, or by retrying the same refuted hypothesis under another name.
+
+For multi-step research an approach may record `contingent_followups`: each gives
+the `trigger` observation, the different `next_mechanism` it would make worth
+testing, the `expected_observable` and the `stop_condition`. They are candidates,
+not authorizations, and nothing runs from them automatically. When results
+arrive, check the trigger against the actual evidence and plan the follow-up as a
+new position with its own continuation and Intent.
+
+Ending a whole direction needs evidence of the direction's own scope. Every
+`ended` transition of an approach or a goal carries `stop_basis` with a
+`category`, known `evidence_node_ids`, a `reason`, and a `scope` explaining why
+that evidence covers the approach's or goal's core hypothesis, not only the
+interventions tested. The categories are `core_mechanism_refuted`,
+`hard_constraint_unsatisfiable` and `no_supported_adjustment` (no testable next
+change remains), plus for an approach `goal_completed`, which needs its goal
+answered or achieved. `core_mechanism_refuted` needs a cited node where the
+mechanism ran and the evidence contradicts it: a refuted result, or a
+counterexample at the direct-behavior, downstream-behavior or contribution layer.
+A low score, a technical failure or one Child's falsifier is not that. Never
+widen one experiment's falsifier into a verdict on the whole route. Suspend or
+block a route that is waiting instead of ending it.
 
 ## What to do
 
@@ -155,16 +205,28 @@ is counted separately.
    evidence actually supports.
 2. Write `policy_summary`: what you are investigating this round and why the
    evidence points there. Cite nodes and clusters.
-3. Fill up to one portfolio position per available slot; fewer or none can be appropriate. The prior is half structural
-   methodology research, a quarter probe or ablation, a quarter conservative
-   evidence-backed improvement. Depart from it freely when the evidence says so,
-   and record the reason in `allocation_rationale`.
-4. When stale contribution evidence exists, a probe within the window on that specific
-   mechanism or interaction, on the appropriate Parent and profile, is useful. It is
-   advice: it never blocks the last positions or an early window end. An unrelated
-   ablation does not fill the gap. If a window node clearly beats the Anchor, you may
-   end the window early with `window_end` so the selector can adopt it. Positive, negative and no-material-effect
-   conclusions can all be informative. Do not infer validity from a ticket label.
+3. Fill up to one portfolio position per available slot; fewer or none can be
+   appropriate. There is no target mix of experiment types: a round may be all
+   improve and need no ablation. Each position's `kind` says what it is; a legacy
+   `role` label is ignored. Say in `allocation_rationale` why these positions
+   follow from the evidence.
+4. Schedule an ablation, or a position with `intervention_direction: validate`,
+   only to answer a stated question: separating competing explanations, verifying
+   a retained component's contribution, or attributing an interaction. Give it
+   `ablation_basis`: the `question`, the `evidence_gap` saying why existing
+   evidence does not answer it (citing `evidence_node_ids`), and the
+   `decision_effect`, which decision its result changes. Do not repeat an ablation
+   that applicable evidence already answers: a probe whose every target already
+   has applicable contribution evidence on that Parent (`catalog.contribution_gaps`)
+   is refused. When stale contribution evidence exists, a probe within the window on
+   that specific mechanism or interaction, on the appropriate Parent and profile, is
+   useful. It is advice, not a per-round quota: it never blocks the last positions or
+   an early window end. An unrelated ablation does not fill the gap. Where
+   contribution evidence is missing, the contribution stays undetermined; never
+   call it established to avoid an ablation. If a window node clearly beats the
+   Anchor, you may end the window early with `window_end` so the selector can adopt
+   it. Positive, negative and no-material-effect conclusions can all be
+   informative. Do not infer validity from a ticket label.
 5. Record the Round Injection disposition with a reason. An injection is
    advisory for one round and never reserves a position by itself.
 
@@ -210,7 +272,8 @@ with an acceptable outcome. A goal answered by a counterexample cannot unlock a
 route requiring support. References provide context without a gate.
 
 Use transitions with reasons to continue, suspend or end approaches and to answer
-questions or achieve performance goals. Completion cites each current criterion,
+questions or achieve performance goals; ending one needs the scoped `stop_basis`
+above. Completion cites each current criterion,
 source node and evidence layer; performance requires matched measured scores.
 Counterexamples can answer questions but cannot achieve a performance target.
 Revised criteria reopen a goal and preserve its history; component success or

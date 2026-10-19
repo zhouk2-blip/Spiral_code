@@ -86,7 +86,8 @@ class ReservationTest(unittest.TestCase):
 
         stop = {'id': ROUTE, 'status': 'ended', 'reason': 'The decoder cannot meet the memory limit.',
                 'stop_basis': {'category': 'hard_constraint_unsatisfiable', 'evidence_node_ids': [first],
-                               'reason': 'Peak memory exceeds the frozen node limit on every seed.'}}
+                               'reason': 'Peak memory exceeds the frozen node limit on every seed.',
+                               'scope': 'Every decoder this route can load needs more memory than the node limit.'}}
         self.w.batch(self.policy(route=None, transitions=[stop]))
         self.assertEqual(self.window()['reserved_followups'][ROUTE]['status'], 'released')
         self.assertEqual(self.window()['remaining'], 20 - self.window()['used'])
@@ -103,7 +104,8 @@ class ReservationTest(unittest.TestCase):
         self.assertEqual(window['remaining'], 20 - window['used'] - window['outstanding'])
         stop = {'id': ROUTE, 'status': 'ended', 'reason': 'The decoder cannot meet the memory limit.',
                 'stop_basis': {'category': 'hard_constraint_unsatisfiable', 'evidence_node_ids': [first],
-                               'reason': 'Peak memory exceeds the frozen node limit on every seed.'}}
+                               'reason': 'Peak memory exceeds the frozen node limit on every seed.',
+                               'scope': 'Every decoder this route can load needs more memory than the node limit.'}}
         self.w.batch(self.policy(route=None, transitions=[stop]))
         window = self.window()
         self.assertEqual(window['reserved_followups'][ROUTE],
@@ -134,7 +136,7 @@ class ReservationTest(unittest.TestCase):
         self.w.batch(self.policy([first]))  # a weak intermediate continues with its continuation
         policy = self.policy([first])
         policy['portfolio'][0]['continuation']['hard_constraints_satisfied'] = False
-        with self.assertRaisesRegex(campaign.CampaignError, 'stop a route'):
+        with self.assertRaisesRegex(campaign.CampaignError, 'no testable adjustment'):
             campaign.plan(self.w.snapshot, self.w.view, policy)
         self.w.view['nodes'][first]['mechanism_result'] = 'refuted'
         campaign.plan(self.w.snapshot, self.w.view, self.policy([first]))   # a refuted prediction may still be built on
@@ -147,10 +149,13 @@ class ReservationTest(unittest.TestCase):
         route = dict(research_fixture.approach(ROUTE), external_introduction=introduction())
         research.store.update({'goals': [research_fixture.goal()], 'approaches': [route]}, research.evidence, 'v-test')
         ending = {'id': ROUTE, 'status': 'ended', 'reason': 'The first score was low.'}
-        with self.assertRaisesRegex(ProtocolError, 'low score alone'):
+        with self.assertRaisesRegex(ProtocolError, 'a low score'):
             research.store.update({'transitions': [ending]}, research.evidence, 'v-test')
         ending['stop_basis'] = {'category': 'core_mechanism_refuted', 'evidence_node_ids': ['n-aaaaaaaaaaaa'],
                                 'reason': 'The decoder change produced no validity gain under matched controls.'}
+        with self.assertRaisesRegex(ProtocolError, 'scope'):
+            research.store.update({'transitions': [ending]}, research.evidence, 'v-test')
+        ending['stop_basis']['scope'] = 'Validity did not move for the decoder itself, which every follow-up reuses.'
         state = research.store.update({'transitions': [ending]}, research.evidence, 'v-test')
         self.assertEqual(state['approaches'][ROUTE]['stop_basis']['category'], 'core_mechanism_refuted')
 

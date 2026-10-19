@@ -483,6 +483,7 @@ class CampaignStateMachineTest(unittest.TestCase):
         self.assertEqual(len(settings["confirmation_seeds"]), 3)
         self.assertEqual(settings["oracle_budget_per_task"], 300)
         self.assertNotIn('recovery_attempt_limit', settings)
+        self.assertNotIn('deep_research_default_role_weights', settings, 'Depth has no experiment-type mix')
 
     def test_legacy_recovery_setting_is_preserved_on_normalization(self) -> None:
         for limit in (0, 1, 2):
@@ -494,6 +495,15 @@ class CampaignStateMachineTest(unittest.TestCase):
                 self.assertEqual(frozen['recovery_attempt_limit'], limit)
                 self.assertEqual(campaign.normalize_settings(frozen), frozen)
                 self.assertEqual(campaign.settings_hash(campaign.normalize_settings(frozen)), campaign.settings_hash(frozen))
+
+    def test_a_frozen_experiment_type_mix_is_kept_and_ignored(self) -> None:
+        # Frozen SPIRAL2 settings still carry the retired 50/25/25 prior; its hash must not move.
+        weights = {'structural': 0.5, 'probe_or_ablation': 0.25, 'conservative': 0.25}
+        frozen = campaign.normalize_settings(fixtures.settings(deep_research_default_role_weights=weights))
+        self.assertEqual(frozen['deep_research_default_role_weights'], weights)
+        self.assertEqual(campaign.settings_hash(campaign.normalize_settings(frozen)), campaign.settings_hash(frozen))
+        # It no longer has to sum to one, because nothing reads it.
+        campaign.normalize_settings(fixtures.settings(deep_research_default_role_weights=dict(weights, structural=0.9)))
 
 
 if __name__ == "__main__":

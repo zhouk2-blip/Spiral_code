@@ -127,6 +127,22 @@ def bottleneck_review(node_id):
             'portfolio_positions': [1]}]}
 
 
+def ablation_basis(*evidence_node_ids):
+    return {'question': 'Does the information-gain term carry the acquisition gain on this Parent?',
+            'evidence_gap': 'No matched removal of the term exists on this Parent composition.',
+            'decision_effect': 'A null removal drops the term from the next Anchor; a loss keeps it.',
+            'evidence_node_ids': list(evidence_node_ids)}
+
+
+def mechanism_change(relation='obstacle_intervention', *inherited):
+    return {'relation': relation,
+            'parent_mechanism': 'Temperature-scaled proposals drawn independently for each batch slot.',
+            'child_mechanism': 'A determinantal batch selector that rejects correlated proposals.',
+            'distinction': 'It changes how a batch is chosen, not the proposal temperature or any other number.',
+            'inherited_capabilities': [{'capability': 'Calibrated proposal scores', 'evidence_node_ids': [node]}
+                                       for node in inherited]}
+
+
 def analysis(node_id: str, *, result: str = "confirmed", observables: Sequence[str] = ("acquisition_entropy",)) -> dict[str, Any]:
     return {
         "node_id": node_id,
@@ -514,18 +530,17 @@ class Campaign:
             "portfolio": [
                 {
                     "kind": "improve",
-                    "role": "structural",
                     "parent_node_id": anchor,
                     "objective": "replace the acquisition rule with an information-gain criterion",
                 },
                 {
                     "kind": "ablation",
-                    "role": "probe_or_ablation",
                     "parent_node_id": anchor,
                     "objective": "remove the information-gain term to measure its contribution",
+                    "ablation_basis": ablation_basis(),
                 },
             ],
-            "allocation_rationale": "one structural probe and one contribution ablation fill both slots",
+            "allocation_rationale": "the acquisition change and the open contribution question fill both slots",
             "injection_disposition": {"status": "none_active", "reason": "no injection is active"},
         }
         payload.update(overrides)

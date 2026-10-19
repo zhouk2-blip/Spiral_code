@@ -59,16 +59,71 @@ in the two-attempt audit allowance.
 
 ## Continuation and Iterative Review
 
+Any node of the selected lineage in the current profile epoch whose Search Seed
+evaluation and Analyze are complete may be a Parent. A score below the Anchor,
+Anchor ineligibility and a performance task regression do not bar it; the Child is
+evaluated on its own receipts, task isolation and resources like any other.
+
 A position whose Parent is not the formal Anchor requires `continuation`:
 `result_node_ids` (including that Parent), `interpretation`, `unresolved_obstacle`,
 `change`, `expected_observable`, `falsifier`, `constraint_basis` (why the hard
-constraints can be met; a boolean claim is not evidence), `testable_adjustment: true`
-and `hard_constraints_satisfied: true`. The falsifier must say what would refute the
-adjustment or stop the route. No new testable adjustment or an unsatisfiable hard
-constraint ends the route; a refuted mechanism ends its prediction, and its node may
-still be continued through a new continuation. Update the existing approaches;
-do not invent a parallel route registry. Continuing an experiment does not confer
-formal Anchor eligibility.
+constraints can be met; a boolean claim is not evidence), `testable_adjustment: true`,
+`hard_constraints_satisfied: true` and `mechanism_change`:
+
+| field | meaning |
+| --- | --- |
+| `relation` | `different_mechanism`, `obstacle_intervention`, `extends_parent_mechanism` or `parameter_adjustment` |
+| `parent_mechanism`, `child_mechanism` | what the Parent tested and what the Child tests |
+| `distinction` | why this is not the Parent's mechanism renamed or numerically retuned |
+| `inherited_capabilities` | what the Child relies on, each citing the Parent or a code ancestor where it was implemented and measured |
+
+The falsifier says what would refute this adjustment; it is not a rule for ending
+the route. Trusted code checks, at planning:
+
+- A refuted Parent admits only `different_mechanism` or `obstacle_intervention`.
+  A `different_mechanism` whose `mechanism_ids` are only identities the Parent
+  tested is refused: a new name is not a new mechanism.
+- A Parent gets one `parameter_adjustment` (across windows, pending tickets and the
+  same portfolio), and a retune never takes a retune as its Parent.
+- An inherited capability cites the Parent or its code ancestry, never a node whose
+  mechanism did not execute or was not analyzed.
+- The ticket records the Parent's result at planning time as `continuation_parent`
+  (mechanism result, technical failure, eligibility, means, mechanism identities,
+  signature and the Parent's own relation), so the Child keeps the original
+  conclusion with its Parent and declared change.
+
+At binding, a `different_mechanism` intent may not repeat the Parent's
+`mechanism_signature`, and an improve ticket without a frozen
+`intervention_direction` may not bind `remove` or `validate`. Analyze audits the
+declared change against the implementation.
+
+A continuation with no testable adjustment or unsatisfiable hard constraints is
+refused for that position. Ending the approach itself needs a scoped `stop_basis`
+(below). Update the existing approaches; do not invent a parallel route registry.
+Continuing an experiment does not confer formal Anchor eligibility.
+
+## Interventions and directions
+
+Each Child tests one frozen intervention. Technical failure, insufficient
+evidence, no score improvement and a refuted mechanism are recorded separately and
+never stand in for one another. A refuted intervention ends that prediction, not
+its approach or goal.
+
+An approach may record `contingent_followups` (`trigger`, `next_mechanism`,
+`expected_observable`, `stop_condition`). They are candidates for a multi-step
+plan and authorize nothing; Search Policy checks the trigger against actual results
+and plans each follow-up as a new position with its own continuation and Intent.
+
+Every `ended` transition of an approach or goal carries `stop_basis`: `category`,
+known `evidence_node_ids`, `reason` and `scope` (why the evidence covers the
+direction, not only the interventions tested). Categories are
+`core_mechanism_refuted`, which needs a cited node where the mechanism ran and the
+evidence contradicts it (a refuted result, or a direct-behavior,
+downstream-behavior or contribution counterexample, without an execution
+counterexample); `hard_constraint_unsatisfiable`; `no_supported_adjustment`; and
+for an approach `goal_completed`, which needs its goal answered or achieved in
+the same or an earlier update. Goals end only on the first three. Suspension and
+blocking need only a reason. Historical endings are not re-validated.
 
 Before improving, ask whether evidence supports a concrete change. If not,
 perform Iterative Review before proposing the next experiment. Retain B1/B3:
@@ -82,9 +137,19 @@ budget govern bounded iteration.
 `close-round` still analyzes, curates and accounts for a batch, but neither selects
 an Anchor nor replenishes the window. Stale contribution evidence suggests a
 relevant ablation/contribution attempt in the window; the context reports it as
-`ablation_required`/`ablation_satisfied`. It is advice: it never holds the last
-positions or blocks an early window end. An analyzed failed attempt counts as an attempt,
-not as evidence of contribution; its scientific uncertainty remains explicit.
+`ablation_required`/`ablation_satisfied`. It is advice for that specific gap, not a
+per-round quota: it never holds the last positions or blocks an early window end.
+An analyzed failed attempt counts as an attempt, not as evidence of contribution;
+its scientific uncertainty remains explicit.
+
+There is no target mix of experiment types; a round may hold no ablation. A
+position of kind `ablation`, or with `intervention_direction: validate`, carries
+`ablation_basis`: `question`, `evidence_gap`, `decision_effect` and known
+`evidence_node_ids`. With a catalog, such a probe is refused when every target
+already has applicable contribution evidence on that Parent
+(`catalog.answered_contribution`, built on `contribution_status`); a target
+without it keeps the question open. A ticket's `role` is its kind; a legacy
+role label from the retired 50/25/25 prior is ignored.
 
 At a closed batch boundary Search Policy can return an empty portfolio with
 `window_end`: `reason` (`evidence_sufficient` or `no_supported_routes`),

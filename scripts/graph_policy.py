@@ -265,7 +265,6 @@ def _plan_locked(paths, answered):
                 evidence_view=view,
                 active_round_injection=snapshot.get("active_injection"),
                 execution_slot_count=snapshot["settings"]["execution_slot_count"],
-                role_weights=snapshot["settings"]["deep_research_default_role_weights"],
                 open_profile_epoch=not epoch or reopen,
                 plan_obstacles=[{'ticket_id': t['ticket_id'], 'parent_node_id': t.get('parent_node_id'),
                                  'approach_id': t.get('approach_id'), 'objective': t.get('objective'),
@@ -290,6 +289,15 @@ def _plan_locked(paths, answered):
                             raise ProtocolError('unknown mechanism reference in portfolio')
                         mids.extend(resolved or [reference])
                     position['mechanism_ids'] = sorted(set(mids))
+                for index, position in enumerate(decision['portfolio'], 1):
+                    if not exploration.contribution_probe(position) or not position.get('mechanism_ids'):
+                        continue
+                    answered = catalog.answered_contribution(release, position['parent_node_id'], position['mechanism_ids'])
+                    if answered:
+                        raise ProtocolError(
+                            f'portfolio position {index} repeats a contribution question that applicable evidence '
+                            f'on this Parent already answers ({", ".join(answered)}); an ablation needs a question '
+                            'existing evidence does not answer, and a missing answer stays undetermined')
                 research_state = research_store.update(decision.get('research_updates', {}),
                     release['entries'], release['version'], persist=False, findings=release.get('handoffs', {}))
             if not decision['portfolio'] and epoch.get('baselined'):
@@ -1291,6 +1299,13 @@ def _catalog_intent(paths, ticket, intent):
         intent['direction'] = ticket['intervention_direction']
     elif ticket['kind'] == 'ablation':
         intent.setdefault('direction', 'remove')
+    elif (ticket['kind'] == 'improve' and ticket.get('stage') == 'research_in_depth'
+          and intent.get('direction') in {'remove', 'validate'}):
+        # Search Policy schedules contribution probes; improve carries out the
+        # frozen improvement and does not turn itself into one.
+        raise ProtocolError('an improve ticket carries out its frozen improvement and does not become a removal '
+                            'or validation probe; if the evidence calls for one, return a plan obstacle '
+                            '(requires_scope_change) so Search Policy can schedule it')
     catalog.check_revisit(release, {**ticket, 'mechanism_ids': mids}, intent)
     return intent
 

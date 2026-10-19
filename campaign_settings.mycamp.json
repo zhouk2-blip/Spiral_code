@@ -51,10 +51,5 @@
   "research_in_depth_timeout_multiplier": 2.0,
   "node_timeout_grace_seconds": 900,
 
-  "deep_research_default_role_weights": {
-    "structural": 0.5,
-    "probe_or_ablation": 0.25,
-    "conservative": 0.25
-  },
   "deep_research_soft_round_budget": 40
 }

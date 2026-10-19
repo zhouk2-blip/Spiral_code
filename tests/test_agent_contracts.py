@@ -303,6 +303,23 @@ class LiteratureContractTest(unittest.TestCase):
         with self.assertRaisesRegex(ProtocolError, 'frozen continuation'):
             agents.validate('improve', payload, self.context)
 
+    def test_a_registered_different_mechanism_is_not_the_parents_renamed(self):
+        from tests.test_exploration_windows import ExplorationWindowTest
+        continuation = ExplorationWindowTest.continuation(self, self.parent, 'different_mechanism')
+        payload = fixtures.intent(used_evidence_node_ids=[self.parent], continuation=continuation)
+        self.context.update(continuation=continuation,
+                            parent_intent={'mechanism_signature': payload['mechanism_signature'].upper() + '.'})
+        with self.assertRaisesRegex(ProtocolError, "repeats its Parent's mechanism_signature"):
+            agents.validate('improve', payload, self.context)
+        # An obstacle intervention may keep the mechanism it repairs.
+        continuation['mechanism_change']['relation'] = 'obstacle_intervention'
+        payload['continuation'] = continuation
+        agents.validate('improve', payload, self.context)
+        self.context['parent_intent'] = {'mechanism_signature': 'temperature-scaled independent proposals'}
+        continuation['mechanism_change']['relation'] = 'different_mechanism'
+        payload['continuation'] = continuation
+        agents.validate('improve', payload, self.context)
+
     def test_old_records_remain_schema_valid_and_summaries_preserve_adoptions(self):
         intent = fixtures.intent()
         for key in ('basis', 'adoptions', 'internal_evidence_reason'):

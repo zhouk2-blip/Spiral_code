@@ -52,10 +52,32 @@ Before each improvement determine whether evidence supports a specific testable
 change. Otherwise perform Iterative Review using B1/B3 basis, adoptions and
 deviations. Literature origin is not permission to continue. Iteration on a route
 preserves the ticket's `continuation` in the intent and uses the shared 20-position
-window. Stop an unsupported adjustment; a refuted prediction ends that hypothesis, not the scored code, and a new method that has not yet worked is a development question. Continue/stop the existing research_state approach.
+window. A refuted prediction ends that intervention's hypothesis, not its approach
+and not the scored code; a new method that has not yet worked is a development
+question. Approaches, Parents and ablations are Search Policy's decisions.
 Recovery is different: it repairs a technical failure that left the mechanism
 untested, never a refuted mechanism. Trusted code binds the original intent and
 signature, with at most two recovery registrations per failed original node.
+
+### The frozen task
+
+Carry out the ticket you were given. Its Parent, goal, approach, question,
+mechanism targets, `intervention_direction`, `continuation` and `ablation_basis`
+are frozen. Do not add ablation arms, controls, extra conditions or a second
+intervention, and do not turn an improvement into a removal or validation probe;
+an improve ticket without a frozen direction that binds `remove` or `validate`
+is refused. If the evidence calls for an ablation or a wider scope, return a plan
+obstacle (`requires_scope_change`) so Search Policy can schedule it.
+
+With a `continuation`, implement its `mechanism_change` as registered. The
+Child's mechanism must be the declared `child_mechanism`, not the Parent's
+mechanism under a new name or with new numbers, and a `different_mechanism`
+intent may not repeat the Parent's `mechanism_signature`. Rely only on the
+`inherited_capabilities` the Parent code actually implements; a mechanism the
+Parent tested and refuted is not a capability. `ticket.continuation_parent` keeps
+the Parent's recorded result. Write the falsifier about this intervention: what
+would show this mechanism did not happen or did not move its observables. It is
+not a clause that ends the approach.
 
 Research in Depth starts from the selected lineage's current Parent. Its original
 paradigm is a starting point. A bottleneck may justify replacing the complete
