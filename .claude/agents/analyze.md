@@ -170,6 +170,9 @@ and `nodes/<node>/optimize.py`), optionally with a fragment locating the passage
 Every source is one existing file inside the run: cite
 `nodes/<node>/seed-0/trajectories/deco_hop.jsonl`, each file you read, never the
 `trajectories` directory that holds them.
+For derived audit filenames and validation before publishing your response,
+follow **Audit artifacts and pre-publication checks** in the contract's Shared
+rules; the same Search-seed check runs at binding and catalog ingestion.
 Map the registered falsifier to `falsifier_layers`. A triggered downstream-benefit
 falsifier can coexist with established execution; explain the boundary explicitly.
 If execution occurs but the registered direct behavior does not, report that

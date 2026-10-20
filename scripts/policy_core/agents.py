@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from . import literature
+from .catalog import check_search_source
 
 from . import (
     ProtocolError,
@@ -239,6 +240,7 @@ def _check_cited_sources(kind: str, payload: Mapping[str, Any], root: Path | str
     root = Path(root).resolve()
     records = [payload if key is None else payload.get(key)
                for key in _EVIDENCE_SUBTREES.get(kind, ())]
+    search_seeds = read_json(root / 'policy/snapshot.json', {}).get('settings', {}).get('search_seeds')
     # An Analyze report is bound before the recording that publishes its own
     # node: the node record, the candidate archive and the replicas all appear
     # at ``record``, after this check. Its own evidence is therefore taken on
@@ -247,11 +249,20 @@ def _check_cited_sources(kind: str, payload: Mapping[str, Any], root: Path | str
     own = str(payload.get('node_id') or '') if kind == 'analysis_report' else ''
     for source in sorted(cited_sources(records)):
         relative = source.split('#', 1)[0]
+        path = (root / relative).resolve()
+        if not path.is_relative_to(root):
+            raise AgentContractError(f'cited source {source} is not a file inside the run')
+        if search_seeds is not None:
+            try:
+                check_search_source(path, root / 'policy', search_seeds)
+            except ProtocolError as exc:
+                raise AgentContractError(str(exc)) from exc
+        # Only file existence is deferred for this node; its seed scope and
+        # run boundary must already be valid before the response is recorded.
         if own and (relative == f'policy/nodes/{own}.json'
                     or relative.startswith((f'nodes/{own}/', f'policy/replicas/{own}/'))):
             continue
-        path = (root / relative).resolve()
-        if not path.is_relative_to(root) or not path.is_file():
+        if not path.is_file():
             raise AgentContractError(
                 f'cited source {source} is not a file inside the run; cite each evidence file '
                 'itself, never a directory and nothing outside the run')

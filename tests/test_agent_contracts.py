@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from typing import Any, Sequence
 
-from scripts.policy_core import ProtocolError, agents, campaign, contexts, literature, validate_payload
+from scripts.policy_core import ProtocolError, agents, campaign, contexts, literature, validate_payload, write_json
 from scripts.policy_core.agents import AgentContractError, PendingAgentDecision
 from tests import fixtures
 
@@ -479,6 +479,41 @@ class CitedSourceContractTest(unittest.TestCase):
                 self.assertTrue(self._validate(self._analysis([source])))
         with self.assertRaises(AgentContractError):
             self._validate(self._analysis([f"nodes/{self.parent_id}/seed-0/logs"]))
+
+    def test_search_audits_validate_and_other_seeds_fail_before_binding(self) -> None:
+        write_json(self.run / 'policy/snapshot.json', {'settings': {'search_seeds': [0, 1, 2]}})
+        for seed in (0, 1, 2, 20, 99):
+            source = f'policy/scratch/ticket/seed-{seed}-task.json'
+            write_json(self.run / source, {'seed': seed})
+            with self.subTest(seed=seed):
+                if seed in (0, 1, 2):
+                    self.assertTrue(self._validate(self._analysis([source])))
+                else:
+                    with self.assertRaisesRegex(AgentContractError, 'confirmation evidence is excluded'):
+                        self._validate(self._analysis([source]))
+
+    def test_own_unpublished_evidence_still_requires_a_search_seed(self) -> None:
+        write_json(self.run / 'policy/snapshot.json', {'settings': {'search_seeds': [0, 1, 2]}})
+        for source in (f'nodes/{self.node_id}/seed-99/summary.json',
+                       f'policy/replicas/{self.node_id}/seed-99.json'):
+            with self.subTest(source=source):
+                with self.assertRaisesRegex(AgentContractError, 'confirmation evidence is excluded'):
+                    self._validate(self._analysis([source]))
+
+    def test_curate_seed_sources_are_checked_in_both_modes(self) -> None:
+        write_json(self.run / 'policy/snapshot.json', {'settings': {'search_seeds': [0, 1, 2]}})
+        source = 'policy/scratch/ticket/seed-99-task.json'
+        write_json(self.run / source, {})
+        review = {'reason': 'Check seed scope before the close is frozen.',
+                  'coverage': {'nodes': {self.node_id: {
+                      'status': 'interpreted', 'gaps': [], 'reason': 'Fixture source.',
+                      'sources': [source]}}}}
+        report = {**fixtures.curate_report('calibrated surrogate variance'), 'catalog_review': review}
+        for mode, payload in ((None, report), ('historical_review', review)):
+            with self.subTest(mode=mode):
+                with self.assertRaisesRegex(AgentContractError, 'confirmation evidence is excluded'):
+                    agents.validate('curate', payload, agents.context_for('curate', mode=mode),
+                                    sources_root=self.run)
 
     def test_a_free_field_may_hold_anything_a_role_calls_a_source(self) -> None:
         """``prediction``, ``observed`` and a measured value carry no schema at all."""

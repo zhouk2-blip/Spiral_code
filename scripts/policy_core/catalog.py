@@ -36,6 +36,25 @@ class LedgerChanged(ProtocolError):
     """The ledger changed while a release was built; retry, nothing was wrong with the review."""
 
 
+def check_search_source(path: Path, policy: Path, search_seeds) -> None:
+    """Share the Search-seed boundary between response binding and ingestion.
+
+    A per-task scratch audit may carry its Search seed in its JSON filename.
+    This exception applies only to that filename, after resolving symlinks;
+    seed directories and replica records still require exact frozen-panel IDs.
+    """
+    path, policy = path.resolve(), policy.resolve()
+    allowed = {f'seed-{seed}{suffix}' for seed in search_seeds for suffix in ('', '.json')}
+    scratch_audit_name = (path.is_relative_to(policy / 'scratch') and path.suffix == '.json'
+        and any(path.name.startswith(f'seed-{seed}-') for seed in search_seeds))
+    parts = path.parts[:-1] if scratch_audit_name else path.parts
+    for part in parts:
+        if part.startswith('seed-') and part not in allowed:
+            raise ProtocolError(
+                'confirmation evidence is excluded from the research catalog: '
+                f'{path.relative_to(policy.parent)} has unsupported seed component {part!r}')
+
+
 def settings(policy: Path) -> dict[str, Any]:
     result = dict(DEFAULTS)
     repo = Path(policy).parents[2]
@@ -445,16 +464,12 @@ class CatalogStore:
             scientific_sources.extend(provenance.get('files', []))
             if provenance.get('path'):
                 scientific_sources.append(provenance['path'])
-        # Search evidence uses both archived seed directories and replica JSON
-        # filenames. Both forms must still name a seed in the frozen panel.
-        search_source_parts = {f'seed-{seed}{suffix}' for seed in search for suffix in ('', '.json')}
         for source in scientific_sources:
             relative = source.split('#', 1)[0]
             path = (self.policy.parent / relative).resolve()
             if not path.is_relative_to(self.policy.parent) or not path.is_file():
                 raise ProtocolError(f'missing or external catalog source {source}')
-            if any(part.startswith('seed-') and part not in search_source_parts for part in path.parts):
-                raise ProtocolError('confirmation evidence is excluded from the research catalog')
+            check_search_source(path, self.policy, search)
             if relative not in manifest:
                 manifest[relative] = sha256(path)
         for path, digest in initial_hashes.items():

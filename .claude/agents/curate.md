@@ -125,7 +125,10 @@ and contribution; claims carry prediction, observation, baseline, sources and
 reason. Every `sources` entry, in a claim and in a coverage, mechanism, family or
 composition record alike, is one existing file inside the run: cite
 `nodes/<node>/seed-0/trajectories/deco_hop.jsonl`, each file you read, never the
-`trajectories` directory that holds them. Distinguish no measurement, insufficient evidence and counterexample.
+`trajectories` directory that holds them. For derived audits and validation before
+publishing your response, follow **Audit artifacts and pre-publication checks**
+in the contract's Shared rules. Preserve valid historical audit paths and hashes.
+Distinguish no measurement, insufficient evidence and counterexample.
 Never classify an execution failure as a scientific refutation, and never make
 old evidence recent by reclassifying it.
 

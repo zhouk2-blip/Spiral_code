@@ -310,6 +310,31 @@ class AdvanceLoopTest(unittest.TestCase):
         finalize = next(i for i in operator.advance()['work'] if i['ticket_id'] == item['ticket_id'])
         self.assertEqual((finalize['kind'], finalize['step']), ('slot', 'finalize'))
 
+    def test_non_search_audit_returns_to_analyze_before_archive(self):
+        h = self.campaign()
+        operator = Operator(h)
+        asked = operator.drive_until(lambda r: any(i.get('role') == 'analyze' for i in r['work']))
+        item = next(i for i in asked['work'] if i.get('role') == 'analyze')
+        report = operator.ticket_answer(item, read_json(Path(item['request_path'])))
+        source = 'policy/scratch/ticket/seed-99-task.json'
+        write_json(h.paths.run / source, {'seed': 99})
+        report['evidence_interpretation'] = {
+            'claims': {'execution': {'status': 'supported', 'prediction': 'Fixture.',
+                'observed': 'Fixture.', 'baseline_type': 'code_parent',
+                'sources': [source], 'reason': 'Check rejection before archive.'}},
+            'interpretation_status': 'needs_review'}
+        write_json(Path(item['response_path']), report)
+        returned = next(i for i in operator.advance()['work'] if i['ticket_id'] == item['ticket_id'])
+        self.assertEqual((returned['id'], returned['kind']), (item['id'], 'agent'))
+        self.assertIn('confirmation evidence is excluded', returned['rejection'])
+        self.assertFalse((h.paths.root / 'recordings' / (item['ticket_id'] + '.json')).exists())
+        source = 'policy/scratch/ticket/seed-0-task.json'
+        write_json(h.paths.run / source, {'seed': 0})
+        report['evidence_interpretation']['claims']['execution']['sources'] = [source]
+        write_json(Path(item['response_path']), report)
+        finalize = next(i for i in operator.advance()['work'] if i['ticket_id'] == item['ticket_id'])
+        self.assertEqual((finalize['kind'], finalize['step']), ('slot', 'finalize'))
+
     def test_due_reviews_are_answered_in_turn_before_the_plan_and_a_refused_one_returns(self):
         h = self.campaign(managed=True)
         operator = Operator(h)

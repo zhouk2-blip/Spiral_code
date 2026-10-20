@@ -62,6 +62,12 @@ the `performed` steps, and the outer work:
 Each work item has a stable `id`; an item you already started comes back with
 the same id until it is done, so never dispatch an id twice.
 
+Before accepting a role response, require the contract's Shared rules
+**Audit artifacts and pre-publication checks**: the role validates its frozen
+request and cited Search files before atomically publishing the response.
+Binding checks file paths and seed scope before archive or round-close
+commitment; return a rejection to the same role under the same work id.
+
 - `kind: agent`: run `role` against `request_path` and write its JSON to
   `response_path`. A per-ticket item names `ticket_id`, `slot`, `phase` and the
   slot `reservation` (ticket and frozen stage profile). `rejection` holds the

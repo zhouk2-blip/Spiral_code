@@ -149,6 +149,51 @@ class CatalogTest(unittest.TestCase):
                     with self.assertRaisesRegex(ProtocolError, 'confirmation evidence is excluded'):
                         self.store.build(review)
 
+    def test_search_task_audits_are_hashed_without_rewriting_frozen_analysis(self):
+        review = self.reviewed()
+        sources = [f'policy/scratch/ticket/seed-{seed}-task.json'
+                   for seed in self.snapshot['settings']['search_seeds']]
+        for seed, source in enumerate(sources):
+            write_json(self.root.parent / source, {'seed': seed, 'task': 'a'})
+        # Reproduce round 50: Curate preserves the archived Analyze claims.
+        node_path = self.root / 'nodes/n-bbbbbbbbbbbb.json'
+        node = json.loads(node_path.read_text())
+        interpretation = review['interpretations'].pop('n-bbbbbbbbbbbb')
+        interpretation['claims']['execution']['sources'] = [s + '#measurements' for s in sources]
+        node['activation_evidence']['evidence_interpretation'] = interpretation
+        write_json(node_path, node)
+        before = node_path.read_bytes()
+        release = self.store.build(review)
+        for source in sources:
+            self.assertIn(source, release['source_manifest'])
+        self.store.publish(self.store.stage(release))
+        self.assertEqual(self.store.build()['version'], release['version'])
+        self.assertEqual(node_path.read_bytes(), before)
+
+    def test_task_audit_exception_preserves_seed_and_location_boundaries(self):
+        for source in (
+            'policy/scratch/ticket/seed-99-task.json',
+            'policy/scratch/ticket/seed-20-task.json',
+            'policy/scratch/seed-99/seed-0-task.json',
+            'policy/scratch/ticket/seed-0-task.txt',
+            'nodes/n-bbbbbbbbbbbb/seed-0-task.json',
+        ):
+            with self.subTest(source=source):
+                write_json(self.root.parent / source, {})
+                review = self.reviewed()
+                review['interpretations']['n-bbbbbbbbbbbb']['claims']['execution']['sources'] = [source]
+                with self.assertRaisesRegex(ProtocolError, 'confirmation evidence is excluded'):
+                    self.store.build(review)
+        # A friendly scratch alias must not hide a non-Search seed target.
+        target = self.root.parent / 'nodes/n-bbbbbbbbbbbb/seed-99/summary.json'
+        write_json(target, {})
+        alias = self.root / 'scratch/ticket/seed-0-alias.json'
+        alias.symlink_to(target)
+        review['interpretations']['n-bbbbbbbbbbbb']['claims']['execution']['sources'] = [
+            'policy/scratch/ticket/seed-0-alias.json']
+        with self.assertRaisesRegex(ProtocolError, 'confirmation evidence is excluded'):
+            self.store.build(review)
+
     def test_unexecuted_and_joint_interventions_do_not_establish_component_contribution(self):
         release = self.store.build(self.reviewed())
         entry = release['entries']['n-bbbbbbbbbbbb']

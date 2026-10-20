@@ -27,6 +27,19 @@ These bind every role.
    cite `nodes/N/seed-0/trajectories/deco_hop.jsonl`, each file you read, never
    `nodes/N/seed-0/trajectories`. A path outside the run is rejected, and so is a
    file that does not exist.
+   **Audit artifacts and pre-publication checks.** Create derived Search audits
+   under `policy/scratch/<ticket>/audit-seed-<N>-<task>.json`; record their task,
+   frozen Search seed and run-relative input files. Use the request's Search
+   panel and cite the underlying trajectory/log files alongside the audit.
+   Existing `seed-<N>-<task>.json` files remain valid inside `policy/scratch/`
+   when N belongs to that panel; preserve already cited files and their hashes.
+   Before atomically publishing a response, validate its exact frozen context
+   with `agents.validate(..., sources_root=<run directory>)`. Every declared
+   evidence path must pass the shared file and Search-seed checks. Analyze's
+   own future archive paths defer only existence, never seed scope.
+   A rejection returns to its author before archive or round-close commitment;
+   correct the unbound response at the same path. Preserve frozen reports and
+   report a genuine provenance gap rather than renaming evidence to evade a check.
 3. **One attributable intervention per Child.** A bundle of unrelated modifications is
    split into separate experiments. In Development your change is scoped to the
    active Layer; every other Layer and its declared interface stays frozen.
