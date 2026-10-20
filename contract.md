@@ -158,9 +158,9 @@ seed panel, or any evaluator internal.
   returns a valid decision or abstains, and deterministic validation accepts the
   decision or applies the deterministic fallback.
 - Research in Depth uses exploration windows of at most 20 registered improve/ablation
-nodes across all descendants. Batches obey only execution-slot capacity; there
-are no width, depth, route or experiment-type quotas, and no target mix of
-improve and ablation. Read `exploration_window` and existing
+nodes across all descendants. Ordinary rounds follow the **Round capacity** rule
+in `program.md` section 9. There are no per-Parent or per-route quotas.
+Read `exploration_window` and existing
 `research_state.approaches`. Any evaluated, analyzed node of the lineage in the
 current epoch may be a Parent, whatever its score or Anchor eligibility. A
 non-Anchor Parent requires structured `continuation`

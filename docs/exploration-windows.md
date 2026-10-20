@@ -13,9 +13,10 @@ Search Policy receives `exploration_window` with `used`, `outstanding` (position
 held by active break-in reservations) and `remaining` (twenty minus both), registered
 results and pending work, plus existing `research_state.approaches`. A released
 reservation shows `outstanding` 0: its positions are already back in `remaining`. It chooses
-width, depth, routes and stopping; there are no per-Parent or per-route quotas.
-Twenty nodes is a ceiling, not a target. Each batch is an ordinary round with at
-most `execution_slot_count` admitted tickets. A later batch can use an evaluated,
+depth, routes and stopping; there are no per-Parent or per-route quotas.
+Twenty nodes is a ceiling, not a target. Each ordinary round fills the current
+campaign's execution slots under `program.md` section 9's **Round capacity** rule.
+A later batch can use an evaluated,
 analyzed Parent; it cannot plan speculative descendants of unfinished work.
 
 `register_plan` reserves one position per distinct improve/ablation ticket ID,
@@ -142,8 +143,7 @@ per-round quota: it never holds the last positions or blocks an early window end
 An analyzed failed attempt counts as an attempt, not as evidence of contribution;
 its scientific uncertainty remains explicit.
 
-There is no target mix of experiment types; a round may hold no ablation. A
-position of kind `ablation`, or with `intervention_direction: validate`, carries
+A position of kind `ablation`, or with `intervention_direction: validate`, carries
 `ablation_basis`: `question`, `evidence_gap`, `decision_effect` and known
 `evidence_node_ids`. With a catalog, such a probe is refused when every target
 already has applicable contribution evidence on that Parent

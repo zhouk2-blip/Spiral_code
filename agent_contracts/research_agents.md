@@ -469,8 +469,9 @@ ignored: the ticket's role is its kind, so a label cannot turn an improve into a
 ablation.
 
 Research in Depth uses exploration windows of at most 20 registered improve/ablation
-nodes across all descendants. Batches obey only execution-slot capacity; there
-are no width, depth, route or experiment-type quotas. Read `exploration_window` and existing
+nodes across all descendants. Ordinary rounds follow the **Round capacity** rule
+in `program.md` section 9. There are no per-Parent or per-route quotas.
+Read `exploration_window` and existing
 `research_state.approaches`. Any node of the selected lineage in the current
 profile epoch with complete Search Seed evaluation and Analyze may be a Parent; a
 score below the Anchor, a node outside the Anchor shortlist or a performance task
@@ -532,9 +533,9 @@ objective and the selected lineage's accumulated evidence, and do not invent
 placeholder guidance. A human steers one round with a Round Injection, which you
 use or decline with a reason.
 
-Active capacity equals the Execution Slot count. There is no planning prior or
-target mix of experiment types: a round may be all improve and contain no
-ablation. `allocation_rationale` says why these positions follow from the evidence.
+Active capacity equals the current campaign's Execution Slot count; fill it with
+improve plans under `program.md`'s **Round capacity** rule. `allocation_rationale`
+explains each position's evidence and any permitted exception to filling the slots.
 
 An ablation, or a position with `intervention_direction: validate`, answers a
 stated question: separating competing explanations, verifying a retained

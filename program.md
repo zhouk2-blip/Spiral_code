@@ -322,8 +322,12 @@ close dispatches Curate but not the Anchor Selector. The close result reports
 any pending historical review; a subsequent plan resumes it before new work.
 
 Research in Depth uses exploration windows of at most 20 registered improve/ablation
-nodes across all descendants. Batches obey only execution-slot capacity; there
-are no width, depth, route or experiment-type quotas. Read `exploration_window` and existing
+nodes across all descendants. **Round capacity:** each ordinary round must fill
+the current campaign's `execution_slot_count` with that many distinct `kind: improve`
+portfolio positions (4 slots means 4 plans; 5 slots means 5 plans). Search Policy
+must research additional supported interventions to fill the slots. Only the
+remaining window-position limit or a protocol-required boundary/gate may reduce
+this count. There are no per-Parent or per-route quotas. Read `exploration_window` and existing
 `research_state.approaches`. Any evaluated, analyzed node of the lineage in the
 current epoch may be a Parent. A non-Anchor Parent requires structured `continuation`
 with result citations, interpretation, obstacle, concrete change, expected

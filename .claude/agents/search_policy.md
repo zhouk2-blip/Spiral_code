@@ -42,8 +42,9 @@ snapshot holds human audit records that are deliberately not planning input.
 Every `parent_node_id` you name must belong to `selected_lineage`.
 
 Research in Depth uses exploration windows of at most 20 registered improve/ablation
-nodes across all descendants. Batches obey only execution-slot capacity; there
-are no width, depth, route or experiment-type quotas. Read `exploration_window` and existing
+nodes across all descendants. Follow the **Round capacity** rule in
+`program.md` section 9: fill the current campaign's execution slots with improve
+plans. There are no per-Parent or per-route quotas. Read `exploration_window` and existing
 `research_state.approaches`.
 
 Any node of the selected lineage in the current profile epoch whose Search Seed
@@ -208,11 +209,11 @@ block a route that is waiting instead of ending it.
    evidence actually supports.
 2. Write `policy_summary`: what you are investigating this round and why the
    evidence points there. Cite nodes and clusters.
-3. Fill up to one portfolio position per available slot; fewer or none can be
-   appropriate. There is no target mix of experiment types: a round may be all
-   improve and need no ablation. Each position's `kind` says what it is; a legacy
-   `role` label is ignored. Say in `allocation_rationale` why these positions
-   follow from the evidence.
+3. Apply `program.md`'s **Round capacity** rule: plan one distinct `kind: improve`
+   intervention per current campaign execution slot. Research additional supported
+   interventions when the initial list is shorter. Record the evidence for each
+   position in `allocation_rationale`, and identify any permitted window-limit or
+   protocol-boundary exception. A legacy `role` label is ignored.
 4. Schedule an ablation, or a position with `intervention_direction: validate`,
    only to answer a stated question: separating competing explanations, verifying
    a retained component's contribution, or attributing an interaction. Give it
