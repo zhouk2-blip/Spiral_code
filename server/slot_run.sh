@@ -6,30 +6,23 @@
 # timeout, node timeout, CPU and memory — arrives from the frozen stage profile
 # recorded in the ticket file. This script holds no stage constants.
 set -euo pipefail
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 cd "$(git rev-parse --show-toplevel)"
 
 N="$1"; run_tag="$2"; seed="$3"; mode="${4:-}"; repo="$PWD"; WT=".worktrees/slot-$N"
 ticket_file=".slots/slot-$N.ticket.json"
-evaluator_py="$repo/.evaluator-venv/bin/python"
-[ -x "$evaluator_py" ] || { echo "slot_run: missing Evaluator venv" >&2; exit 1; }
-"$evaluator_py" -B server/slot_receipts.py check --slot "$N" --run-tag "$run_tag" --seed "$seed" --ready >/dev/null
+require_evaluator slot_run
+fields="$("$evaluator_py" -B server/slot_receipts.py check --slot "$N" --run-tag "$run_tag" --seed "$seed" --ready \
+  --fields stage_profile.suggestion_batch_size stage_profile.task_timeout_seconds \
+    stage_profile.prepare_timeout_seconds stage_profile.node_timeout_seconds stage_profile.cpu_cores \
+    stage_profile.memory_mb stage_profile.oracle_budget_per_task stage_profile.gpu_count \
+    ticket.ticket_id stage_profile.stage)"
+mapfile -t profile <<< "$fields"
 candidate_staging="$WT/runs/staging"
 candidate_py="$candidate_staging/.venv/bin/python"
 [ -s "$WT/optimize.py" ] || { echo "slot_run: missing optimize.py" >&2; exit 1; }
 [ -x "$candidate_py" ] || { echo "slot_run: missing Candidate venv" >&2; exit 1; }
 [ -s "$ticket_file" ] || { echo "slot_run: missing reserved ticket" >&2; exit 1; }
-
-mapfile -t profile < <("$evaluator_py" -c '
-import json, sys
-payload = json.load(open(sys.argv[1]))
-p = payload["stage_profile"]
-for key in ("suggestion_batch_size", "task_timeout_seconds", "prepare_timeout_seconds",
-            "node_timeout_seconds", "cpu_cores", "memory_mb", "oracle_budget_per_task",
-            "gpu_count"):
-    print(p[key])
-print(payload["ticket"]["ticket_id"])
-print(p["stage"])
-' "$ticket_file")
 batch="${profile[0]}"; task_timeout="${profile[1]}"; prepare_timeout="${profile[2]}"
 node_timeout="${profile[3]}"; cpu_cores="${profile[4]}"; memory_mb="${profile[5]}"
 budget="${profile[6]}"; gpu_count="${profile[7]}"; ticket_id="${profile[8]}"
@@ -39,9 +32,7 @@ staging="$candidate_staging/seed-$seed"
 [ "$mode" = --smoke ] && staging="$candidate_staging/smoke"
 mkdir -p "$staging" "$repo/.slots" "$repo/.candidate-cache"
 
-UV_BIN="$(command -v uv || true)"
-if [ -z "$UV_BIN" ] && [ -x "${HOME}/.local/bin/uv" ]; then UV_BIN="${HOME}/.local/bin/uv"; fi
-[ -n "$UV_BIN" ] || { echo "slot_run: uv is required" >&2; exit 1; }
+require_uv slot_run
 VIRTUAL_ENV="$candidate_staging/.venv" "$UV_BIN" pip freeze > "$candidate_staging/requirements.lock"
 # Use the same canonical representation as dependency resolution before hashing.
 "$evaluator_py" -c 'from pathlib import Path; from src.candidate.candidate_environment import normalize_lock; import sys; normalize_lock(Path(sys.argv[1]))' "$candidate_staging/requirements.lock"
@@ -49,13 +40,10 @@ VIRTUAL_ENV="$candidate_staging/.venv" "$UV_BIN" pip freeze > "$candidate_stagin
 base_wheelhouse="$repo/runs/$run_tag/wheelhouse"
 node_wheelhouse="$candidate_staging/wheelhouse"
 "$evaluator_py" src/candidate/wheelhouse.py verify "$base_wheelhouse" >/dev/null
-package_manifest_args=(--package-manifest "$base_wheelhouse/manifest.json")
-wheelhouse_args=("$base_wheelhouse")
 if [ -s "$node_wheelhouse/manifest.json" ]; then
   "$evaluator_py" src/candidate/wheelhouse.py verify "$node_wheelhouse" >/dev/null
-  package_manifest_args+=(--package-manifest "$node_wheelhouse/manifest.json")
-  wheelhouse_args+=("$node_wheelhouse")
 fi
+wheelhouse_args "$base_wheelhouse" "$node_wheelhouse"
 "$evaluator_py" src/candidate/wheelhouse.py verify-lock "$candidate_staging/requirements.lock" \
   "${wheelhouse_args[@]}" >/dev/null
 # Models and dependencies introduced relative to the code Parent must be

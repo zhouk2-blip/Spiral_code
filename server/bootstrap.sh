@@ -7,11 +7,10 @@
 # Execution Slot per assigned GPU. It holds no stage policy of its own: batch
 # sizes, seeds, and timeouts live in the settings artifact.
 set -euo pipefail
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 cd "$(git rev-parse --show-toplevel)"
 
-UV_BIN="$(command -v uv || true)"
-if [ -z "$UV_BIN" ] && [ -x "${HOME}/.local/bin/uv" ]; then UV_BIN="${HOME}/.local/bin/uv"; fi
-[ -n "$UV_BIN" ] || { echo "bootstrap: uv is required" >&2; exit 1; }
+require_uv bootstrap
 PYTHON_SPEC="3.10"
 TORCH_INDEX="${TORCH_INDEX_URL:-https://download.pytorch.org/whl/cu121}"
 

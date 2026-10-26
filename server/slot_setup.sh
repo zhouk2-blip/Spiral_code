@@ -5,35 +5,26 @@
 # A build worktree owns no execution hardware. The Execution Slot is claimed by
 # `graph_policy.py next` and released by `graph_policy.py record`.
 set -euo pipefail
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 cd "$(git rev-parse --show-toplevel)"
 
 N="$1"; run_tag="$2"; WT=".worktrees/slot-$N"; ticket_file=".slots/slot-$N.ticket.json"
-evaluator_py="$PWD/.evaluator-venv/bin/python"
-[ -x "$evaluator_py" ] || { echo "slot_setup: missing Evaluator venv" >&2; exit 1; }
+require_evaluator slot_setup
 [ ! -e "$WT" ] || { echo "slot_setup: occupied slot $N" >&2; exit 1; }
 [ -s "$ticket_file" ] || { echo "slot_setup: slot $N has no reserved ticket" >&2; exit 1; }
-"$evaluator_py" -B server/slot_receipts.py check --slot "$N" --run-tag "$run_tag" >/dev/null
-
-mapfile -t ticket < <("$evaluator_py" -c '
-import json, sys
-payload = json.load(open(sys.argv[1]))
-ticket = payload.get("ticket", payload)
-print(ticket["ticket_id"])
-print(ticket["kind"])
-print(ticket["lineage_id"])
-# A replication or baseline re-runs an existing node, so it inherits that
-# node source; every other kind branches from its Parent.
-print(ticket.get("node_id") or ticket.get("parent_node_id") or "")
-' "$ticket_file")
-ticket_id="${ticket[0]}"; kind="${ticket[1]}"; lineage="${ticket[2]}"; parent_node="${ticket[3]}"
+# A replication or baseline re-runs an existing node, so it inherits that node
+# source; every other kind branches from its Parent.
+fields="$("$evaluator_py" -B server/slot_receipts.py check --slot "$N" --run-tag "$run_tag" \
+  --fields ticket.ticket_id ticket.kind ticket.lineage_id 'ticket.node_id|ticket.parent_node_id')"
+mapfile -t ticket <<< "$fields"
+# A root draft has no parent; $(...) drops that trailing empty line.
+ticket_id="${ticket[0]}"; kind="${ticket[1]}"; lineage="${ticket[2]}"; parent_node="${ticket[3]:-}"
 if [ "$kind" = blueprint ]; then
   echo "slot_setup: Blueprint reads archived source; no worktree or environment is needed"
   exit 0
 fi
 
-UV_BIN="$(command -v uv || true)"
-if [ -z "$UV_BIN" ] && [ -x "${HOME}/.local/bin/uv" ]; then UV_BIN="${HOME}/.local/bin/uv"; fi
-[ -n "$UV_BIN" ] || { echo "slot_setup: uv is required" >&2; exit 1; }
+require_uv slot_setup
 
 framework_ref="agent/root"
 lock="runs/$run_tag/base.lock"
@@ -69,12 +60,7 @@ fi
 "$evaluator_py" src/candidate/wheelhouse.py verify "$base_wheelhouse" >/dev/null
 
 "$UV_BIN" venv --python 3.10 "$WT/runs/staging/.venv"
-install_args=(--quiet --no-index --find-links "$base_wheelhouse/index")
-wheelhouse_args=("$base_wheelhouse")
-if [ -s "$node_wheelhouse/manifest.json" ]; then
-  install_args+=(--find-links "$node_wheelhouse/index")
-  wheelhouse_args+=("$node_wheelhouse")
-fi
+wheelhouse_args "$base_wheelhouse" "$node_wheelhouse"
 "$evaluator_py" src/candidate/wheelhouse.py verify-lock "$lock" "${wheelhouse_args[@]}" >/dev/null
 VIRTUAL_ENV="$WT/runs/staging/.venv" "$UV_BIN" pip install "${install_args[@]}" -r "$lock"
 cp "$lock" "$WT/runs/staging/requirements.lock"

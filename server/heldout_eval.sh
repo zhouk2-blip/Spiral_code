@@ -8,12 +8,12 @@
 # campaign settings at the Research-in-Depth stage; the oracle feedback batch is
 # fixed so every Anchor is measured under identical conditions.
 set -euo pipefail
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 cd "$(git rev-parse --show-toplevel)"
 
 run_tag="$1"; node="$2"; seed="$3"; repo="$PWD"
 HELDOUT_BATCH=10
-evaluator_py="$repo/.evaluator-venv/bin/python"
-[ -x "$evaluator_py" ] || { echo "heldout_eval: missing Evaluator venv" >&2; exit 1; }
+require_evaluator heldout_eval
 node_dir="$repo/runs/$run_tag/nodes/$node"
 [ -s "$node_dir/optimize.py" ] || { echo "heldout_eval: $node has no archived optimize.py" >&2; exit 1; }
 [ -s "$node_dir/requirements.lock" ] || { echo "heldout_eval: $node has no requirements.lock" >&2; exit 1; }
@@ -40,20 +40,11 @@ print(s["oracle_budget_per_task"])
 task_timeout="${profile[0]}"; prepare_timeout="${profile[1]}"; node_timeout="${profile[2]}"
 cpu_cores="${profile[3]}"; memory_mb="${profile[4]}"; gpu_count="${profile[5]}"; budget="${profile[6]}"
 
-UV_BIN="$(command -v uv || true)"
-if [ -z "$UV_BIN" ] && [ -x "${HOME}/.local/bin/uv" ]; then UV_BIN="${HOME}/.local/bin/uv"; fi
-[ -n "$UV_BIN" ] || { echo "heldout_eval: uv is required" >&2; exit 1; }
+require_uv heldout_eval
 
 # One environment per node, built once from its archived lock even when seeds start together.
 base_wheelhouse="$repo/runs/$run_tag/wheelhouse"
-install_args=(--quiet --no-index --find-links "$base_wheelhouse/index")
-wheelhouse_args=("$base_wheelhouse")
-package_manifest_args=(--package-manifest "$base_wheelhouse/manifest.json")
-if [ -s "$node_dir/wheelhouse/manifest.json" ]; then
-  install_args+=(--find-links "$node_dir/wheelhouse/index")
-  wheelhouse_args+=("$node_dir/wheelhouse")
-  package_manifest_args+=(--package-manifest "$node_dir/wheelhouse/manifest.json")
-fi
+wheelhouse_args "$base_wheelhouse" "$node_dir/wheelhouse"
 mkdir -p "$root"
 # The held lock tells advance this seed is running; a second start of the same seed leaves.
 exec 8>"$root/seed-$seed.lock"

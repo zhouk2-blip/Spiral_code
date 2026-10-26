@@ -69,6 +69,27 @@ def inspect_slot(repo, run_tag, slot, *, seed=None, exit_code=None, ticket_id=No
         return receipt
 
 
+def field(payload, path):
+    """One dotted field of the checked reservation.
+
+    A plain path must exist. ``a|b`` takes the first alternative that is set and
+    may resolve to nothing, printed as an empty line.
+    """
+    alternatives = path.split('|')
+    for alternative in alternatives:
+        value = payload
+        for key in alternative.split('.'):
+            if not isinstance(value, dict) or key not in value:
+                if len(alternatives) == 1:
+                    raise ProtocolError(f'slot reservation has no {path}')
+                value = None
+                break
+            value = value[key]
+        if value not in (None, ''):
+            return value
+    return ''
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command', choices=['check', 'parse'])
@@ -81,13 +102,18 @@ def main():
     parser.add_argument('--ready', action='store_true', help='Require the intent before launching evaluation.')
     parser.add_argument('--changes', action='store_true',
                         help='Check introduced models/dependencies against the code Parent before sealing.')
+    parser.add_argument('--fields', nargs='+', metavar='KEY',
+                        help='Print these dotted fields of the checked reservation, one per line.')
     args = parser.parse_args()
     if args.command == 'parse' and args.exit_code is None:
         parser.error('parse requires --exit-code')
     result = inspect_slot(args.repo, args.run_tag, args.slot, seed=args.seed,
                           exit_code=args.exit_code if args.command == 'parse' else None,
                           ticket_id=args.ticket, ready=args.ready, changes=args.changes)
-    print(json.dumps(result, indent=2))
+    if args.fields:
+        print('\n'.join(str(field(result, path)) for path in args.fields))
+    else:
+        print(json.dumps(result, indent=2))
 
 
 if __name__ == '__main__':
