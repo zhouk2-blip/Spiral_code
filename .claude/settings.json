@@ -39,8 +39,10 @@
     "deny": [
       "Edit(src/evaluator/**)",
       "Write(src/evaluator/**)",
-      "Edit(requirements.txt)",
-      "Write(requirements.txt)",
+      "Edit(requirements-candidate.txt)",
+      "Write(requirements-candidate.txt)",
+      "Edit(requirements-evaluator.txt)",
+      "Write(requirements-evaluator.txt)",
       "Edit(data/**)",
       "Write(data/**)",
       "Bash(git push:*)"

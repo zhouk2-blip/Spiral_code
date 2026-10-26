@@ -56,7 +56,7 @@ if [ -n "$parent_node" ]; then
 fi
 chmod 444 "$WT/src/evaluator/"*.py "$WT/data/benchmark_tasks.json" "$WT/schemas/"*.json \
   "$WT/src/tool/program.md" "$WT/src/tool/contract.md" \
-  "$WT/requirements.txt" "$WT/requirements-candidate.txt" "$WT/requirements-evaluator.txt"
+  "$WT/requirements-candidate.txt" "$WT/requirements-evaluator.txt"
 
 base_wheelhouse="runs/$run_tag/wheelhouse"
 node_wheelhouse="$WT/runs/staging/wheelhouse"

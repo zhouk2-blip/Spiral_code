@@ -290,8 +290,9 @@ Do not retry by changing report copies or fabricating a completed result.
 The parser accepts timeouts with no summary, including truncated JSON, as failed
 replicas. Unknown scores stay null; unknown oracle consumption does not refund
 the reserved research budget. The exit receipt records a process fact, not a
-mechanism verdict. For manually supervised execution, `slot_parse.sh N RUN_TAG
-SEED EXIT_CODE` records the actual observed exit code. Never invent that code
+mechanism verdict. For manually supervised execution,
+`.evaluator-venv/bin/python -B server/slot_receipts.py parse --slot N --run-tag RUN_TAG --seed SEED --exit-code CODE`
+records the actual observed exit code. Never invent that code
 to mark an unexecuted seed complete.
 
 Retry `slot_finalize.sh N RUN_TAG` after interrupted finalization. The accepted

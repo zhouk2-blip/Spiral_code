@@ -189,12 +189,12 @@ CPU/memory requirements, seed requirements, oracle budgets, or completed evidenc
 
 ```bash
 # Live, read-only dashboard over runs/RUN_TAG/policy (polls every few seconds).
-bash server/dashboard.sh --run-tag NAME --port 8765
+python3 src/dashboard/server.py --run-tag NAME --port 8765
 
 # Static export of the research record, ready for GitHub Pages or a zip file.
-bash gitpush/export_site.sh --out site                      # every campaign
-bash gitpush/export_site.sh --out site --run-tag NAME --title "How SPIRAL found X"
-bash gitpush/export_site.sh --out site --inline             # local file:// only
+python3 src/dashboard/export_site.py --out site                      # every campaign
+python3 src/dashboard/export_site.py --out site --run-tag NAME --title "How SPIRAL found X"
+python3 src/dashboard/export_site.py --out site --inline             # local file:// only
 ```
 
 The export runs the same projections as the live server once and writes them as
@@ -212,7 +212,7 @@ it from a separate repository, or serve it locally with
 
 ```bash
 # Export, commit and push to the Pages repository (cloned into site/ on first use).
-bash gitpush/publish_site.sh                 # takes the same options as export_site.sh
+bash gitpush/publish_site.sh                 # takes the same options as export_site.py
 bash gitpush/publish_site.sh --dry-run       # export and show the change, no commit
 
 # Publish every day at 03:00 as a Slurm scrontab job (login-node crontab is disabled).

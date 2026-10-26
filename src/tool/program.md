@@ -147,8 +147,7 @@ compatibility and debugging.
 
 ```text
 plan  ..  next --slot N  ..  slot_setup  ..  subagent  ..  slot_run per seed
-      ..  slot_parse      ..  molecular   ..  analyze
-      ..  slot_finalize (record)          ..  close-round
+      ..  molecular       ..  analyze     ..  slot_finalize (record)  ..  close-round
 ```
 
 ### 1. Plan
@@ -255,8 +254,8 @@ An unfinished Blueprint marker prevents another task from claiming the slot.
 ### 5. Smoke, then evaluate every seed
 
 Run `server/slot_run.sh N RUN_TAG SEED --smoke` once, then for each seed in the
-ticket run `server/slot_run.sh N RUN_TAG SEED` followed by
-`server/slot_parse.sh N RUN_TAG SEED EXIT_CODE`.
+ticket run `server/slot_run.sh N RUN_TAG SEED`. It records the seed's exit
+receipt itself when the evaluation process ends.
 
 The first smoke validates the real CUDA and Candidate-to-Evaluator path; the
 slot state reads `smoke_running`, then `smoke_passed` or `smoke_failed`. Binding

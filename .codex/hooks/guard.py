@@ -22,7 +22,6 @@ PROTECTED_NAMES = {
     "prepare.py",
     "prepared_artifact.py",
     "program.md",
-    "requirements.txt",
     "requirements-candidate.txt",
     "requirements-evaluator.txt",
     "smiles_method.md",

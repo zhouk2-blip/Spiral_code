@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Export the campaign record and publish it to the GitHub Pages repository in one step.
-# Usage: publish_site.sh [--dry-run] [export_site.sh options...]
+# Usage: publish_site.sh [--dry-run] [src/dashboard/export_site.py options...]
 #
 # The site checkout (SPIRAL_SITE_DIR, default ./site) is a clone of
 # SPIRAL_SITE_REMOTE; it is cloned on first use. `graph_policy.py close-round`
@@ -56,7 +56,13 @@ if ! site_git merge --ff-only --quiet "origin/$site_branch" 2>/dev/null; then
   exit 1
 fi
 
-bash "$script_dir/export_site.sh" --out "$site_dir" ${export_args[@]+"${export_args[@]}"}
+# A Slurm scrontab login shell can resolve python3 to the system 3.6, which
+# cannot import the dashboard; prefer the repository's own interpreter.
+python_bin="${HACO_DASHBOARD_PYTHON:-python3}"
+[ -n "${HACO_DASHBOARD_PYTHON:-}" ] || [ ! -x "$repo_root/.evaluator-venv/bin/python" ] \
+  || python_bin="$repo_root/.evaluator-venv/bin/python"
+"$python_bin" "$repo_root/src/dashboard/export_site.py" --repo "$repo_root" \
+  --out "$site_dir" ${export_args[@]+"${export_args[@]}"}
 
 # GitHub rejects any file over 100 MB, and once committed it blocks every push.
 oversized="$(find "$site_dir" -path "$site_dir/.git" -prune -o -type f -size +95M -print)"
