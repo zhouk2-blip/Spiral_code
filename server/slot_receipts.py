@@ -87,6 +87,8 @@ def field(payload, path):
             value = value[key]
         if value not in (None, ''):
             return value
+    if len(alternatives) == 1:
+        raise ProtocolError(f'slot reservation has no {path}')
     return ''
 
 

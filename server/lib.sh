@@ -1,4 +1,4 @@
-# Shared helpers for the server/ scripts. Source it after `cd` to the repository root.
+# Shared helpers for the server/ scripts. Call them after `cd` to the repository root.
 # Each helper takes the calling script's name for its error messages.
 
 # evaluator_py: the trusted Evaluator interpreter, which every protocol check runs under.

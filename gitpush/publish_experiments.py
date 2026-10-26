@@ -494,10 +494,10 @@ def select_nodes(args, mapping):
 
 
 def load_mapping(args, work):
-    """Map every published run to its branches, record it, and resolve the requested nodes."""
+    """Map every published run to its branches, resolve the requested nodes, and record the mapping."""
     mapping = branches.inventory(args.repo, publication.inventory(args.repo, args.run_tag))
-    write_json(work / 'branch-mapping.json', mapping)
     args.selected_nodes = select_nodes(args, mapping)
+    write_json(work / 'branch-mapping.json', mapping)
     return mapping
 
 

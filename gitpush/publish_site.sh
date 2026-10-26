@@ -61,8 +61,8 @@ fi
 python_bin="${HACO_DASHBOARD_PYTHON:-python3}"
 [ -n "${HACO_DASHBOARD_PYTHON:-}" ] || [ ! -x "$repo_root/.evaluator-venv/bin/python" ] \
   || python_bin="$repo_root/.evaluator-venv/bin/python"
-"$python_bin" "$repo_root/src/dashboard/export_site.py" --repo "$repo_root" \
-  --out "$site_dir" ${export_args[@]+"${export_args[@]}"}
+(cd "$repo_root" && "$python_bin" src/dashboard/export_site.py --repo "$repo_root" \
+  --out "$site_dir" ${export_args[@]+"${export_args[@]}"})
 
 # GitHub rejects any file over 100 MB, and once committed it blocks every push.
 oversized="$(find "$site_dir" -path "$site_dir/.git" -prune -o -type f -size +95M -print)"
