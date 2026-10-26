@@ -25,7 +25,9 @@
       "Bash(find:*)",
       "Bash(test:*)",
       "Bash(pgrep:*)",
-      "Bash(scripts/*.sh:*)",
+      "Bash(server/*.sh:*)",
+      "Bash(gitpush/*.sh:*)",
+      "Bash(src/candidate/*.sh:*)",
       "Bash(uv:*)",
       "Bash(.worktrees/*/runs/staging/.venv/bin/python:*)",
       "Bash(.evaluator-venv/bin/python:*)",
@@ -35,12 +37,8 @@
       "WebFetch"
     ],
     "deny": [
-      "Edit(evaluate.py)",
-      "Write(evaluate.py)",
-      "Edit(prepare.py)",
-      "Write(prepare.py)",
-      "Edit(benchmark_tasks.json)",
-      "Write(benchmark_tasks.json)",
+      "Edit(src/evaluator/**)",
+      "Write(src/evaluator/**)",
       "Edit(requirements.txt)",
       "Write(requirements.txt)",
       "Edit(data/**)",
@@ -56,7 +54,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cat \"$CLAUDE_PROJECT_DIR\"/program.md"
+            "command": "cat \"$CLAUDE_PROJECT_DIR\"/src/tool/program.md"
           }
         ]
       }

@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.policy_core import agents, campaign, contexts, ProtocolError
+from src.protocol.policy_core import agents, campaign, contexts, ProtocolError
 from tests import fixtures
 
 class DepthAnchorTest(unittest.TestCase):
@@ -53,8 +53,8 @@ class DepthAnchorTest(unittest.TestCase):
         self.assertEqual(len(shortlist['candidates']), 5)
 
     def write_campaign(self, folder):
-        from scripts import graph_policy
-        from scripts.policy_core import write_json
+        from src.protocol import graph_policy
+        from src.protocol.policy_core import write_json
         paths = graph_policy.Paths(Path(folder), 'fixture')
         write_json(paths.snapshot, self.snapshot)
         for node_id, node in self.view['nodes'].items():
@@ -62,8 +62,8 @@ class DepthAnchorTest(unittest.TestCase):
         return paths
 
     def test_search_request_has_window_and_stagnation_review_recommendation(self):
-        from scripts import graph_policy
-        from scripts.policy_core import read_json, research
+        from src.protocol import graph_policy
+        from src.protocol.policy_core import read_json, research
         self.add_node(2)
         with tempfile.TemporaryDirectory() as folder:
             paths = self.write_campaign(folder)
@@ -81,7 +81,7 @@ class DepthAnchorTest(unittest.TestCase):
             policy['portfolio'][0].update(kind='improve', role='structural',
                 literature_basis={'review_ref': 'review-fixture', 'method': 'converged proposals'})
             policy['bottleneck_review'] = fixtures.bottleneck_review(self.anchor)
-            from scripts.policy_core import write_json
+            from src.protocol.policy_core import write_json
             write_json(pending.exception.response_path, policy)
             ticket = graph_policy.plan_command(paths)['tickets'][0]
             self.assertFalse(ticket.get('require_literature_review'), 'stagnation no longer forces a literature round')
@@ -109,8 +109,8 @@ class DepthAnchorTest(unittest.TestCase):
         self.assertEqual(ticket['search_policy_review'], policy['bottleneck_review'])
 
     def test_actual_new_assets_and_dependencies_trigger_intent_review(self):
-        from scripts import graph_policy
-        from scripts.policy_core import write_json
+        from src.protocol import graph_policy
+        from src.protocol.policy_core import write_json
         ticket = campaign.plan(self.snapshot, self.view, self.policy([self.anchor]))['tickets'][0]
         ticket.update(kind='improve', slot=0)
         with tempfile.TemporaryDirectory() as folder:
@@ -138,7 +138,7 @@ class DepthAnchorTest(unittest.TestCase):
         self.assertIn('must be one of', outcome['rationale'])
 
     def test_dashboard_marks_only_the_formal_anchor_path(self):
-        from dashboard import server
+        from src.dashboard import server
         a = self.add_node(2)
         b = self.add_node(3)
         self.lineage.update(anchor=a)

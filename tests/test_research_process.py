@@ -3,8 +3,8 @@ import tempfile
 import copy
 import unittest
 from pathlib import Path
-from scripts.policy_core import ProtocolError
-from scripts.policy_core.research import ResearchStore
+from src.protocol.policy_core import ProtocolError
+from src.protocol.policy_core.research import ResearchStore
 
 
 def goal(gid='g-main', kind='question'):
@@ -133,7 +133,7 @@ class ResearchProcessTest(unittest.TestCase):
         self.assertEqual(state['approaches']['a-one']['contingent_followups'], [followup])
         self.assertEqual(state['experiments'], {}, 'a recorded follow-up schedules nothing')
         with self.assertRaises(ProtocolError):
-            from scripts.policy_core import validate_payload
+            from src.protocol.policy_core import validate_payload
             validate_payload('research_updates', {'approaches': [{**approach(), 'contingent_followups': [{'trigger': 'too short'}]}]})
 
     def test_prerequisite_combination_and_no_parent_completion_cascade(self):

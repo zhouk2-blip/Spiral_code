@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from scripts.policy_core import ProtocolError, agents, campaign, catalog, read_json, reviews, write_json
+from src.protocol.policy_core import ProtocolError, agents, campaign, catalog, read_json, reviews, write_json
 from tests import test_research_catalog as fixtures
 
 STALE = 'interpretations predate changed evidence'

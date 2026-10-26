@@ -12,8 +12,8 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from scripts import graph_policy
-from scripts.policy_core import (
+from src.protocol import graph_policy
+from src.protocol.policy_core import (
     ProtocolError,
     agents,
     campaign,
@@ -135,7 +135,7 @@ class EndToEndCampaignTest(unittest.TestCase):
             intent_path = self.repo / "intent.json"
             intent = fixtures.intent(observables=observables, batch_size=batch)
             if ticket.get('catalog_version'):
-                from scripts.policy_core import catalog, catalog_maintenance
+                from src.protocol.policy_core import catalog, catalog_maintenance
                 release = catalog.CatalogStore(self.paths.root).load(ticket['catalog_version'])
                 families = sorted(catalog_maintenance.active(release['families']))
                 mechanisms = sorted(catalog_maintenance.active(release['mechanisms']))

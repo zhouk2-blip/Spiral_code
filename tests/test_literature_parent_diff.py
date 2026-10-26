@@ -4,8 +4,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts import graph_policy as gp, slot_receipts
-from scripts.policy_core import ProtocolError, agents, bundle_changes, literature, read_json, write_json
+from src.protocol import graph_policy as gp
+
+from server import slot_receipts
+from src.protocol.policy_core import ProtocolError, agents, bundle_changes, literature, read_json, write_json
 from tests import fixtures
 from tests import test_campaign_end_to_end as campaign_fixture
 

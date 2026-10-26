@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.policy_core import molecules
+from src.protocol.policy_core import molecules
 
 
 def write_trajectory(directory: Path, task: str, records: list[dict]) -> None:

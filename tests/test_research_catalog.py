@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from scripts.policy_core import ProtocolError, write_json
-from scripts.policy_core.catalog import CatalogStore, answered_contribution, contribution_status, check_revisit
+from src.protocol.policy_core import ProtocolError, write_json
+from src.protocol.policy_core.catalog import CatalogStore, answered_contribution, contribution_status, check_revisit
 
 
 class CatalogTest(unittest.TestCase):

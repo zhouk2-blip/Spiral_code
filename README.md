@@ -45,29 +45,47 @@ C. Research in Depth
 
 
 
+## Repository layout
+
+```text
+src/                     source code
+  protocol/              research protocol: graph_policy.py CLI and policy_core/
+  evaluator/             protected Evaluator: evaluate.py, prepare.py, the oracle-side contracts
+  candidate/             Candidate environments, assets, snapshots and the wheelhouse
+  dashboard/             live dashboard and the static site export
+  tool/                  what the orchestrator reads: program.md, contract.md, method catalogues
+data/                    GuacaMol / PMO benchmark and held-out tasks, the DRD2 oracle model
+  guacamol/              corpus written by src/evaluator/prepare.py (git-ignored)
+server/                  MSI / Slurm: submission, bootstrap, slot lifecycle, held-out runs
+gitpush/                 automatic publication: experiment branches, restoration, the site
+config/                  campaign settings and research settings
+docs/                    operating notes, audits; docs/design/ holds the design-process record
+agent_contracts/ schemas/ tests/ .claude/ .codex/
+```
+
 ## Design documents
 
 | File | What it governs |
 | --- | --- |
-| `redesign.md` | The authoritative specification: protocol, stages, evidence, acceptance criteria. |
-| `context.md` | The vocabulary companion to that specification. |
-| `contract.md` | The hard benchmark protocol and the `optimize.py` contract. |
-| `program.md` | The orchestrator loop that drives one campaign. |
+| `docs/design/redesign.md` | The authoritative specification: protocol, stages, evidence, acceptance criteria. |
+| `docs/design/context.md` | The vocabulary companion to that specification. |
+| `src/tool/contract.md` | The hard benchmark protocol and the `optimize.py` contract. |
+| `src/tool/program.md` | The orchestrator loop that drives one campaign. |
 | `agent_contracts/research_agents.md` | What each research role receives and must return. |
 | `schemas/research_protocol.schema.json` | Every payload, in one versioned artifact. |
 | `runs/RUN_TAG/policy/blueprints/` | Each surviving method's own workflow decomposition, produced by the `blueprint` role. There is no generic workflow document; the Blueprint replaces it. |
-| `smiles_method.md`, `cross_domain_black_box_methods.md` | Method catalogues the Idea role mines. |
+| `src/tool/smiles_method.md`, `src/tool/cross_domain_black_box_methods.md` | Method catalogues the Idea role mines. |
 
 ## Architecture
 
 ```text
-scripts/graph_policy.py           CLI and the commands `advance` runs (`AdvancePort`)
-scripts/policy_core/loop.py       `advance`: what happens next, read from saved state, and its result
-scripts/policy_core/campaign.py   settings, stages, protocol, shortlist, human actions
-scripts/policy_core/evidence.py   nodes, replicas, statistics, Curate ledger, dossiers
-scripts/policy_core/agents.py     research-agent dispatch, contracts, validation
-scripts/policy_core/execution.py  slots, replica queue, Slurm boundary, receipts
-scripts/policy_core/molecules.py  the generated SMILES behind the scalar score
+src/protocol/graph_policy.py           CLI and the commands `advance` runs (`AdvancePort`)
+src/protocol/policy_core/loop.py       `advance`: what happens next, read from saved state, and its result
+src/protocol/policy_core/campaign.py   settings, stages, protocol, shortlist, human actions
+src/protocol/policy_core/evidence.py   nodes, replicas, statistics, Curate ledger, dossiers
+src/protocol/policy_core/agents.py     research-agent dispatch, contracts, validation
+src/protocol/policy_core/execution.py  slots, replica queue, Slurm boundary, receipts
+src/protocol/policy_core/molecules.py  the generated SMILES behind the scalar score
 tests/                            one tree exercising those four interfaces
 ```
 
@@ -102,9 +120,9 @@ finding never restates the change.
 A campaign recorded before these fields existed is completed in place:
 
 ```bash
-python3 scripts/graph_policy.py backfill-brief --run-tag NAME
+python3 src/protocol/graph_policy.py backfill-brief --run-tag NAME
 # answer each runs/NAME/policy/backfill/NODE.request.json
-python3 scripts/graph_policy.py backfill-apply --run-tag NAME
+python3 src/protocol/graph_policy.py backfill-apply --run-tag NAME
 ```
 
 The request carries only what the record already holds, and every answer meets
@@ -112,9 +130,9 @@ the same contracts the live roles face. A backfilled artifact re-presents
 evidence; it never adds a claim the campaign did not earn, and it never touches
 what an observation claims.
 
-The evaluator side is separate and protected: `evaluate.py`,
-`evaluation_contract.py`, `candidate_execution.py`, `prepared_artifact.py`, and
-`prepare.py`. It owns the oracle, the seeds, the scoring, and result validation.
+The evaluator side is separate and protected: `src/evaluator/evaluate.py`,
+`src/evaluator/evaluation_contract.py`, `src/evaluator/candidate_execution.py`, `src/evaluator/prepared_artifact.py`, and
+`src/evaluator/prepare.py`. It owns the oracle, the seeds, the scoring, and result validation.
 Candidate code receives only public protocol inputs and permitted feedback.
 
 ## Authority
@@ -129,23 +147,23 @@ Candidate code receives only public protocol inputs and permitted feedback.
 
 ```bash
 # 1. Inside a Slurm allocation, on branch agent/root with a clean tree.
-bash scripts/bootstrap.sh run_tag=NAME settings=campaign_settings.example.json
+bash server/bootstrap.sh run_tag=NAME settings=config/campaign_settings.example.json
 
-# 2. Drive the loop as described in program.md: do the work advance returns, then call it again.
-python3 scripts/graph_policy.py status  --run-tag NAME
-python3 scripts/graph_policy.py advance --run-tag NAME
+# 2. Drive the loop as described in src/tool/program.md: do the work advance returns, then call it again.
+python3 src/protocol/graph_policy.py status  --run-tag NAME
+python3 src/protocol/graph_policy.py advance --run-tag NAME
 ```
 
-Copy `campaign_settings.example.json` and edit it before a real campaign. Every
+Copy `config/campaign_settings.example.json` and edit it before a real campaign. Every
 value marked supplied or calibrated is a launch input: the
 base task timeout, the prepare timeout, the node timeout grace, the Anchor
 equivalence margin, the per-task regression margins, and the minimum mean effect
 per stage. Bootstrap fails with the exact missing field name rather than
 starting on a default.
 
-With `heldout_tasks.json` present, advance also evaluates each new Anchor of
+With `data/heldout_tasks.json` present, advance also evaluates each new Anchor of
 Research in Depth on the held-out Objectives (eight seeds, every slot) before
-it plans the next round. `python3 scripts/heldout_report.py --run-tag NAME`
+it plans the next round. `python3 src/protocol/heldout_report.py --run-tag NAME`
 shows how each Anchor transfers; no agent sees these results.
 
 Inside Slurm, `init`, `plan`, and `advance` obtain the GPU count from the live
@@ -171,12 +189,12 @@ CPU/memory requirements, seed requirements, oracle budgets, or completed evidenc
 
 ```bash
 # Live, read-only dashboard over runs/RUN_TAG/policy (polls every few seconds).
-bash scripts/dashboard.sh --run-tag NAME --port 8765
+bash server/dashboard.sh --run-tag NAME --port 8765
 
 # Static export of the research record, ready for GitHub Pages or a zip file.
-bash scripts/export_site.sh --out site                      # every campaign
-bash scripts/export_site.sh --out site --run-tag NAME --title "How SPIRAL found X"
-bash scripts/export_site.sh --out site --inline             # local file:// only
+bash gitpush/export_site.sh --out site                      # every campaign
+bash gitpush/export_site.sh --out site --run-tag NAME --title "How SPIRAL found X"
+bash gitpush/export_site.sh --out site --inline             # local file:// only
 ```
 
 The export runs the same projections as the live server once and writes them as
@@ -194,11 +212,11 @@ it from a separate repository, or serve it locally with
 
 ```bash
 # Export, commit and push to the Pages repository (cloned into site/ on first use).
-bash scripts/publish_site.sh                 # takes the same options as export_site.sh
-bash scripts/publish_site.sh --dry-run       # export and show the change, no commit
+bash gitpush/publish_site.sh                 # takes the same options as export_site.sh
+bash gitpush/publish_site.sh --dry-run       # export and show the change, no commit
 
 # Publish every day at 03:00 as a Slurm scrontab job (login-node crontab is disabled).
-scrontab scripts/publish_site.scrontab       # log: .scratch/publish_site.log
+scrontab gitpush/publish_site.scrontab       # log: .scratch/publish_site.log
 ```
 
 Once the `site/` checkout exists, every successful round close (through
@@ -216,7 +234,7 @@ override the checkout, the repository, the branch and the masthead title.
 
 ```bash
 python3 -m unittest discover -s tests -t . -v
-python3 scripts/sync_codex_agents.py --check
+python3 src/tool/sync_codex_agents.py --check
 ```
 
 The test tree needs no third-party package. `sync_codex_agents.py` projects

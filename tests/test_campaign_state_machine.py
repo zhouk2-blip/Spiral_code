@@ -6,8 +6,8 @@ import json
 import unittest
 from pathlib import Path
 
-from scripts.policy_core import ProtocolError, campaign
-from scripts.policy_core.campaign import CampaignError
+from src.protocol.policy_core import ProtocolError, campaign
+from src.protocol.policy_core.campaign import CampaignError
 from tests import fixtures
 
 
@@ -471,7 +471,7 @@ class CampaignStateMachineTest(unittest.TestCase):
         self.assertEqual(len(survivors), 1, f"survivors changed with the slot count: {outcomes}")
 
     def test_shipped_settings_carry_the_specified_campaign_budget(self) -> None:
-        path = Path(__file__).resolve().parents[1] / "campaign_settings.example.json"
+        path = Path(__file__).resolve().parents[1] / "config" / "campaign_settings.example.json"
         settings = campaign.normalize_settings(json.loads(path.read_text()))
         self.assertEqual(settings["discovery_lineage_budget"], 16)
         self.assertEqual(settings["discovery_top_k"], 8)

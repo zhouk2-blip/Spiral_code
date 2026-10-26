@@ -4,7 +4,7 @@ __pycache__/
 .scratch/
 
 haco-assets/
-data/
+data/guacamol/
 runs/
 catalog_reviews/
 
@@ -17,5 +17,5 @@ catalog_reviews/
 .candidate-assets/
 .experiment-publish/
 
-# static export of the dashboard (dashboard/export_site.py)
+# static export of the dashboard (src/dashboard/export_site.py)
 site/

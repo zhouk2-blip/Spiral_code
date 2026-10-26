@@ -3,10 +3,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from scripts import graph_policy
-from scripts.policy_core import ProtocolError, agents, catalog, contexts, read_json, transactions, write_json
-from scripts.policy_core.catalog import CatalogStore
-from scripts.policy_core.research import ResearchStore
+from src.protocol import graph_policy
+from src.protocol.policy_core import ProtocolError, agents, catalog, contexts, read_json, transactions, write_json
+from src.protocol.policy_core.catalog import CatalogStore
+from src.protocol.policy_core.research import ResearchStore
 from tests import test_campaign_end_to_end as fixture
 from tests.test_research_process import goal, approach
 

@@ -13,30 +13,30 @@ From the server framework checkout:
 
 ```bash
 # Preview all server archives and the evidence-backed ticket mappings.
-python3 -B scripts/publish_experiments.py preview
+python3 -B gitpush/publish_experiments.py preview
 
 # Publish one experiment and update every ticket branch of the same node.
-python3 -B scripts/publish_experiments.py --run-tag SPIRAL2 \
+python3 -B gitpush/publish_experiments.py --run-tag SPIRAL2 \
   --ticket r0011-00-improve-L03 publish
 
 # The equivalent node selector.
-python3 -B scripts/publish_experiments.py --run-tag SPIRAL2 \
+python3 -B gitpush/publish_experiments.py --run-tag SPIRAL2 \
   --node-id n-0a6bb09846c7 publish
 
 # Backfill every finalized archive in every server run.
-python3 -B scripts/publish_experiments.py publish
+python3 -B gitpush/publish_experiments.py publish
 
 # Resume post-finalization jobs after an SSH/network failure or interruption.
-python3 -B scripts/publish_experiments.py queue-status
-python3 -B scripts/publish_experiments.py retry
+python3 -B gitpush/publish_experiments.py queue-status
+python3 -B gitpush/publish_experiments.py retry
 
 # Build and review locally, then publish the exact prepared content.
-python3 -B scripts/publish_experiments.py build
-python3 -B scripts/publish_experiments.py verify
-python3 -B scripts/publish_experiments.py push
+python3 -B gitpush/publish_experiments.py build
+python3 -B gitpush/publish_experiments.py verify
+python3 -B gitpush/publish_experiments.py push
 
 # Independently fetch and verify the GitHub branch trees and source bytes.
-python3 -B scripts/publish_experiments.py verify-remote
+python3 -B gitpush/publish_experiments.py verify-remote
 ```
 
 Repeat `--run-tag`, `--ticket` or `--node-id` to select multiple entries.
@@ -51,7 +51,7 @@ an oracle, changes an Anchor or advances a campaign.
 The normal sequence is evaluation, Molecular/Analyze reports, durable server
 archive, successful `graph_policy.record`, durable publication job, worktree
 cleanup, independent publisher, explicit branch push. The trigger lives in
-`scripts/node_archive.py:_finalize`, invoked by `scripts/slot_finalize.sh`.
+`gitpush/node_archive.py:_finalize`, invoked by `server/slot_finalize.sh`.
 Jobs are stored in `.experiment-publish/queue/RUN/TICKET.json`; the independent
 worker writes `.experiment-publish/automatic.log`. It holds no experiment slot
 or finalization lock. Finalization waits for the separate publisher process
@@ -93,7 +93,7 @@ If the publication work directory is lost, rebuild from the server archives.
 Replacing the independent aggregate history requires explicit `--replace`:
 
 ```bash
-python3 -B scripts/publish_experiments.py --replace publish
+python3 -B gitpush/publish_experiments.py --replace publish
 ```
 
 For a reported concurrent-ref conflict, inspect the saved lease and the remote

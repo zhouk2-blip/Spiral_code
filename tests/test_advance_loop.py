@@ -8,8 +8,12 @@ from collections import Counter
 from pathlib import Path
 from unittest import mock
 
-from scripts import graph_policy as gp, node_archive, slot_receipts
-from scripts.policy_core import canonical_hash, loop, read_json, reviews, write_json
+from src.protocol import graph_policy as gp
+
+from gitpush import node_archive
+
+from server import slot_receipts
+from src.protocol.policy_core import canonical_hash, loop, read_json, reviews, write_json
 from tests import fixtures
 from tests import test_campaign_end_to_end as campaign_fixture
 from tests import test_research_campaign_integration as managed_fixture
@@ -132,7 +136,7 @@ class Operator:
                 'deviations': [], 'missing': []}
 
     def catalog_selection(self, ticket):
-        from scripts.policy_core import catalog, catalog_maintenance
+        from src.protocol.policy_core import catalog, catalog_maintenance
         release = catalog.CatalogStore(self.paths.root).load(ticket['catalog_version'])
         families = sorted(catalog_maintenance.active(release['families']))
         mechanisms = sorted(catalog_maintenance.active(release['mechanisms']))

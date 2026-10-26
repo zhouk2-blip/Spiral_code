@@ -4,9 +4,9 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
-from scripts import policy_core
-from scripts.policy_core import ProtocolError, agents
-from scripts.policy_core.agents import AgentContractError
+from src.protocol import policy_core
+from src.protocol.policy_core import ProtocolError, agents
+from src.protocol.policy_core.agents import AgentContractError
 from tests import fixtures
 
 

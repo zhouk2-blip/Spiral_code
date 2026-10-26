@@ -25,8 +25,8 @@ class GuardTest(unittest.TestCase):
 
     def test_protected_infrastructure_is_read_only(self) -> None:
         for path in (
-            "scripts/graph_policy.py",
-            "scripts/policy_core/campaign.py",
+            "src/protocol/graph_policy.py",
+            "src/protocol/policy_core/campaign.py",
             "schemas/research_protocol.schema.json",
             "agent_contracts/research_agents.md",
             "tests/test_selection.py",
@@ -51,7 +51,7 @@ class GuardTest(unittest.TestCase):
         for path in allowed:
             code, reason = self.decide("Write", file_path=path, content="import numpy")
             self.assertEqual(code, 0, f"{path} was blocked: {reason}")
-        code, _reason = self.decide("Write", file_path="dashboard/server.py", content="x")
+        code, _reason = self.decide("Write", file_path="src/dashboard/server.py", content="x")
         self.assertEqual(code, 2)
 
     def test_candidate_path_cannot_escape_its_owned_directory(self) -> None:
@@ -93,7 +93,7 @@ class GuardTest(unittest.TestCase):
     def test_a_redirect_into_protected_state_is_blocked(self) -> None:
         cases = (
             "echo x " + REDIRECT + " contract" + ".md",
-            "echo x " + REDIRECT + REDIRECT + " scripts/graph_policy.py",
+            "echo x " + REDIRECT + REDIRECT + " src/protocol/graph_policy.py",
             "python3 a.py 2" + REDIRECT + " evaluate" + ".py",
             "cat a " + REDIRECT + " .claude/settings.json",
         )
@@ -104,7 +104,7 @@ class GuardTest(unittest.TestCase):
 
     def test_a_placeholder_or_arrow_is_not_a_redirect(self) -> None:
         cases = (
-            "bash scripts/bootstrap.sh run_tag=" + chr(60) + "tag" + REDIRECT + " settings=campaign_settings.example.json",
+            "bash server/bootstrap.sh run_tag=" + chr(60) + "tag" + REDIRECT + " settings=campaign_settings.example.json",
             "plan  -" + REDIRECT + "  next --slot N",
             "printf running " + REDIRECT + " .slots/slot-0.state",
         )
@@ -139,12 +139,12 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(
             CODEX_GUARD.read_text(encoding="utf-8"),
             GUARD.read_text(encoding="utf-8"),
-            "run scripts/sync_codex_agents.py",
+            "run src/tool/sync_codex_agents.py",
         )
 
     def test_the_projections_are_in_sync(self) -> None:
         done = subprocess.run(
-            [sys.executable, str(REPO_ROOT / "scripts" / "sync_codex_agents.py"), "--check"],
+            [sys.executable, str(REPO_ROOT / "src" / "tool" / "sync_codex_agents.py"), "--check"],
             cwd=REPO_ROOT, text=True, capture_output=True,
         )
         self.assertEqual(done.returncode, 0, done.stderr)

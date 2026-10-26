@@ -351,7 +351,7 @@ trajectory the role was shown is rejected.
 
 ### The task-agnostic rule
 
-The optimizer never learns which objective it is optimizing, and `contract.md`
+The optimizer never learns which objective it is optimizing, and `src/tool/contract.md`
 forbids candidate source from naming a task slug or branching on hidden task
 identity. Guidance phrased as one objective's answer is therefore guidance
 nobody may legally act on.
@@ -470,7 +470,7 @@ ablation.
 
 Research in Depth uses exploration windows of at most 20 registered improve/ablation
 nodes across all descendants. Ordinary rounds follow the **Round capacity** rule
-in `program.md` section 9. There are no per-Parent or per-route quotas.
+in `src/tool/program.md` section 9. There are no per-Parent or per-route quotas.
 Read `exploration_window` and existing
 `research_state.approaches`. Any node of the selected lineage in the current
 profile epoch with complete Search Seed evaluation and Analyze may be a Parent; a
@@ -534,7 +534,7 @@ placeholder guidance. A human steers one round with a Round Injection, which you
 use or decline with a reason.
 
 Active capacity equals the current campaign's Execution Slot count; fill it with
-improve plans under `program.md`'s **Round capacity** rule. `allocation_rationale`
+improve plans under `src/tool/program.md`'s **Round capacity** rule. `allocation_rationale`
 explains each position's evidence and any permitted exception to filling the slots.
 
 An ablation, or a position with `intervention_direction: validate`, answers a

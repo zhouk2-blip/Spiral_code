@@ -2,10 +2,10 @@
 import copy
 import unittest
 
-from scripts import graph_policy as gp
-from scripts.policy_core import ProtocolError, agents, canonical_hash, contexts, knowledge, read_json
-from scripts.policy_core.catalog import CatalogStore
-from scripts.policy_core.research import ResearchStore
+from src.protocol import graph_policy as gp
+from src.protocol.policy_core import ProtocolError, agents, canonical_hash, contexts, knowledge, read_json
+from src.protocol.policy_core.catalog import CatalogStore
+from src.protocol.policy_core.research import ResearchStore
 from tests import test_research_campaign_integration as managed_fixture
 from tests.test_research_process import approach, goal
 

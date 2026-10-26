@@ -1,7 +1,7 @@
 # Versioned research operations
 
 Project maintenance can edit code, schemas, prompts, tests and documentation.
-Campaign execution retains the operator restrictions in `program.md`. The commands
+Campaign execution retains the operator restrictions in `src/tool/program.md`. The commands
 below do not run an evaluator, choose a lineage or advance a campaign. Catalog
 operations write only below `runs/RUN_TAG/policy/catalog/`.
 
@@ -12,14 +12,14 @@ campaign initialization. Retry it directly after an interrupted initial build;
 it reuses any complete staged version and never initializes a second campaign.
 
 ```bash
-python3 -B scripts/research_catalog.py --run-tag RUN_TAG initialize
+python3 -B src/protocol/research_catalog.py --run-tag RUN_TAG initialize
 ```
 
 ```bash
-python3 -B scripts/research_catalog.py --run-tag SPIRAL2 preview --review runs/SPIRAL2/policy/catalog/semantic-reviews/2026-09-23/review.json
-python3 -B scripts/research_catalog.py --run-tag SPIRAL2 build --review runs/SPIRAL2/policy/catalog/semantic-reviews/2026-09-23/review.json
-python3 -B scripts/research_catalog.py --run-tag SPIRAL2 validate VERSION
-python3 -B scripts/research_catalog.py --run-tag SPIRAL2 publish VERSION
+python3 -B src/protocol/research_catalog.py --run-tag SPIRAL2 preview --review runs/SPIRAL2/policy/catalog/semantic-reviews/2026-09-23/review.json
+python3 -B src/protocol/research_catalog.py --run-tag SPIRAL2 build --review runs/SPIRAL2/policy/catalog/semantic-reviews/2026-09-23/review.json
+python3 -B src/protocol/research_catalog.py --run-tag SPIRAL2 validate VERSION
+python3 -B src/protocol/research_catalog.py --run-tag SPIRAL2 publish VERSION
 ```
 
 Use the version printed by build. Preview reads only. Build writes a complete,
@@ -39,8 +39,8 @@ round/time and interpretation revision separately; rebuilding never makes an old
 experiment recent.
 
 ```bash
-python3 -B scripts/research_catalog.py --run-tag SPIRAL2 resolve c-1e7b33da25 --version VERSION
-python3 -B scripts/research_catalog.py --run-tag SPIRAL2 rollback PREVIOUS_VERSION
+python3 -B src/protocol/research_catalog.py --run-tag SPIRAL2 resolve c-1e7b33da25 --version VERSION
+python3 -B src/protocol/research_catalog.py --run-tag SPIRAL2 rollback PREVIOUS_VERSION
 ```
 
 Rollback also requires a safe boundary and a validated complete release. It
@@ -53,7 +53,7 @@ similarity never creates an identity mapping.
 ## Incremental Curate and knowledge review
 
 A published catalog enables the new lifecycle. Without one, legacy campaign
-behavior remains available. Configuration is `research_settings.json`, optionally
+behavior remains available. Configuration is `config/research_settings.json`, optionally
 overridden by `policy/catalog/settings.json`. Defaults:
 
 | Setting | Default | Meaning |
@@ -105,7 +105,7 @@ catalog releases retain the original advice. Exact historical names are lookup
 aliases and can resolve to multiple mechanisms; they never establish equivalence.
 
 ```bash
-python3 -B scripts/research_catalog.py --run-tag SPIRAL2 review
+python3 -B src/protocol/research_catalog.py --run-tag SPIRAL2 review
 ```
 
 This writes a request under `catalog/reviews/requests/` and exits 2 while its
@@ -131,9 +131,9 @@ reapplying old Curate interpretations over a later semantic review.
 ## Context preview and recovery
 
 ```bash
-python3 -B scripts/research_catalog.py --run-tag SPIRAL2 context-preview --request runs/SPIRAL2/policy/requests/REQUEST.json
-python3 -B scripts/research_catalog.py --run-tag SPIRAL2 context-preview --role search_policy
-python3 -B scripts/sync_codex_agents.py --check
+python3 -B src/protocol/research_catalog.py --run-tag SPIRAL2 context-preview --request runs/SPIRAL2/policy/requests/REQUEST.json
+python3 -B src/protocol/research_catalog.py --run-tag SPIRAL2 context-preview --role search_policy
+python3 -B src/tool/sync_codex_agents.py --check
 ```
 
 Previews and before/after composition reports go in catalog/context_previews.
@@ -175,7 +175,7 @@ For a legacy Research-in-Depth transaction already stuck on this exact pointer
 mistake, use the bounded recovery handshake:
 
 ```bash
-python3 -B scripts/graph_policy.py repair-close-review --run-tag SPIRAL2 --round 36 --reason 'Replace a mutable navigation pin with its already pinned immutable revision.'
+python3 -B src/protocol/graph_policy.py repair-close-review --run-tag SPIRAL2 --round 36 --reason 'Replace a mutable navigation pin with its already pinned immutable revision.'
 ```
 
 The command requires an unfinished, committed Research-in-Depth close and proves

@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Validate slot ownership and persist execution facts without evaluator results."""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+from src.protocol import graph_policy as gp
+from src.protocol.policy_core import ProtocolError, canonical_hash, read_json, utc_now, write_json
+from src.protocol.policy_core import handoffs
+from src.evaluator.evaluation_contract import EvaluationContractError, validate_candidate_evaluation_payload
+
+
+def inspect_slot(repo, run_tag, slot, *, seed=None, exit_code=None, ticket_id=None, ready=False, changes=False):
+    paths = gp.Paths(repo.resolve(), run_tag)
+    with gp.campaign_lock(paths):
+        snapshot = gp.load_snapshot(paths)
+        reserved = handoffs.reservation(paths, snapshot, slot)
+        ticket = reserved['ticket']
+        if ticket_id is not None and ticket['ticket_id'] != ticket_id:
+            raise ProtocolError('late execution receipt belongs to an earlier slot ticket')
+        if seed is not None and seed not in ticket['seeds']:
+            raise ProtocolError('seed is outside the frozen ticket panel')
+        if ready and ticket['kind'] in gp.INTENT_ROLE and not ticket.get('research_intent'):
+            raise ProtocolError('bind the Research Intent before evaluating this ticket')
+        if changes:
+            # The last check before sealing: actual Candidate files, same rule as binding.
+            gp.check_candidate_changes(paths, snapshot, ticket, ticket.get('research_intent'))
+            gp.check_implementation_ready(paths, ticket)
+            gp.check_preparation_inputs(paths, snapshot, ticket)
+        if exit_code is None:
+            return reserved
+        if seed is None or not 0 <= exit_code <= 255:
+            raise ProtocolError('execution receipt requires a seed and a process exit code')
+        directory = handoffs.staging(paths, ticket) / f'seed-{seed}'
+        try:
+            summary = read_json(directory / 'summary.json')
+        except ProtocolError as exc:
+            if not isinstance(exc.__cause__, json.JSONDecodeError):
+                raise
+            summary = None
+        status = 'retryable' if exit_code in (124, 137, 143) else 'buggy'
+        if summary is None and (directory / 'summary.json').exists():
+            status = 'retryable'
+        if summary is not None:
+            try:
+                validate_candidate_evaluation_payload(summary)
+                if summary['seed'] != seed:
+                    raise ProtocolError('summary seed differs from the reserved seed')
+                status = summary['status'] if exit_code == 0 else 'retryable'
+            except EvaluationContractError:
+                status = 'retryable'
+        receipt = {'run_tag': run_tag, 'ticket_id': ticket['ticket_id'], 'slot': slot, 'seed': seed,
+                   'profile_hash': canonical_hash(reserved['stage_profile']), 'exit_code': exit_code,
+                   'status': status, 'observed_at': utc_now()}
+        previous = read_json(directory / 'execution.json')
+        if previous:
+            if any(previous.get(k) != v for k, v in receipt.items() if k != 'observed_at'):
+                raise ProtocolError('conflicting exit receipt for the same ticket seed')
+            receipt = previous
+        write_json(directory / 'execution.json', receipt)
+        (directory / 'parsed.env').write_text(f'status={status}\nseed={seed}\nexit={exit_code}\n')
+        (paths.slots / f'slot-{slot}.state').write_text(f'parsed seed={seed}\n')
+        return receipt
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('command', choices=['check', 'parse'])
+    parser.add_argument('--repo', type=Path, default=REPO)
+    parser.add_argument('--run-tag', required=True)
+    parser.add_argument('--slot', type=int, required=True)
+    parser.add_argument('--seed', type=int)
+    parser.add_argument('--exit-code', type=int)
+    parser.add_argument('--ticket')
+    parser.add_argument('--ready', action='store_true', help='Require the intent before launching evaluation.')
+    parser.add_argument('--changes', action='store_true',
+                        help='Check introduced models/dependencies against the code Parent before sealing.')
+    args = parser.parse_args()
+    if args.command == 'parse' and args.exit_code is None:
+        parser.error('parse requires --exit-code')
+    result = inspect_slot(args.repo, args.run_tag, args.slot, seed=args.seed,
+                          exit_code=args.exit_code if args.command == 'parse' else None,
+                          ticket_id=args.ticket, ready=args.ready, changes=args.changes)
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (ProtocolError, OSError) as exc:
+        print(str(exc), file=sys.stderr)
+        raise SystemExit(1)

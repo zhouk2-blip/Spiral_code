@@ -13,13 +13,15 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
-import candidate_bundle as bundle
-from candidate_execution import CandidatePolicyViolation, CandidateProgram, LocalSubprocessAdapter, ObjectiveSessionRequest, validate_candidate_program
-from prepared_artifact import PreparedArtifactSpec, PreparedArtifactStore
-from scripts import candidate_asset, candidate_environment, candidate_snapshot, graph_policy, node_archive, wheelhouse
-from scripts.policy_core import ProtocolError, read_json, write_json
-from scripts.policy_core.evidence import compute_code_hash
-from scripts.policy_core import evidence, publication
+from src.evaluator import candidate_bundle as bundle
+from src.evaluator.candidate_execution import CandidatePolicyViolation, CandidateProgram, LocalSubprocessAdapter, ObjectiveSessionRequest, validate_candidate_program
+from src.evaluator.prepared_artifact import PreparedArtifactSpec, PreparedArtifactStore
+from src.candidate import candidate_asset, candidate_environment, candidate_snapshot, wheelhouse
+from src.protocol import graph_policy
+from gitpush import node_archive
+from src.protocol.policy_core import ProtocolError, read_json, write_json
+from src.protocol.policy_core.evidence import compute_code_hash
+from src.protocol.policy_core import evidence, publication
 from tests import fixtures, test_publication, test_research_handoffs
 
 
@@ -308,9 +310,9 @@ if __name__ == '__main__':
         subprocess.run([uv, 'venv', '--python', sys.executable, str(environment)], check=True, capture_output=True)
         output = self.root / 'smoke'
         done = subprocess.run([
-            str(evaluator), str(repo / 'evaluate.py'), '--candidate', str(self.source),
+            str(evaluator), str(repo / 'src/evaluator/evaluate.py'), '--candidate', str(self.source),
             '--candidate-python', str(environment / 'bin/python'), '--asset-cache', str(cache),
-            '--allow-external-models', '--config', str(repo / 'benchmark_tasks.json'),
+            '--allow-external-models', '--config', str(repo / 'data/benchmark_tasks.json'),
             '--data-dir', str(data), '--output-dir', str(output), '--device', 'cpu', '--smoke',
             '--suggestion-batch-size', '1', '--task-timeout-seconds', '15', '--prepare-timeout-seconds', '15',
             '--session-root', str(self.root / 'sessions'), '--artifact-cache', str(self.root / 'prepared'),

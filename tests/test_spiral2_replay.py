@@ -4,8 +4,8 @@ Skipped when the run is not available; no campaign command or evaluator is used.
 """
 import unittest
 from pathlib import Path
-from scripts.policy_core import read_json
-from scripts.policy_core.catalog import CatalogStore
+from src.protocol.policy_core import read_json
+from src.protocol.policy_core.catalog import CatalogStore
 
 
 ROOT = Path(__file__).resolve().parents[1]

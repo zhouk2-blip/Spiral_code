@@ -8,12 +8,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.policy_core import campaign, execution
-from scripts.policy_core.execution import ExecutionError
+from src.protocol.policy_core import campaign, execution
+from src.protocol.policy_core.execution import ExecutionError
 from tests import fixtures
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS = REPO_ROOT / "scripts"
+SCRIPTS = REPO_ROOT / "server"
+SHELL_DIRS = (REPO_ROOT / "server", REPO_ROOT / "gitpush", REPO_ROOT / "src" / "candidate")
 
 
 class SlotPoolTest(unittest.TestCase):
@@ -204,7 +205,7 @@ class SlurmBoundaryTest(unittest.TestCase):
 class BootstrapSurfaceTest(unittest.TestCase):
     """The execution scripts carry no stage policy of their own."""
 
-    SHELL = sorted(SCRIPTS.glob("*.sh"))
+    SHELL = sorted(path for directory in SHELL_DIRS for path in directory.glob("*.sh"))
 
     def test_no_execution_script_hard_codes_a_stage_constant(self) -> None:
         forbidden = (
@@ -228,13 +229,13 @@ class BootstrapSurfaceTest(unittest.TestCase):
             cwd=REPO_ROOT, text=True).split('\0')
         for pattern in ("probe_candidate_isolation", "isolation_report_cuda", "isolation-cuda"):
             self.assertEqual([name for name in names if any(part.startswith(pattern) for part in Path(name).parts)], [])
-        for path in self.SHELL + [REPO_ROOT / "evaluate.py", REPO_ROOT / "candidate_execution.py"]:
+        for path in self.SHELL + [REPO_ROOT / "src" / "evaluator" / "evaluate.py", REPO_ROOT / "src" / "evaluator" / "candidate_execution.py"]:
             text = path.read_text(encoding="utf-8")
             self.assertNotIn("isolation_report", text, f"{path.name} still references an Isolation Report")
             self.assertNotIn("apptainer", text.lower(), f"{path.name} still references Apptainer")
 
     def test_the_shipped_settings_validate_and_freeze(self) -> None:
-        settings = json.loads((REPO_ROOT / "campaign_settings.example.json").read_text())
+        settings = json.loads((REPO_ROOT / "config" / "campaign_settings.example.json").read_text())
         snapshot = campaign.initial_snapshot(settings)
         self.assertEqual(
             snapshot["settings"]["execution_slot_count"], len(settings["assigned_gpu_ids"])
@@ -242,14 +243,14 @@ class BootstrapSurfaceTest(unittest.TestCase):
         self.assertEqual(snapshot["settings_hash"], campaign.settings_hash(snapshot["settings"]))
 
     def test_a_missing_launch_setting_fails_with_a_precise_error(self) -> None:
-        settings = json.loads((REPO_ROOT / "campaign_settings.example.json").read_text())
+        settings = json.loads((REPO_ROOT / "config" / "campaign_settings.example.json").read_text())
         del settings["anchor_equivalence_margin"]
         with self.assertRaises(campaign.CampaignError) as raised:
             campaign.normalize_settings(settings)
         self.assertIn("anchor_equivalence_margin", str(raised.exception))
 
     def test_a_confirmation_seed_may_not_appear_in_the_search_panel(self) -> None:
-        settings = json.loads((REPO_ROOT / "campaign_settings.example.json").read_text())
+        settings = json.loads((REPO_ROOT / "config" / "campaign_settings.example.json").read_text())
         settings["confirmation_seeds"] = [0, 907, 1051]
         with self.assertRaises(campaign.CampaignError) as raised:
             campaign.normalize_settings(settings)

@@ -150,7 +150,7 @@ or new-Child path for further changes.
 If a shared integration helper itself is defective, prepare a minimal patch and
 focused verification under the slot's scratch directory, then notify the
 orchestrator to apply it serially under the authorized project-development scope
-in `program.md`. This authorization covers technical integration repairs;
+in `src/tool/program.md`. This authorization covers technical integration repairs;
 evaluator behavior, oracle access, seeds, scoring, frozen resources and budgets,
 and integrity checks retain their existing contracts.
 
@@ -161,10 +161,10 @@ constraints on a Child. The node declaration may add, upgrade, downgrade or remo
 packages. Use the trusted helper from the framework root:
 
 ```bash
-scripts/candidate_dependency.sh .worktrees/slot-N RUN_TAG 'package==VERSION'
-scripts/candidate_dependency.sh .worktrees/slot-N RUN_TAG --remove package
-scripts/candidate_dependency.sh .worktrees/slot-N RUN_TAG --sync
-scripts/candidate_dependency.sh .worktrees/slot-N RUN_TAG --sync --offline
+src/candidate/candidate_dependency.sh .worktrees/slot-N RUN_TAG 'package==VERSION'
+src/candidate/candidate_dependency.sh .worktrees/slot-N RUN_TAG --remove package
+src/candidate/candidate_dependency.sh .worktrees/slot-N RUN_TAG --sync
+src/candidate/candidate_dependency.sh .worktrees/slot-N RUN_TAG --sync --offline
 ```
 
 The helper resolves the complete declaration with uv for the node interpreter,
@@ -200,7 +200,7 @@ and compute contract.
 Register a fixed public asset during construction:
 
 ```bash
-.evaluator-venv/bin/python scripts/candidate_asset.py add .worktrees/slot-N RUN_TAG \
+.evaluator-venv/bin/python src/candidate/candidate_asset.py add .worktrees/slot-N RUN_TAG \
   --name surrogate --filename model.safetensors \
   --source 'https://PUBLIC_SOURCE/FIXED_RELEASE/model.safetensors' \
   --sha256 PINNED_SHA256 --revision FIXED_RELEASE_OR_COMMIT \
@@ -217,9 +217,9 @@ limit. Revisions such as `main` or `latest` and unresolved training-data stateme
 are rejected. Model size is recorded from the verified download.
 
 ```bash
-.evaluator-venv/bin/python scripts/candidate_asset.py remove .worktrees/slot-N RUN_TAG --name surrogate
-.evaluator-venv/bin/python scripts/candidate_asset.py hydrate .worktrees/slot-N RUN_TAG
-.evaluator-venv/bin/python scripts/candidate_asset.py verify .worktrees/slot-N RUN_TAG
+.evaluator-venv/bin/python src/candidate/candidate_asset.py remove .worktrees/slot-N RUN_TAG --name surrogate
+.evaluator-venv/bin/python src/candidate/candidate_asset.py hydrate .worktrees/slot-N RUN_TAG
+.evaluator-venv/bin/python src/candidate/candidate_asset.py verify .worktrees/slot-N RUN_TAG
 ```
 
 `hydrate` restores missing blobs from an inherited manifest, before execution.
@@ -297,8 +297,8 @@ A Child may continue the unlabeled preparation of its code Parent or of one of
 the Parent's code ancestors:
 
 ```bash
-.evaluator-venv/bin/python scripts/preparation_inputs.py sources --run-tag RUN_TAG --slot N
-.evaluator-venv/bin/python scripts/preparation_inputs.py add --run-tag RUN_TAG --slot N \
+.evaluator-venv/bin/python src/candidate/preparation_inputs.py sources --run-tag RUN_TAG --slot N
+.evaluator-venv/bin/python src/candidate/preparation_inputs.py add --run-tag RUN_TAG --slot N \
   --name encoder --source n-PARENT --file model.safetensors --file vocab.json \
   --purpose 'continue the unlabeled encoder pretraining' [--partial 'why some parameters are dropped']
 ```
@@ -359,7 +359,7 @@ selections, code or dependencies in that replication ticket.
 
 Asset provenance is a recorded, reviewed declaration. A hash proves which bytes
 were used; it cannot prove an opaque model has never seen benchmark answers.
-This remains the cooperative-Candidate trust model described in `contract.md`.
+This remains the cooperative-Candidate trust model described in `src/tool/contract.md`.
 Queries and citations are recorded rather than independently re-executed by the
 protocol. Unresolved model provenance must not be presented as verified absence
 of contamination. Each Objective still restarts in a new process with clean state.

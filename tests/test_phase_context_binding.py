@@ -4,8 +4,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts import graph_policy as gp
-from scripts.policy_core import ProtocolError, agents, canonical_hash, contexts, read_json, research, write_json
+from src.protocol import graph_policy as gp
+from src.protocol.policy_core import ProtocolError, agents, canonical_hash, contexts, read_json, research, write_json
 from tests import fixtures
 from tests import test_campaign_end_to_end as campaign_fixture
 from tests.test_shared_handoffs import PROPOSAL

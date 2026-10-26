@@ -40,7 +40,7 @@ Every `parent_node_id` you name must belong to `selected_lineage`.
 
 Research in Depth uses exploration windows of at most 20 registered improve/ablation
 nodes across all descendants. Follow the **Round capacity** rule in
-`program.md` section 9: fill the current campaign's execution slots with improve
+`src/tool/program.md` section 9: fill the current campaign's execution slots with improve
 plans. There are no per-Parent or per-route quotas. Read `exploration_window` and existing
 `research_state.approaches`.
 
@@ -206,7 +206,7 @@ block a route that is waiting instead of ending it.
    evidence actually supports.
 2. Write `policy_summary`: what you are investigating this round and why the
    evidence points there. Cite nodes and clusters.
-3. Apply `program.md`'s **Round capacity** rule: plan one distinct `kind: improve`
+3. Apply `src/tool/program.md`'s **Round capacity** rule: plan one distinct `kind: improve`
    intervention per current campaign execution slot. Research additional supported
    interventions when the initial list is shorter. Record the evidence for each
    position in `allocation_rationale`, and identify any permitted window-limit or

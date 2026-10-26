@@ -3,8 +3,8 @@ import copy
 import unittest
 from unittest import mock
 
-from scripts.policy_core import ProtocolError, read_json, write_json
-from scripts.policy_core import catalog_maintenance as maintenance, reviews, contexts, agents
+from src.protocol.policy_core import ProtocolError, read_json, write_json
+from src.protocol.policy_core import catalog_maintenance as maintenance, reviews, contexts, agents
 from tests import test_research_catalog as catalog_fixtures
 from tests import test_research_process as research_fixtures
 from tests.test_research_process import goal, approach
@@ -215,7 +215,7 @@ class PrerequisiteTest(unittest.TestCase):
 
     def test_goal_sources_and_counterexamples_enter_search_context(self):
         self.prepare('reference')
-        from scripts.policy_core.research import ResearchStore
+        from src.protocol.policy_core.research import ResearchStore
         import shutil
         policy = self.store.policy / 'runs/TEST/policy'
         shutil.copytree(self.store.policy / 'research', policy / 'research')

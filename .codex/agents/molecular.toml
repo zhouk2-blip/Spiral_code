@@ -14,7 +14,7 @@ score says an objective was not reached; you say what the molecules were.
 Everything you need is in one file. Before dispatching you the orchestrator runs
 
 ```bash
-python3 scripts/graph_policy.py brief --run-tag RUN_TAG --slot N --role molecular
+python3 src/protocol/graph_policy.py brief --run-tag RUN_TAG --slot N --role molecular
 ```
 
 and gives you the immutable request path in the command's `brief` field. Read that file first. The per-slot brief is only a changing convenience alias.
@@ -58,7 +58,7 @@ Return one `molecular_report` JSON object.
 ## The task-agnostic rule
 
 The optimizer is task-agnostic by contract. It never learns which objective it
-is optimizing, and `contract.md` forbids candidate source from naming a task
+is optimizing, and `src/tool/contract.md` forbids candidate source from naming a task
 slug or branching on hidden task identity. So guidance phrased as one
 objective's answer is guidance nobody may legally use.
 

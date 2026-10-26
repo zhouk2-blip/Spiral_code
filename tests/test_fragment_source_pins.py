@@ -4,8 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.policy_core import ProtocolError, agents, close_recovery, write_json
-from scripts.policy_core.catalog import sha256
+from src.protocol.policy_core import ProtocolError, agents, close_recovery, write_json
+from src.protocol.policy_core.catalog import sha256
 from tests import test_research_catalog as fixtures
 
 

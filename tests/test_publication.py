@@ -6,9 +6,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts import publish_experiments as publisher, restore_experiments
-from scripts.policy_core import ProtocolError, read_json, write_json
-from scripts.policy_core import evidence, publication
+from gitpush import publish_experiments as publisher, restore_experiments
+from src.protocol.policy_core import ProtocolError, read_json, write_json
+from src.protocol.policy_core import evidence, publication
 
 
 class PublicationTest(unittest.TestCase):

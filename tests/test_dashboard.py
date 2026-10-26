@@ -5,7 +5,7 @@ import json
 import unittest
 from pathlib import Path
 
-from dashboard import server
+from src.dashboard import server
 from tests import fixtures
 
 

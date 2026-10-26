@@ -10,7 +10,7 @@ Start with the task and direct evidence in one brief; follow its history index
 when needed. Before dispatching you the orchestrator runs
 
 ```bash
-python3 scripts/graph_policy.py brief --run-tag RUN_TAG --slot N --role ROLE
+python3 src/protocol/graph_policy.py brief --run-tag RUN_TAG --slot N --role ROLE
 ```
 
 and gives you the immutable request path in the command's `brief` field. Read
@@ -100,7 +100,7 @@ An optional `preparation_inputs.json` asks for a controlled, sandboxed
 preparation whose artifact can later be inherited; see `docs/candidate-bundles.md`.
 Its `inputs` continue an unlabeled checkpoint of the code Parent or one of its
 code ancestors (`focus.artifacts.preparation_sources`), named by fixed artifact
-identity and content hash; add one with `scripts/preparation_inputs.py add`. In
+identity and content hash; add one with `src/candidate/preparation_inputs.py add`. In
 plan, register each in the intent's `preparation_inputs` with `load` (`full` or
 `partial`) and a reason. In apply, load only the mounted files, and write
 `preparation-load.json` accounting for every upstream parameter. Never declare a

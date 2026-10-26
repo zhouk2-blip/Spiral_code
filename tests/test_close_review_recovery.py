@@ -4,11 +4,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from scripts import graph_policy
-from scripts.policy_core import ProtocolError, agents, contexts, read_json, write_json
-from scripts.policy_core.catalog import sha256
-from scripts.policy_core.research import ResearchStore
-from scripts.policy_core import reviews, close_recovery, transactions
+from src.protocol import graph_policy
+from src.protocol.policy_core import ProtocolError, agents, contexts, read_json, write_json
+from src.protocol.policy_core.catalog import sha256
+from src.protocol.policy_core.research import ResearchStore
+from src.protocol.policy_core import reviews, close_recovery, transactions
 from tests import test_research_reviews as fixtures
 from tests import test_research_catalog as catalog_fixture
 from tests import test_research_campaign_integration as integration_fixture

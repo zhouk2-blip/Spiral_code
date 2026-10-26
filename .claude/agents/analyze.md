@@ -18,7 +18,7 @@ explicitly, never by rewriting it.
 Start with the task and direct evidence in one brief; follow its history index when needed. Before dispatching you the orchestrator runs
 
 ```bash
-python3 scripts/graph_policy.py brief --run-tag RUN_TAG --slot N --role analyze
+python3 src/protocol/graph_policy.py brief --run-tag RUN_TAG --slot N --role analyze
 ```
 
 and gives you the immutable request path in the command's `brief` field. Read that file first. The per-slot brief is only a changing convenience alias.

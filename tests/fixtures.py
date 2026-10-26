@@ -16,7 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from scripts.policy_core import agents, campaign, evidence, execution  # noqa: E402
+from src.protocol.policy_core import agents, campaign, evidence, execution  # noqa: E402
 
 TASKS = ("zaleplon_mpo", "deco_hop", "drd2_docking", "median_2", "sitagliptin_mpo")
 
@@ -274,7 +274,7 @@ def summary(
 
 def evaluator_summary(*, seed, macro=.4, batch_size=10, status='ok'):
     """Schema-valid evaluator output for tests that exercise the real assembler."""
-    from evaluation_contract import CandidateEvaluationResult, ObjectiveResult, STANDARD_BENCHMARK_SUITE
+    from src.evaluator.evaluation_contract import CandidateEvaluationResult, ObjectiveResult, STANDARD_BENCHMARK_SUITE
     objectives = []
     for task in TASKS:
         if status == 'ok':
@@ -399,7 +399,7 @@ class Campaign:
 
     def publish_snapshot(self) -> Path:
         """Write the snapshot where the viewer and the CLI both expect it."""
-        from scripts.policy_core import write_json
+        from src.protocol.policy_core import write_json
 
         path = self.policy_root / "snapshot.json"
         write_json(path, self.snapshot)

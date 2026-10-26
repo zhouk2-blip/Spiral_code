@@ -4,8 +4,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts import graph_policy as gp, node_archive, slot_receipts
-from scripts.policy_core import ProtocolError, canonical_hash, read_json, write_json
+from src.protocol import graph_policy as gp
+
+from gitpush import node_archive
+
+from server import slot_receipts
+from src.protocol.policy_core import ProtocolError, canonical_hash, read_json, write_json
 from tests import fixtures
 from tests import test_campaign_end_to_end as campaign_fixture
 

@@ -6,9 +6,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import evaluate
-import evaluation_contract as contract
-from scripts.policy_core import heldout, write_json
+from src.evaluator import evaluate
+from src.evaluator import evaluation_contract as contract
+from src.protocol.policy_core import heldout, write_json
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -34,7 +34,7 @@ class HeldoutSuiteTest(unittest.TestCase):
         self.assertEqual(heldout.tasks(REPO), contract.HELDOUT_OBJECTIVES)
         self.assertEqual(contract.HELDOUT_OBJECTIVES, ('osimetrinib_mpo', 'amlodipine_mpo'))
         self.assertFalse(set(contract.HELDOUT_OBJECTIVES) & set(contract.BENCHMARK_OBJECTIVES))
-        bench = evaluate.load_config(REPO / 'benchmark_tasks.json')
+        bench = evaluate.load_config(REPO / 'data' / 'benchmark_tasks.json')
         self.assertEqual(tuple(task['slug'] for task in bench['tasks']), contract.BENCHMARK_OBJECTIVES)
         reordered = {**config, 'tasks': config['tasks'][::-1]}
         write_json(self.node / 'bad.json', reordered)

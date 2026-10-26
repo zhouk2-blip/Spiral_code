@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.policy_core import campaign, exploration
+from src.protocol.policy_core import campaign, exploration
 from tests import fixtures
 
 
@@ -271,7 +271,7 @@ class ExplorationWindowTest(unittest.TestCase):
         self.assertEqual(campaign.research_anchor_context(self.snapshot, self.view, 'L01')['used'], 2)
 
     def test_paired_noise_safety_does_not_rewrite_parent_fields(self):
-        from scripts.policy_core.exploration import paired_comparison
+        from src.protocol.policy_core.exploration import paired_comparison
         child = self.node(2, self.anchor, task_safe=False, anchor_eligibility='rejected')
         task = fixtures.TASKS[0]
         for seed, value in enumerate([0.1, 0.6, 0.6]):
@@ -293,7 +293,7 @@ class ExplorationWindowTest(unittest.TestCase):
         self.assertEqual(self.snapshot['campaign_status'], 'research_in_depth')
 
     def test_recovery_preserves_intent_and_has_separate_two_attempt_limit(self):
-        from scripts.policy_core import agents
+        from src.protocol.policy_core import agents
         parent = self.node(2, self.anchor, execution_status='buggy', mechanism_result='inconclusive',
                            research_intent=fixtures.intent())
         policy = self.policy([parent])
@@ -365,7 +365,7 @@ class ExplorationWindowTest(unittest.TestCase):
         self.assertEqual(ended['lineages']['L01']['exploration_window']['status'], 'awaiting_selection')
 
     def test_replication_and_recovery_inherit_the_mechanisms_they_test(self):
-        from scripts import graph_policy
+        from src.protocol import graph_policy
         release = {'entries': {'n-00000000000a': {'mechanism_ids': ['m-000000000005']}}}
         view = {'nodes': {'n-00000000000b': {'research_intent': {'mechanism_ids': ['m-00000000000b']}}}}
         depth = {'stage': 'research_in_depth'}
@@ -438,8 +438,8 @@ class ExplorationWindowTest(unittest.TestCase):
         self.assertNotIn(descendant, campaign.build_shortlist(self.snapshot, self.view, lineage_id='L01', scope_node_ids=[])['candidates'])
 
     def write_campaign(self, directory):
-        from scripts import graph_policy
-        from scripts.policy_core import write_json
+        from src.protocol import graph_policy
+        from src.protocol.policy_core import write_json
         paths = graph_policy.Paths(Path(directory), 'fixture')
         write_json(paths.snapshot, self.snapshot)
         for identity, node in self.view['nodes'].items():
@@ -449,8 +449,8 @@ class ExplorationWindowTest(unittest.TestCase):
         return paths
 
     def test_reselection_freezes_context_restarts_idempotently_without_round_advance(self):
-        from scripts import graph_policy
-        from scripts.policy_core import agents, read_json, write_json
+        from src.protocol import graph_policy
+        from src.protocol.policy_core import agents, read_json, write_json
         self.batch()
         self.snapshot = campaign.end_exploration_window(self.snapshot, self.view, self.end_decision())
         with tempfile.TemporaryDirectory() as directory:
@@ -478,8 +478,8 @@ class ExplorationWindowTest(unittest.TestCase):
             self.assertEqual(read_json(paths.snapshot)['lineages']['L01']['exploration_window']['window_id'], 3)
 
     def test_plan_opens_migrated_window_and_ended_window_blocks_before_request(self):
-        from scripts import graph_policy
-        from scripts.policy_core import agents, read_json, write_json
+        from src.protocol import graph_policy
+        from src.protocol.policy_core import agents, read_json, write_json
         for serial in range(2, 25):
             self.node(serial, self.anchor)
         with tempfile.TemporaryDirectory() as directory:
@@ -497,8 +497,8 @@ class ExplorationWindowTest(unittest.TestCase):
                     graph_policy.plan_command(paths)
 
     def test_empty_portfolio_can_end_without_a_blocked_progress_review(self):
-        from scripts import graph_policy
-        from scripts.policy_core import agents, write_json
+        from src.protocol import graph_policy
+        from src.protocol.policy_core import agents, write_json
         with tempfile.TemporaryDirectory() as directory:
             paths = self.write_campaign(directory)
             with self.assertRaises(agents.PendingAgentDecision) as pending:

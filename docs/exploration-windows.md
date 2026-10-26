@@ -15,7 +15,7 @@ results and pending work, plus existing `research_state.approaches`. A released
 reservation shows `outstanding` 0: its positions are already back in `remaining`. It chooses
 depth, routes and stopping; there are no per-Parent or per-route quotas.
 Twenty nodes is a ceiling, not a target. Each ordinary round fills the current
-campaign's execution slots under `program.md` section 9's **Round capacity** rule.
+campaign's execution slots under `src/tool/program.md` section 9's **Round capacity** rule.
 A later batch can use an evaluated,
 analyzed Parent; it cannot plan speculative descendants of unfinished work.
 

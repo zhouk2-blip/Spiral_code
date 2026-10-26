@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import unittest
 
-from scripts.policy_core import campaign
+from src.protocol.policy_core import campaign
 from tests import fixtures
 
 

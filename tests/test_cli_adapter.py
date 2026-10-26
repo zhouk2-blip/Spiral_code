@@ -8,11 +8,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.policy_core import evidence, execution
+from src.protocol.policy_core import evidence, execution
 from tests import fixtures
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-CLI = REPO_ROOT / "scripts" / "graph_policy.py"
+CLI = REPO_ROOT / "src" / "protocol" / "graph_policy.py"
 
 
 class CliAdapterTest(unittest.TestCase):
@@ -117,7 +117,7 @@ class CliAdapterTest(unittest.TestCase):
         self.assertIn("pending, reserved, or running", result.stderr)
 
     def test_the_agent_chooses_the_oracle_batch_that_opens_the_epoch(self) -> None:
-        from scripts.policy_core import campaign
+        from src.protocol.policy_core import campaign
 
         snapshot = campaign.initial_snapshot(fixtures.settings(run_tag=self.run_tag))
         with self.assertRaises(campaign.CampaignError) as raised:

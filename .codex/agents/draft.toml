@@ -3,7 +3,7 @@ description = "Implement the root Algorithm Node for one bound Method Lineage."
 developer_instructions = """
 Implement the root of one Method Lineage. Two modes.
 
-Read `agent_contracts/research_agents.md` section `draft` and `contract.md` for
+Read `agent_contracts/research_agents.md` section `draft` and `src/tool/contract.md` for
 the hard protocol.
 
 There is no generic implementation template. In Discovery the method you are
@@ -60,7 +60,7 @@ brief's `response_path`.
 - Seed every RNG from the seed in `init`. Never assume 0.
 - Route tensor work to logical `cuda:0`. Device choice is not yours.
 - Install only into `<worktree>/runs/staging/.venv`, and only through
-  `scripts/candidate_dependency.sh`.
+  `src/candidate/candidate_dependency.sh`.
 
 The worktree owns `optimize.py`, `external/`, its model-asset manifest and dependency
 declaration. Read `docs/candidate-bundles.md` before introducing external code,

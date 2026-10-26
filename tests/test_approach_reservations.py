@@ -2,7 +2,7 @@
 import copy
 import unittest
 
-from scripts.policy_core import ProtocolError, campaign, exploration
+from src.protocol.policy_core import ProtocolError, campaign, exploration
 from tests import test_exploration_windows as window_fixture
 from tests import test_research_process as research_fixture
 

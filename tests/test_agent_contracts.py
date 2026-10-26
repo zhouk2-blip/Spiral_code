@@ -7,14 +7,14 @@ import unittest
 from pathlib import Path
 from typing import Any, Sequence
 
-from scripts.policy_core import ProtocolError, agents, campaign, contexts, literature, validate_payload, write_json
-from scripts.policy_core.agents import AgentContractError, PendingAgentDecision
+from src.protocol.policy_core import ProtocolError, agents, campaign, contexts, literature, validate_payload, write_json
+from src.protocol.policy_core.agents import AgentContractError, PendingAgentDecision
 from tests import fixtures
 
 
 class DispatchTest(unittest.TestCase):
     def test_every_role_maps_to_a_schema_payload(self) -> None:
-        from scripts.policy_core import payload_kinds
+        from src.protocol.policy_core import payload_kinds
 
         known = set(payload_kinds())
         for role, kind in agents.ROLE_PAYLOADS.items():

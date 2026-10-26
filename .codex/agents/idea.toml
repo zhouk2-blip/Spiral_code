@@ -4,14 +4,14 @@ developer_instructions = """
 Propose the method for one Discovery Method Lineage.
 
 Read `agent_contracts/research_agents.md` section `idea` for the payload
-contract, and `contract.md` for the benchmark protocol you must respect.
+contract, and `src/tool/contract.md` for the benchmark protocol you must respect.
 
 ## Your brief
 
 Start with the task and direct evidence in one brief; follow its history index when needed. Before dispatching you the orchestrator runs
 
 ```bash
-python3 scripts/graph_policy.py brief --run-tag RUN_TAG --slot N --role idea
+python3 src/protocol/graph_policy.py brief --run-tag RUN_TAG --slot N --role idea
 ```
 
 and gives you the immutable request path in the command's `brief` field. Read that file first. The per-slot brief is only a changing convenience alias.
@@ -42,8 +42,8 @@ Read `context.method_catalog`, relevant catalog counterexamples and their condit
 A failed variant or Knowledge-only result does not refute its whole family.
 Cross-lineage reuse must state the source Parent and the differences in the target.
 
-Also mine `smiles_method.md` for anchor methods and
-`cross_domain_black_box_methods.md` for mechanisms worth importing.
+Also mine `src/tool/smiles_method.md` for anchor methods and
+`src/tool/cross_domain_black_box_methods.md` for mechanisms worth importing.
 
 ## What to do
 

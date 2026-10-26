@@ -8,9 +8,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts import graph_policy as gp, node_archive, slot_receipts
-from scripts.policy_core import ProtocolError, read_json, write_json, canonical_hash
-from scripts.policy_core import agents, evidence, handoffs
+from src.protocol import graph_policy as gp
+
+from gitpush import node_archive
+
+from server import slot_receipts
+from src.protocol.policy_core import ProtocolError, read_json, write_json, canonical_hash
+from src.protocol.policy_core import agents, evidence, handoffs
 from tests import fixtures
 from tests import test_campaign_end_to_end as campaign_fixture
 from tests import test_research_process as research_fixture
@@ -275,14 +279,14 @@ class ResearchHandoffTest(unittest.TestCase):
         self.h.run_rounds(3);self.h.settle(gp.plan_command);r=gp.next_command(self.paths,0)
         self.assertEqual(r['ticket']['kind'],'blueprint')
         subprocess.run(['git','init','-q',str(self.h.repo)],check=True,capture_output=True)
-        script=self.h.repo/'scripts/slot_receipts.py';script.parent.mkdir()
+        script=self.h.repo/'server/slot_receipts.py';script.parent.mkdir()
         script.write_text('import sys\nsys.path.insert(0,'+repr(str(ROOT))+')\n'
-                          'from scripts.slot_receipts import main\n'
+                          'from server.slot_receipts import main\n'
                           'sys.argv.extend(["--repo",'+repr(str(self.h.repo))+'])\nmain()\n')
         evaluator=self.h.repo/'.evaluator-venv/bin/python'
         evaluator.parent.mkdir(parents=True)
         evaluator.symlink_to(sys.executable)
-        done=subprocess.run(['bash',str(ROOT/'scripts/slot_setup.sh'),'0','campaign'],cwd=self.h.repo,text=True,capture_output=True)
+        done=subprocess.run(['bash',str(ROOT/'server/slot_setup.sh'),'0','campaign'],cwd=self.h.repo,text=True,capture_output=True)
         self.assertEqual(done.returncode,0,done.stderr)
         wt=self.h.repo/'.worktrees/slot-0';self.assertFalse(wt.exists())
         wt.mkdir(parents=True)  # A pre-fix setup worktree also has a cleanup path.

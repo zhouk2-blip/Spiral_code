@@ -12,8 +12,8 @@ import json
 import unittest
 from pathlib import Path
 
-import scripts.graph_policy as graph_policy
-from scripts.policy_core import ProtocolError, read_json, write_json
+import src.protocol.graph_policy as graph_policy
+from src.protocol.policy_core import ProtocolError, read_json, write_json
 from tests import fixtures
 
 

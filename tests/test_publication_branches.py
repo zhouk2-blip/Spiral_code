@@ -5,9 +5,9 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from scripts import publish_experiments as publisher, restore_experiments
-from scripts.policy_core import ProtocolError, read_json, write_json
-from scripts.policy_core import publication, publication_branches as branches, publication_queue as queue
+from gitpush import publish_experiments as publisher, restore_experiments
+from src.protocol.policy_core import ProtocolError, read_json, write_json
+from src.protocol.policy_core import publication, publication_branches as branches, publication_queue as queue
 from tests import test_publication
 
 
@@ -222,7 +222,7 @@ class ExperimentBranchesTest(unittest.TestCase):
         self.assertEqual(queue.retry(self.repo, self.work, self.args)['jobs'], [])
 
     def test_automatic_worker_is_awaited_in_its_own_directory(self):
-        script = self.repo / 'scripts/publish_experiments.py'
+        script = self.repo / 'gitpush/publish_experiments.py'
         script.parent.mkdir()
         script.write_text('# test worker\n')
         self.work.mkdir()

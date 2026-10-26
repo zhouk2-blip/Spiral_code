@@ -31,7 +31,7 @@ def referenced_files(text: str) -> set[str]:
 
 COMMAND_DIR = REPO_ROOT / ".claude" / "commands"
 CLI_CALL = re.compile(r"graph_policy\.py ([a-z][a-z-]*)")
-SHELL_CALL = re.compile(r"(scripts/[a-z_]+\.sh)")
+SHELL_CALL = re.compile(r"((?:server|gitpush|src/candidate)/[a-z_]+\.sh)")
 
 
 class DocumentReferenceTest(unittest.TestCase):
@@ -39,8 +39,8 @@ class DocumentReferenceTest(unittest.TestCase):
         return (
             sorted(AGENT_DIR.glob("*.md"))
             + sorted(COMMAND_DIR.glob("*.md"))
-            + [CONTRACTS, REPO_ROOT / "README.md", REPO_ROOT / "program.md",
-               REPO_ROOT / "contract.md"]
+            + [CONTRACTS, REPO_ROOT / "README.md", REPO_ROOT / "src" / "tool" / "program.md",
+               REPO_ROOT / "src" / "tool" / "contract.md"]
         )
 
     def test_every_documented_command_exists(self) -> None:
@@ -49,7 +49,7 @@ class DocumentReferenceTest(unittest.TestCase):
         import sys
 
         listing = subprocess.run(
-            [sys.executable, str(REPO_ROOT / "scripts" / "graph_policy.py"), "--help"],
+            [sys.executable, str(REPO_ROOT / "src" / "protocol" / "graph_policy.py"), "--help"],
             text=True, capture_output=True, check=False,
         ).stdout
         available = set(re.findall(r"^\s{4}([a-z][a-z-]+)\s{2,}", listing, re.MULTILINE))
@@ -83,7 +83,7 @@ class DocumentReferenceTest(unittest.TestCase):
 
     def test_no_document_survives_only_in_an_agent_prompt(self) -> None:
         """A hard protocol constraint belongs in contract.md, not one prompt."""
-        contract = (REPO_ROOT / "contract.md").read_text(encoding="utf-8")
+        contract = (REPO_ROOT / "src" / "tool" / "contract.md").read_text(encoding="utf-8")
         for rule, phrase in (
             ("de novo generation", "de novo generation"),
             ("oracle budget per task", "300 valid unique oracle calls"),

@@ -8,8 +8,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts import graph_policy as gp
-from scripts.policy_core import ProtocolError, agents, campaign, execution, read_json, transactions, write_json
+from src.protocol import graph_policy as gp
+from src.protocol.policy_core import ProtocolError, agents, campaign, execution, read_json, transactions, write_json
 from tests import fixtures
 from tests import test_exploration_windows as window_fixture
 

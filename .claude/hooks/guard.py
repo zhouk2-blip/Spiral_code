@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Deny-only integrity guard for the unattended molecular HACO loop.
 
-``.claude/hooks/guard.py`` is the single source; ``scripts/sync_codex_agents.py``
+``.claude/hooks/guard.py`` is the single source; ``src/tool/sync_codex_agents.py``
 projects it into ``.codex/hooks/``. Edit this file, never the projection.
 """
 from __future__ import annotations
@@ -27,7 +27,7 @@ PROTECTED_NAMES = {
     "requirements-evaluator.txt",
     "smiles_method.md",
 }
-PROTECTED_DIRS = {".claude", ".codex", "agent_contracts", "data", "schemas", "scripts", "tests"}
+PROTECTED_DIRS = {".claude", ".codex", "agent_contracts", "config", "data", "gitpush", "schemas", "server", "src", "tests"}
 FORBIDDEN_CANDIDATE_TEXT = (
     r"(?:^|\n)\s*(?:from|import)\s+(?:poli|tdc)\b",
     r"zaleplon_mpo|deco_hop|drd2_docking|median_2|sitagliptin_mpo|osimetrinib_mpo|amlodipine_mpo",
@@ -132,7 +132,7 @@ def main() -> None:
                 deny("packages may be installed only into the current node venv")
         if re.search(_REDIRECT_PROTECTED, command):
             deny("redirect into protected file")
-        if re.search(r"(?:^|[\s;&|(])[0-9&]?>>?\s*(?:\S*/)?(?:\.claude|\.codex|agent_contracts|data|schemas|scripts|tests)/", command):
+        if re.search(r"(?:^|[\s;&|(])[0-9&]?>>?\s*(?:\S*/)?(?:\.claude|\.codex|agent_contracts|config|data|gitpush|schemas|server|src|tests)/", command):
             deny("redirect into protected directory")
         if re.search(r"(?:^|[\s;&|(])[0-9&]?>>?\s*\S*optimize\.py\b", command):
             deny("write optimize.py through Write/Edit so candidate checks can run")

@@ -13,9 +13,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import candidate_bundle
-from scripts import candidate_asset, candidate_environment, candidate_snapshot, node_archive, wheelhouse
-from scripts.policy_core import read_json, write_json
+from src.evaluator import candidate_bundle
+from src.candidate import candidate_asset, candidate_environment, candidate_snapshot, wheelhouse
+from gitpush import node_archive
+from src.protocol.policy_core import read_json, write_json
 from tests import test_candidate_bundles
 
 

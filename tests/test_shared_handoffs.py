@@ -9,9 +9,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts import graph_policy as gp, node_archive
-from scripts.policy_core import ProtocolError, canonical_hash, read_json, write_json
-from scripts.policy_core import catalog, catalog_maintenance, handoffs
+from src.protocol import graph_policy as gp
+
+from gitpush import node_archive
+from src.protocol.policy_core import ProtocolError, canonical_hash, read_json, write_json
+from src.protocol.policy_core import catalog, catalog_maintenance, handoffs
 from tests import fixtures
 from tests import test_campaign_end_to_end as campaign_fixture
 from tests import test_research_campaign_integration as managed_fixture

@@ -3,10 +3,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts import node_archive
-from scripts.policy_core import ProtocolError, read_json, write_json
-from scripts.policy_core.evidence import compute_code_hash, node_id_for
-from scripts.policy_core.publication import digest
+from gitpush import node_archive
+from src.protocol.policy_core import ProtocolError, read_json, write_json
+from src.protocol.policy_core.evidence import compute_code_hash, node_id_for
+from src.protocol.policy_core.publication import digest
 from tests import test_publication as publication_tests
 
 

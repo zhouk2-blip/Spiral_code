@@ -12,14 +12,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import candidate_bundle
-import candidate_execution
-import prepared_artifact
-from candidate_execution import CandidateProgram, LocalSubprocessAdapter, ObjectiveSessionRequest, PrepareRequest
-from prepared_artifact import (PreparedArtifactError, PreparedArtifactPolicyViolation, PreparedArtifactSpec,
+from src.evaluator import candidate_bundle
+from src.evaluator import candidate_execution
+from src.evaluator import prepared_artifact
+from src.evaluator.candidate_execution import CandidateProgram, LocalSubprocessAdapter, ObjectiveSessionRequest, PrepareRequest
+from src.evaluator.prepared_artifact import (PreparedArtifactError, PreparedArtifactPolicyViolation, PreparedArtifactSpec,
                                PreparedArtifactStore)
-from scripts import graph_policy as gp
-from scripts.policy_core import ProtocolError, write_json
+from src.protocol import graph_policy as gp
+from src.protocol.policy_core import ProtocolError, write_json
 
 SANDBOX = candidate_execution.sandbox_available()
 
@@ -380,8 +380,8 @@ class EvaluatorChainTest(unittest.TestCase):
         (directory / candidate_bundle.PREPARATION_INPUTS).write_text(json.dumps(declaration(*inputs)))
         output = self.root / f'out-{name}'
         done = subprocess.run([
-            str(self.evaluator), str(self.repo / 'evaluate.py'), '--candidate', str(directory / 'optimize.py'),
-            '--candidate-python', str(self.environment / 'bin/python'), '--config', str(self.repo / 'benchmark_tasks.json'),
+            str(self.evaluator), str(self.repo / 'src/evaluator/evaluate.py'), '--candidate', str(directory / 'optimize.py'),
+            '--candidate-python', str(self.environment / 'bin/python'), '--config', str(self.repo / 'data/benchmark_tasks.json'),
             '--data-dir', str(self.root / 'data'), '--output-dir', str(output), '--device', 'cpu', '--smoke',
             '--suggestion-batch-size', '1', '--task-timeout-seconds', '30', '--prepare-timeout-seconds', '30',
             '--session-root', str(self.root / 'sessions'), '--artifact-cache', str(self.root / 'cache'),

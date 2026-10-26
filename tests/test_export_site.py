@@ -9,8 +9,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from dashboard import export_site, server
-from scripts.policy_core import site_publication
+from src.dashboard import export_site, server
+from src.protocol.policy_core import site_publication
 from tests import fixtures
 from tests.test_dashboard import publish_evaluator_summary
 
@@ -146,7 +146,7 @@ class SitePublicationTest(unittest.TestCase):
         os.environ.pop("SPIRAL_SITE_DIR", None)
 
     def _publisher(self, body: str) -> None:
-        script = self.repo / "scripts" / "publish_site.sh"
+        script = self.repo / "gitpush" / "publish_site.sh"
         script.parent.mkdir(parents=True)
         script.write_text(body, encoding="utf-8")
 

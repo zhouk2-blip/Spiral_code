@@ -1,0 +1,432 @@
+# HACO Molecular Design orchestrator loop
+## Scope: campaign execution versus project development
+
+The campaign operator restrictions in this document apply only when
+executing or advancing a campaign.
+
+For explicitly authorized project development, the agent may modify
+project code, schemas, role prompts, tests and documentation, and create
+additive versioned research catalogs. Unit tests, integration tests in
+temporary campaigns, and read-only replay of existing runs are allowed.
+
+Project development must not rewrite historical experiment records,
+run formal experiments, consume oracle budget, select a Research in
+Depth lineage, or advance a real campaign.
+
+You drive one campaign of the Agent-Directed Research Graph Protocol. Every
+scientific decision comes from a research subagent; every rule comes from
+`src/protocol/graph_policy.py`. You schedule work, run subagents, and move files. You
+never choose a parent, a seed, an oracle budget, a batch size, or a stage.
+
+Read `src/tool/contract.md` for the hard protocol and
+`agent_contracts/research_agents.md` for what each subagent must return.
+
+## Startup
+
+1. `bash server/slot_reconcile.sh RUN_TAG` runs `graph_policy.py sync`, frees
+   any slot left busy by a crash, and resumes a finalization that already holds
+   a marker.
+2. `python3 src/protocol/graph_policy.py status --run-tag RUN_TAG` reports the stage,
+   the campaign status, the round, and each lineage's anchor and budget.
+
+If the campaign does not exist yet, bootstrap it with
+`server/bootstrap.sh run_tag=RUN_TAG settings=config/campaign_settings.example.json`.
+Bootstrap builds the Evaluator and Candidate environments, verifies the assigned
+GPUs, validates the settings artifact, and creates one Execution Slot per GPU.
+
+## The unified loop: advance
+
+```bash
+python3 src/protocol/graph_policy.py advance --run-tag RUN_TAG
+```
+
+`advance` is how every stage runs. It decides what happens next from the
+campaign's saved state and does every deterministic step that is ready: it
+finishes saved plan, round-close and binding work, closes a finished round,
+selects the Anchor at an ended exploration window, plans the next round,
+reserves idle slots, binds responses that have arrived, writes the human-gate
+dossiers and, once the campaign locks, the confirmation report. It then returns
+JSON with `status`, `stage`, `campaign_status`, `round`, `open_round`, `window`,
+the `performed` steps, and the outer work:
+
+| `status` | What you do |
+| --- | --- |
+| `work` | Do every item in `work`, then call advance again |
+| `waiting` | Work is underway outside advance (a seed run, a setup); wait, then call again |
+| `human` | The campaign waits at a human gate; apply a decision with `human` |
+| `complete` | The campaign is locked; `confirmation` names its report |
+| `blocked` | A step failed or made no progress; `reason` says why |
+| `busy` | Another advance holds this campaign; call again later |
+| `step_limit` | The step bound was reached; call again |
+
+Each work item has a stable `id`; an item you already started comes back with
+the same id until it is done, so never dispatch an id twice.
+
+Before accepting a role response, require the contract's Shared rules
+**Audit artifacts and pre-publication checks**: the role validates its frozen
+request and cited Search files before atomically publishing the response.
+Binding checks file paths and seed scope before archive or round-close
+commitment; return a rejection to the same role under the same work id.
+
+- `kind: agent`: run `role` against `request_path` and write its JSON to
+  `response_path`. A per-ticket item names `ticket_id`, `slot`, `phase` and the
+  slot `reservation` (ticket and frozen stage profile). `rejection` holds the
+  error a refused response got; give it to the role, which writes a corrected
+  response to the same path. `note` explains a repeated request (a failed smoke,
+  or a bound response that did not finish its phase).
+- `kind: slot`: run `commands` for `slot` (`setup`, `smoke`, one `seed`, or
+  `finalize`) and wait until `done_when`. A seed run continues in the background;
+  until its receipt exists advance reports it under `waiting`.
+- `kind: slot` with `step: heldout`: run `commands` (one held-out seed of
+  `node_id`) concurrently with the other held-out items. These come only at a
+  closed round in Research in Depth, as described under Held-out evaluation.
+
+### Held-out evaluation
+
+When the repository carries `data/heldout_tasks.json`, every Anchor of Research in
+Depth is evaluated on that suite before the next round is planned: once the
+round is closed and the profile epoch is baselined, advance returns one
+`heldout` item per slot until each of the eight held-out seeds has a result,
+and plans only after that. `server/heldout_eval.sh RUN_TAG NODE SEED` builds
+the node's archived environment and runs its `optimize.py` with the frozen
+budget and timeouts and a fixed oracle feedback batch of 10. A failed seed is a
+result and is not run again; a successful seed that lacks a task added to the
+suite later is run again.
+
+The results live under `runs/RUN_TAG/heldout` and are for the human only:
+no agent context reads them, they never enter Anchor selection, and the
+Candidate guard refuses the held-out task names and `data/heldout_tasks.json`.
+`python3 src/protocol/heldout_report.py --run-tag RUN_TAG` prints per-task mean and
+spread for each Anchor.
+
+A missing response is waited for under the same identity. A refused per-ticket
+response returns to its role while the other slots go on; a refused Search Policy
+decision or historical review returns to its role the same way. The Anchor Selector
+is waited for; only an abstention or an invalid choice takes the recorded
+fallback. A failed seed is a result: the round still closes. A failed smoke run
+before any formal replica returns the ticket to its apply role, and the new
+implementation record is smoke-tested again.
+
+Advance holds a short per-campaign lock only while it performs deterministic
+steps; it never waits for an agent, a seed or a human. One call performs at most
+`--max-steps` steps (32 by default) and reports a step that would repeat as
+`blocked` rather than retrying it.
+
+Round, window and stage stay separate. A round is one batch of registered
+experiments, executed and closed. In Research in Depth an exploration window
+spans rounds around one formal Anchor: an ordinary close neither changes the
+Anchor nor resets the window. When the window's twenty positions are used, or
+the Search Policy returns a sourced `window_end` at a closed boundary, the window
+awaits selection once its work is settled; advance then asks the Anchor Selector
+over the frozen shortlist, applies the choice, the abstention or the fallback
+for an invalid answer, and opens the next window without advancing the round.
+Stages change only through their own gates.
+
+A `human` result names its `gate`, the allowed `actions` and the `command` that
+applies one:
+
+| `gate` | When | Actions |
+| --- | --- | --- |
+| `lineage_selection` | Development has ended; the dossiers are written | `select_lineage` |
+| `empty_candidate_pool` | An ended window has no eligible candidate | `select_anchor` or `stop_research_in_depth` |
+| `final_nomination` | Research in Depth was stopped | `nominate_final_node` |
+
+Advance never takes a human action. The other human actions listed under Human
+gates remain available at any settled boundary. After a nomination, advance plans
+the replication on the hidden Confirmation Seeds without any research agent,
+runs it like any ticket, closes the round, and publishes the confirmation report
+when the campaign locks.
+
+The commands below remain the compatibility and debugging entry points. Advance
+calls the same functions, so they never diverge.
+
+## The round loop
+
+This is what advance runs, step by step. Use the individual commands only for
+compatibility and debugging.
+
+```text
+plan  ..  next --slot N  ..  slot_setup  ..  subagent  ..  slot_run per seed
+      ..  slot_parse      ..  molecular   ..  analyze
+      ..  slot_finalize (record)          ..  close-round
+```
+
+### 1. Plan
+
+`python3 src/protocol/graph_policy.py plan --run-tag RUN_TAG`
+
+The work plan is frozen and hashed. A catalog-enabled run first resolves every
+due historical review (`curate` requests in `historical_review` mode, one bounded
+request at a time): applying an answer asks for the next due request at once, so
+nothing is planned between two of them. In Research in Depth it then dispatches `search_policy`. If its decision file is missing the
+command exits 3 and names the request and response paths. Run the subagent, write
+its JSON to the named response path, and re-run.
+
+### 2. Claim a slot
+
+`python3 src/protocol/graph_policy.py next --run-tag RUN_TAG --slot N`
+
+The reply is also written to `.slots/slot-N.ticket.json`. It holds the ticket and
+the frozen stage profile: seed panel, oracle batch, oracle budget, task timeout,
+prepare timeout, node timeout, CPU cores, and memory. Every later step reads that
+file, and none of those values may be recomputed.
+
+### 3. Build
+
+`bash server/slot_setup.sh N RUN_TAG`
+
+This creates a detached worktree from the current framework, copies the ticket's
+Parent source from its finalized server archive, and installs that node's
+environment lock. It reserves no hardware and does not require the historical
+Parent GitHub branch. A Blueprint ticket reads the archived Parent directly;
+setup creates no worktree or environment for it.
+
+### 4. Write the brief, then run the research subagent
+
+Every per-ticket subagent reads one brief. Write it first:
+
+`python3 src/protocol/graph_policy.py brief --run-tag RUN_TAG --slot N --role ROLE`
+
+The command returns an immutable `brief` path and an absolute `response_path`.
+Hand the subagent that `brief` path. The `.slots/slot-N.brief.json` alias is
+refreshed on binding and removed when the slot is reassigned. Requests declare
+`phase` and the bound `intent_hash`. They carry the frozen task/profile, available
+seed evidence and comparison completeness, relevant mechanisms, and paths to the
+Parent's accepted summaries, logs and trajectories. Validation rechecks task
+identity and current parallel intents; it does not assume a mutable slot alias
+still describes the original task.
+
+Omit `--role` and it resolves from the ticket kind. A `draft` ticket starts
+with `--role idea`. `bind-idea` returns the draft plan request in
+`next_request`; `brief --role draft` returns the same request.
+
+Dispatch by ticket kind.
+
+| kind | subagent | binding command |
+| --- | --- | --- |
+| `draft` | `idea`, then `draft plan`, then `draft apply` | `bind-idea`, then `bind-intent`, then `bind-implementation` |
+| `improve` | `improve plan`, then `improve apply` | `bind-intent`, then `bind-implementation` |
+| `ablation` | `improve plan` scoped to removal, then `improve apply` | `bind-intent`, then `bind-implementation` |
+| `recovery` | `debug plan`, then `debug apply` | `bind-intent`, then `bind-implementation` |
+| `blueprint` | `blueprint` | `bind-blueprint` |
+| `replication`, `baseline` | none | none |
+
+`search_policy` is dispatched by `plan`, and `curate` and `anchor_selector` by
+`close-round`. Catalog review uses its separate request directory and holds no
+experiment slot. A missing response exits 3 from graph_policy; the maintenance
+`research_catalog.py review` command uses exit 2. Follow the named request and
+response paths, then repeat the same command.
+
+Bind before running anything:
+
+- `graph_policy.py bind-idea --run-tag RUN_TAG --ticket ID --input idea.json`
+- `graph_policy.py bind-intent --run-tag RUN_TAG --ticket ID --input intent.json`
+
+A rejected decision is a contract failure, not a retry prompt. Read the error,
+give it back to the subagent, and let it correct the decision.
+
+`bind-idea` comes first for a draft: its intent is refused until the method
+proposal is bound. In Research in Depth a plan may return a structured
+`plan_obstacle` instead of an intent; `bind-intent` then cancels the unstarted
+ticket, frees its slot and refunds its window position, and the next
+`search_policy` request lists it in `plan_obstacles` for an
+`obstacle_dispositions` decision. The shared rules for draft, improve and debug
+are in `agent_contracts/ticket_roles.md`.
+
+After `bind-intent`, dispatch apply with the fresh immutable `brief` path returned
+by that command. It contains the normalized bound intent; keep the earlier plan
+request as history.
+
+Every bind command journals the response it accepted under
+`policy/{idea,intent,blueprint}_bindings/`. Repeating a bind with the same
+response is safe. It returns `already_bound: true`, or it finishes an
+interrupted binding without committing twice. `status` lists unfinished
+bindings as `pending_bindings`; repeat the original command to finish them.
+A revised intent before formal evaluation becomes a new revision. The earlier
+response stays in the journal, and the response it superseded is refused. The
+Candidate seal before the first formal replica freezes the intent; a smoke run
+does not. See [handoff boundaries](docs/handoff-boundaries.md).
+
+A `blueprint` ticket carries no seeds. Binding completes it and cleans up any
+legacy setup worktree before releasing the slot. If interrupted, repeat the same
+`bind-blueprint` command and response; its durable journal completes cleanup.
+An unfinished Blueprint marker prevents another task from claiming the slot.
+
+### 5. Smoke, then evaluate every seed
+
+Run `server/slot_run.sh N RUN_TAG SEED --smoke` once, then for each seed in the
+ticket run `server/slot_run.sh N RUN_TAG SEED` followed by
+`server/slot_parse.sh N RUN_TAG SEED EXIT_CODE`.
+
+The first smoke validates the real CUDA and Candidate-to-Evaluator path; the
+slot state reads `smoke_running`, then `smoke_passed` or `smoke_failed`. Binding
+an implementation record resets it to `implemented`, so a revised record is
+smoke-tested again. Seeds run one at a time on the slot; the slot belongs to
+this ticket until it is recorded.
+
+### 6. Molecular assessment
+
+Both post-run roles need every seed finished first. Run this one before
+`analyze`, so the finding can speak about the chemistry as well as the mechanism:
+
+`python3 src/protocol/graph_policy.py brief --run-tag RUN_TAG --slot N --role molecular`
+
+Run the `molecular` subagent once per node. It reads the per-task trajectories,
+describes what the generated molecules are, and names the chemistry they lack.
+Its `transferable_gaps` are task-agnostic by contract, because the optimizer
+they eventually reach never learns which objective it is optimizing.
+
+Write its JSON to the absolute `response_path` in the Molecular brief. The role is skipped for a
+ticket whose seeds all failed, since there are no molecules to read.
+
+### 7. Analyze
+
+Write the analyze brief after the molecular report exists, so the brief carries
+it:
+
+`python3 src/protocol/graph_policy.py brief --run-tag RUN_TAG --slot N --role analyze`
+
+Run the `analyze` subagent once per node, across all of its seeds. It measures
+every pre-registered activation observable and returns `mechanism_result`. It
+also writes `finding_summary`, the human-readable finding the dashboard shows.
+It never decides eligibility.
+
+### 8. Record
+
+Write the Analyze JSON to its brief's absolute `response_path`, then run
+`server/slot_finalize.sh N RUN_TAG`.
+
+Finalization calls `graph_policy.py assemble`, which reads every
+`seed-N/summary.json` and derives the replicas, oracle receipts and resource
+receipts from the frozen stage profile. The runner/parser also records a
+ticket-bound `execution.json`; if a timeout prevented summary creation, assemble
+records a failed replica with unknown score/consumption. Unknown consumption
+retains conservative budget accounting. Assemble imports the canonical reports
+into the archive and rejects conflicting response/staging copies. You never hand-build a replica
+payload or a receipt. It then commits the source, publishes the node directory,
+calls `graph_policy.py record`, releases the Execution Slot, and removes the
+worktree. A durable publication job then exports and pushes the complete node
+branch; upload retries use the archive without evaluation.
+
+### 9. Close the round
+
+`python3 src/protocol/graph_policy.py close-round --run-tag RUN_TAG`
+
+In Development this dispatches `curate`, freezes the Eligible Shortlist, dispatches
+`anchor_selector`, applies the decision or the deterministic fallback, advances
+Layer and stage state, and writes the round report under
+`runs/RUN_TAG/policy/reports/`. Both dispatches use the same exit-3
+request-and-response handshake as `plan`. The selector also receives the current
+Curate report while retaining the round's catalog pin. Research-in-Depth batch
+close dispatches Curate but not the Anchor Selector. The close result reports
+any pending historical review; a subsequent plan resumes it before new work.
+
+Research in Depth uses exploration windows of at most 20 registered improve/ablation
+nodes across all descendants. **Round capacity:** each ordinary round must fill
+the current campaign's `execution_slot_count` with that many distinct `kind: improve`
+portfolio positions (4 slots means 4 plans; 5 slots means 5 plans). Search Policy
+must research additional supported interventions to fill the slots. Only the
+remaining window-position limit or a protocol-required boundary/gate may reduce
+this count. There are no per-Parent or per-route quotas. Read `exploration_window` and existing
+`research_state.approaches`. Any evaluated, analyzed node of the lineage in the
+current epoch may be a Parent. A non-Anchor Parent requires structured `continuation`
+with result citations, interpretation, obstacle, concrete change, expected
+observable and falsifier, a `constraint_basis` explaining why the hard
+constraints can be met, true `testable_adjustment` and
+`hard_constraints_satisfied`, and a `mechanism_change`. A refuted intervention
+ends its prediction, not its route; ending an approach or goal needs a scoped
+`stop_basis`. An ablation carries an `ablation_basis`; there is no type mix. A `recovery`
+position applies only to a technical failure that left the mechanism untested. Read
+`docs/exploration-windows.md` for exact fields, counting and boundary handshakes.
+
+close-round curates and records a batch without selecting or resetting the window.
+At an ended window advance runs `reselect-anchor` (by hand:
+`python3 src/protocol/graph_policy.py reselect-anchor --run-tag RUN_TAG`, answer its
+exit-3 request, repeat, then plan the new window). Selection is frozen and
+idempotent, without advancing round. Human select_anchor
+requires a settled boundary but no full-Parent condition. For a migrated run at
+closed round 32, plan opens the first empty window; do not reselect prematurely.
+
+Already frozen pending shortlists and their responses keep their original
+contract. These additions take effect when the next shortlist is constructed;
+resuming a pending close consumes its existing decision without rewriting it.
+
+Discovery closes without an Anchor Selector. Its Top-K and survivor gates are
+deterministic.
+
+After any interruption, call advance again; by hand, repeat the same command:
+`plan`, `close-round` or `slot_finalize.sh`. Each saves a transaction before it commits and finishes its
+remaining work on retry, with or without a catalog. A closed round is never
+closed twice, and `status` lists unfinished work as `pending_transactions`.
+
+## Human gates
+
+The campaign stops on its own only at `awaiting_human_selection`, where advance
+writes the dossiers (`graph_policy.py dossiers --run-tag RUN_TAG` by hand) and
+returns the `lineage_selection` gate; at an ended window with an empty candidate
+pool; and after `stop_research_in_depth`, until a node is nominated.
+
+Apply a decision with
+`graph_policy.py human --run-tag RUN_TAG --input action.json`. The actions are
+`select_lineage`, `select_anchor`, `round_injection`, `adjust_budget`,
+`acknowledge_saturation`, `stop_research_in_depth`, and `nominate_final_node`.
+Nothing else may enter or leave Research in Depth, and no automatic rule stops
+it.
+
+`select_lineage` needs only `selected_lineage` and `selection_rationale`. The
+rationale is audit-only: the full action is appended to
+`runs/RUN_TAG/policy/human_actions.jsonl`, and the campaign snapshot every agent
+can read records only that a rationale was given. There is no persistent human
+brief or constraint list. A human steers with `round_injection`: advisory text for
+the next round only, which Search Policy uses or declines with a recorded reason.
+
+Opening Research in Depth needs no extra command. The first plan after the
+human gate dispatches `search_policy`, and that decision must carry
+`oracle_suggestion_batch_size`, one of 1, 2, 5, or 10. The protocol freezes it as
+a profile epoch and emits one `baseline` ticket that re-evaluates the selected
+Anchor on all three Search Seeds under that profile. Nothing competes with the
+Anchor until that baseline exists, and nothing changes the batch inside the
+epoch.
+
+## Confirmation
+
+After a human stops the stage and nominates a node, plan emits one replication
+ticket over the hidden Confirmation Seeds without asking any research agent, and
+no Molecular or Analyze request reads its results. When it is recorded and the
+round closes, the campaign locks and advance publishes the reliability report
+(`graph_policy.py confirm --run-tag RUN_TAG` by hand). No further ticket can be created. A failed
+confirmation requires a new campaign with a fresh hidden seed set.
+
+## What you never do
+
+- Choose or rank a parent, or override an Anchor decision.
+- Choose a seed, an oracle budget, a batch size, a timeout, or a stage.
+- During campaign execution, edit anything but a worktree Candidate bundle
+and slot state. Explicitly authorized project development follows
+the separate scope defined above.
+- Re-run a completed replica to improve its number.
+- Enter, extend, or stop Research in Depth without a human action.
+
+## Candidate packages and external research
+
+A build worktree owns the complete Candidate bundle: `optimize.py`, `external/`,
+its assets manifest and dependency declaration. Read
+[Candidate bundles](docs/candidate-bundles.md) before changing external code,
+models or dependencies. Its `Authorized external-model integration repairs`
+section governs improve agents' autonomous integration fixes and model source
+or internal architecture changes across the owned bundle. The code, asset hashes
+and resolved environment are inherited from the archived Parent and frozen before
+formal replicas.
+
+In Research in Depth, the selected lineage is the starting algorithm and ancestry.
+The Agent may change or replace its method from observed bottlenecks, retaining
+single-Parent history and lifetime investment. Literature review is triggered by
+stagnation, a progress blocker, a literature-based portfolio position, method
+change or external assets/dependencies introduced relative to the code Parent.
+`slot_run.sh` rechecks the actual Candidate before sealing; an unregistered model
+added during apply stops the run until a revised intent is bound. Stagnation requires a planning
+`bottleneck_review` first; mapped positions inherit it and improve can reuse its
+id/path. New reviews record basis, exact adoptions and deviations. Iterative Review and structured continuation bound multi-step research
+inside the shared window; there is no literature-specific follow-up count. See the improve/search_policy
+contracts for field definitions. Whole-method replacements record their scope,
+previous/proposed methods and reason; effects belong to that joint intervention.
