@@ -151,13 +151,14 @@ def verify_wheelhouse(wheelhouse: Path) -> dict[str, Any]:
             raise WheelhouseError("invalid wheelhouse entry")
         if wheel_package_name(filename) in FORBIDDEN_PACKAGES:
             raise WheelhouseError(f"forbidden Candidate wheel: {filename}")
-        for path in (wheelhouse / relative_object, wheelhouse / "index" / filename):
-            if (
-                not path.is_file()
-                or path.stat().st_size != size
-                or sha256_file(path) != digest
-            ):
+        object_path, index_path = wheelhouse / relative_object, wheelhouse / "index" / filename
+        for path in (object_path, index_path):
+            if not path.is_file() or path.stat().st_size != size:
                 raise WheelhouseError(f"wheelhouse hash mismatch: {filename}")
+        # Ingest hardlinks the index entry to its object: one inode is hashed once.
+        same_file = os.path.samefile(object_path, index_path)
+        if sha256_file(object_path) != digest or (not same_file and sha256_file(index_path) != digest):
+            raise WheelhouseError(f"wheelhouse hash mismatch: {filename}")
         filenames.append(filename)
     if len(filenames) != len(set(filenames)):
         raise WheelhouseError("wheelhouse manifest contains duplicate filenames")

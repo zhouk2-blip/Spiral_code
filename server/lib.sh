@@ -12,6 +12,9 @@ require_uv() {
   UV_BIN="$(command -v uv || true)"
   if [ -z "$UV_BIN" ] && [ -x "${HOME}/.local/bin/uv" ]; then UV_BIN="${HOME}/.local/bin/uv"; fi
   [ -n "$UV_BIN" ] || { echo "$1: uv is required" >&2; exit 1; }
+  # Copy packages out of uv's shared cache instead of hardlinking them: a Candidate
+  # that edits its own site-packages must never edit files other environments share.
+  export UV_LINK_MODE=copy
 }
 
 # Arguments for the campaign base wheelhouse plus an optional node wheelhouse:

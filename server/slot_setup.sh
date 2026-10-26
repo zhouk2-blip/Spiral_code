@@ -57,12 +57,13 @@ if [ -n "$node_wheelhouse_source" ]; then
   "$evaluator_py" src/candidate/wheelhouse.py verify "$node_wheelhouse" >/dev/null
 fi
 [ -s "$lock" ] || { echo "slot_setup: missing environment lock $lock" >&2; exit 1; }
-"$evaluator_py" src/candidate/wheelhouse.py verify "$base_wheelhouse" >/dev/null
 
 "$UV_BIN" venv --python 3.10 "$WT/runs/staging/.venv"
 wheelhouse_args "$base_wheelhouse" "$node_wheelhouse"
 "$evaluator_py" src/candidate/wheelhouse.py verify-lock "$lock" "${wheelhouse_args[@]}" >/dev/null
-VIRTUAL_ENV="$WT/runs/staging/.venv" "$UV_BIN" pip install "${install_args[@]}" -r "$lock"
+# Compile bytecode now: a sandboxed Candidate sees its interpreter read-only and
+# would otherwise recompile every imported module in memory in every session.
+VIRTUAL_ENV="$WT/runs/staging/.venv" "$UV_BIN" pip install "${install_args[@]}" --compile-bytecode -r "$lock"
 cp "$lock" "$WT/runs/staging/requirements.lock"
 "$evaluator_py" - "$WT" "$lock" "$parent_node" <<'PY'
 import pathlib, sys

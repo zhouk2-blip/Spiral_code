@@ -12,6 +12,16 @@ cd "$(git rev-parse --show-toplevel)"
 N="$1"; run_tag="$2"; seed="$3"; mode="${4:-}"; repo="$PWD"; WT=".worktrees/slot-$N"
 ticket_file=".slots/slot-$N.ticket.json"
 require_evaluator slot_run
+# One evaluation per slot at a time. The lock is inherited by the background
+# evaluation below and released only when it exits, so a second dispatch of a
+# running seed (or of the next seed) is refused instead of sharing its staging.
+mkdir -p .slots
+exec 8>".slots/slot-$N.run.lock"
+flock -n 8 || { echo "slot_run: slot $N is already running an evaluation" >&2; exit 1; }
+# A seed is finished once its exit receipt exists, success or failure.
+if [ "$mode" != --smoke ] && [ -e "$WT/runs/staging/seed-$seed/execution.json" ]; then
+  echo "slot_run: slot $N seed $seed already has an exit receipt" >&2; exit 1
+fi
 fields="$("$evaluator_py" -B server/slot_receipts.py check --slot "$N" --run-tag "$run_tag" --seed "$seed" --ready \
   --fields stage_profile.suggestion_batch_size stage_profile.task_timeout_seconds \
     stage_profile.prepare_timeout_seconds stage_profile.node_timeout_seconds stage_profile.cpu_cores \
@@ -39,10 +49,7 @@ VIRTUAL_ENV="$candidate_staging/.venv" "$UV_BIN" pip freeze > "$candidate_stagin
 
 base_wheelhouse="$repo/runs/$run_tag/wheelhouse"
 node_wheelhouse="$candidate_staging/wheelhouse"
-"$evaluator_py" src/candidate/wheelhouse.py verify "$base_wheelhouse" >/dev/null
-if [ -s "$node_wheelhouse/manifest.json" ]; then
-  "$evaluator_py" src/candidate/wheelhouse.py verify "$node_wheelhouse" >/dev/null
-fi
+# verify-lock fully verifies every wheelhouse it is given before checking the lock.
 wheelhouse_args "$base_wheelhouse" "$node_wheelhouse"
 "$evaluator_py" src/candidate/wheelhouse.py verify-lock "$candidate_staging/requirements.lock" \
   "${wheelhouse_args[@]}" >/dev/null

@@ -107,6 +107,21 @@ class CandidateBundleTest(unittest.TestCase):
             with self.assertRaises(bundle.CandidateBundleError):
                 bundle.read_assets(self.source)
 
+    def test_an_asset_is_hashed_once_per_process_until_its_inode_changes(self):
+        cache, path, _asset = self.model_asset()
+        bundle._VERIFIED_ASSETS.clear()
+        self.addCleanup(bundle._VERIFIED_ASSETS.clear)
+        with patch.object(bundle, 'file_digest', wraps=bundle.file_digest) as digest:
+            bundle.verify_assets(self.source, cache, allowed=True)
+            bundle.verify_assets(self.source, cache, allowed=True)
+            self.assertEqual(digest.call_count, 1, 'an unchanged asset is not hashed again')
+            path.chmod(0o644)
+            path.write_bytes(b'x' * path.stat().st_size)  # same size, different content
+            path.chmod(0o444)
+            with self.assertRaisesRegex(bundle.CandidateBundleError, 'hash mismatch'):
+                bundle.verify_assets(self.source, cache, allowed=True)
+            self.assertEqual(digest.call_count, 2, 'a rewritten asset is hashed again')
+
     def test_external_changes_invalidate_preparation_cache(self):
         self.external()
         data = self.root / 'data.json'
@@ -500,6 +515,23 @@ class NodeEnvironmentTest(unittest.TestCase):
         candidate_snapshot.seal(self.worktree, 'research_in_depth', self.repo / '.candidate-assets')
         with self.assertRaisesRegex(ValueError, 'frozen'):
             candidate_environment.sync_node(self.repo, self.worktree, 'test', removal='spiral-base-dep', offline=True)
+
+    def test_a_hardlinked_index_entry_is_hashed_once_and_a_copy_is_still_checked(self):
+        downloads = self.repo / 'downloads'
+        downloads.mkdir()
+        self.wheel(downloads, 'spiral-base-dep', '1.0.0')
+        house = self.repo / 'house'
+        wheelhouse.ingest_wheels(downloads, house)
+        with patch.object(wheelhouse, 'sha256_file', wraps=wheelhouse.sha256_file) as digest:
+            wheelhouse.verify_wheelhouse(house)
+        self.assertEqual(digest.call_count, 1, 'a wheel and its hardlinked index entry are hashed once')
+        [index] = (house / 'index').glob('*.whl')
+        tampered = bytearray(index.read_bytes())
+        tampered[-1] ^= 0xFF
+        index.unlink()
+        index.write_bytes(bytes(tampered))
+        with self.assertRaisesRegex(wheelhouse.WheelhouseError, 'hash mismatch'):
+            wheelhouse.verify_wheelhouse(house)
 
     def test_lock_requires_exact_verified_wheel_version(self):
         downloads = self.repo / 'downloads'

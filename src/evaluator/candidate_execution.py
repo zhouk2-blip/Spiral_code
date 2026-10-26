@@ -467,13 +467,24 @@ def preparation_plan(declaration: dict[str, Any] | None, cache_root: Path) -> di
     return plan
 
 
+_SANDBOX_PROBE: dict[str, Any] | None = None
+
+
 def sandbox_available() -> dict[str, Any]:
     """Whether a controlled preparation can run here, decided by running a sandbox.
 
     The tool being installed is not enough: unprivileged namespaces can be
     disabled. Without a working sandbox a Candidate still runs under the
-    cooperative protocol, but nothing it prepares can be inherited.
+    cooperative protocol, but nothing it prepares can be inherited. The probe
+    runs once per evaluation process; every session of that evaluation reuses it.
     """
+    global _SANDBOX_PROBE
+    if _SANDBOX_PROBE is None:
+        _SANDBOX_PROBE = _probe_sandbox()
+    return dict(_SANDBOX_PROBE)
+
+
+def _probe_sandbox() -> dict[str, Any]:
     tool = shutil.which("bwrap")
     if tool is None:
         return {"available": False, "mechanism": "bubblewrap", "reason": "bwrap is not installed"}

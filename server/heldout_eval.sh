@@ -52,11 +52,10 @@ flock -n 8 || { echo "heldout_eval: $node seed $seed is already running"; exit 0
 (
   flock 9
   if [ ! -f "$root/.venv-ready" ]; then
-    "$evaluator_py" src/candidate/wheelhouse.py verify "$base_wheelhouse" >/dev/null
     "$evaluator_py" src/candidate/wheelhouse.py verify-lock "$node_dir/requirements.lock" "${wheelhouse_args[@]}" >/dev/null
     rm -rf "$root/.venv"
     "$UV_BIN" venv --quiet --python 3.10 "$root/.venv"
-    VIRTUAL_ENV="$root/.venv" "$UV_BIN" pip install "${install_args[@]}" -r "$node_dir/requirements.lock"
+    VIRTUAL_ENV="$root/.venv" "$UV_BIN" pip install "${install_args[@]}" --compile-bytecode -r "$node_dir/requirements.lock"
     touch "$root/.venv-ready"
   fi
 ) 9>"$root/.venv.lock"

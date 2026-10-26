@@ -247,6 +247,18 @@ def asset_path(cache: Path, asset: dict) -> Path:
     return cache / "objects" / asset["sha256"] / asset["filename"]
 
 
+#: Assets this process already hashed in full, by path: their digest and the inode
+#: fingerprint they had then. Any write, replacement or mode change alters
+#: ctime, the inode or the mode, none of which an unprivileged process can restore.
+_VERIFIED_ASSETS: dict[str, tuple[str, tuple[int, ...]]] = {}
+
+
+def _asset_fingerprint(path: Path) -> tuple[int, ...]:
+    status = path.stat()
+    return (status.st_dev, status.st_ino, status.st_size, status.st_mtime_ns,
+            status.st_ctime_ns, status.st_mode)
+
+
 def verify_assets(entrypoint: Path, cache: Path | None, *, allowed: bool) -> dict[str, str]:
     assets = read_assets(entrypoint)
     if assets and not allowed:
@@ -258,8 +270,13 @@ def verify_assets(entrypoint: Path, cache: Path | None, *, allowed: bool) -> dic
         path = asset_path(cache, asset)
         if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(cache.resolve()):
             raise CandidateBundleError("model asset is missing: " + asset["name"])
-        if path.stat().st_size != asset["size"] or file_digest(path) != asset["sha256"]:
-            raise CandidateBundleError("model asset content hash mismatch: " + asset["name"])
+        # One evaluation checks its assets before preparation and every session;
+        # hash each in full once, then confirm its inode has not changed since.
+        fingerprint = _asset_fingerprint(path)
+        if _VERIFIED_ASSETS.get(str(path)) != (asset["sha256"], fingerprint):
+            if fingerprint[2] != asset["size"] or file_digest(path) != asset["sha256"]:
+                raise CandidateBundleError("model asset content hash mismatch: " + asset["name"])
+            _VERIFIED_ASSETS[str(path)] = (asset["sha256"], fingerprint)
         if path.stat().st_mode & 0o222:
             raise CandidateBundleError("model assets must be mounted read-only: " + asset["name"])
         resolved[asset["name"]] = str(path.resolve())
