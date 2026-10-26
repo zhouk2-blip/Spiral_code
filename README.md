@@ -130,9 +130,9 @@ the same contracts the live roles face. A backfilled artifact re-presents
 evidence; it never adds a claim the campaign did not earn, and it never touches
 what an observation claims.
 
-The evaluator side is separate and protected: `src/evaluator/evaluate.py`,
-`src/evaluator/evaluation_contract.py`, `src/evaluator/candidate_execution.py`, `src/evaluator/prepared_artifact.py`, and
-`src/evaluator/prepare.py`. It owns the oracle, the seeds, the scoring, and result validation.
+The evaluator side is separate and protected: everything in `src/evaluator/`
+(`evaluate.py`, `evaluation_contract.py`, `candidate_execution.py`,
+`prepared_artifact.py`, `candidate_bundle.py`, `prepare.py`). It owns the oracle, the seeds, the scoring, and result validation.
 Candidate code receives only public protocol inputs and permitted feedback.
 
 ## Authority

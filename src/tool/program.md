@@ -245,7 +245,7 @@ bindings as `pending_bindings`; repeat the original command to finish them.
 A revised intent before formal evaluation becomes a new revision. The earlier
 response stays in the journal, and the response it superseded is refused. The
 Candidate seal before the first formal replica freezes the intent; a smoke run
-does not. See [handoff boundaries](docs/handoff-boundaries.md).
+does not. See [handoff boundaries](../../docs/handoff-boundaries.md).
 
 A `blueprint` ticket carries no seeds. Binding completes it and cleans up any
 legacy setup worktree before releasing the slot. If interrupted, repeat the same
@@ -411,7 +411,7 @@ the separate scope defined above.
 
 A build worktree owns the complete Candidate bundle: `optimize.py`, `external/`,
 its assets manifest and dependency declaration. Read
-[Candidate bundles](docs/candidate-bundles.md) before changing external code,
+[Candidate bundles](../../docs/candidate-bundles.md) before changing external code,
 models or dependencies. Its `Authorized external-model integration repairs`
 section governs improve agents' autonomous integration fixes and model source
 or internal architecture changes across the owned bundle. The code, asset hashes

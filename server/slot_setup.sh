@@ -54,9 +54,7 @@ git -C "$WT" rev-parse HEAD > "$WT/runs/staging/source.framework.sha"
 if [ -n "$parent_node" ]; then
   "$evaluator_py" -B gitpush/node_archive.py inherit "$parent_dir" "$WT"
 fi
-chmod 444 "$WT/src/evaluator/evaluate.py" "$WT/src/evaluator/prepare.py" "$WT/data/benchmark_tasks.json" \
-  "$WT/src/evaluator/candidate_execution.py" "$WT/src/evaluator/prepared_artifact.py" \
-  "$WT/src/evaluator/evaluation_contract.py" "$WT/schemas/"*.json \
+chmod 444 "$WT/src/evaluator/"*.py "$WT/data/benchmark_tasks.json" "$WT/schemas/"*.json \
   "$WT/src/tool/program.md" "$WT/src/tool/contract.md" \
   "$WT/requirements.txt" "$WT/requirements-candidate.txt" "$WT/requirements-evaluator.txt"
 

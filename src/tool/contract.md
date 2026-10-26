@@ -57,7 +57,7 @@ seed panel, or any evaluator internal.
   `external/` package, model-asset manifest and dependency declaration. Improve
   agents may repair external-model integration and modify model source and
   internal architecture within that bundle; follow the authorization in
-  [Candidate bundles](docs/candidate-bundles.md#authorized-external-model-integration-repairs).
+  [Candidate bundles](../../docs/candidate-bundles.md#authorized-external-model-integration-repairs).
   Authorized shared-helper repairs follow `src/tool/program.md`'s project-development scope.
   The evaluator, preparation,
   Candidate Execution, Prepared Artifact Publication, the Evaluation Contract,
@@ -71,7 +71,7 @@ seed panel, or any evaluator internal.
   Children. Trusted resolution fetches wheels only, verifies exact locked
   versions and their content hashes, and synchronizes the node venv offline.
   `src/candidate/candidate_asset.py` registers and hydrates pinned model assets in
-  Research in Depth. See [Candidate bundles](docs/candidate-bundles.md).
+  Research in Depth. See [Candidate bundles](../../docs/candidate-bundles.md).
   The frozen lock must not contain POLI or TDC. Direct URLs, environment
   markers, source distributions, and a lock not fully backed by the verified
   campaign and node wheelhouses fail closed.
@@ -255,7 +255,7 @@ two-Anchor trial or potential candidate; such actions are refused. See
 - New worktrees use the current framework and inherit the Parent's evaluated
   complete Candidate bundle and lock directly from its archive. Historical Git branch names
   are provenance, not a dependency for Child creation. See
-  [experiment publication](docs/experiment-publication.md) for publication and
+  [experiment publication](../../docs/experiment-publication.md) for publication and
   restoration commands, including recovery after a failed push.
 
 - Before moving a staging directory or removing a worktree, `slot_finalize.sh`
