@@ -12,7 +12,8 @@ the caller's responsibility, which keeps replay and fixture tests exact.
 from __future__ import annotations
 
 import copy
-from typing import Any, Mapping, Sequence
+from contextlib import contextmanager
+from typing import Any, Iterator, Mapping, Sequence
 
 from . import ProtocolError, TERMINAL_TICKET_STATES, canonical_hash, finite_float, utc_now, validate_payload
 from . import exploration
@@ -57,16 +58,45 @@ class CampaignError(ProtocolError):
     """Raised when a campaign transition, quota, or decision is invalid."""
 
 
+@contextmanager
+def _campaign_errors() -> Iterator[None]:
+    """Report a protocol violation found inside a campaign transition as a CampaignError."""
+    try:
+        yield
+    except CampaignError:
+        raise
+    except ProtocolError as exc:
+        raise CampaignError(str(exc)) from exc
+
+
+def _count_children(lineage: dict[str, Any], node_ids: Sequence[str], view: Mapping[str, Any]) -> list[str]:
+    """Charge each new improve or ablation Child against the lineage's Child budget once."""
+    counted = set(lineage.setdefault("counted_children", []))
+    children = [node_id for node_id in node_ids if node_id not in counted
+                and (view["nodes"].get(node_id) or {}).get("role") in {"improve", "ablation"}]
+    lineage["counted_children"].extend(children)
+    lineage["children_used"] = int(lineage["children_used"]) + len(children)
+    return children
+
+
+def _macro_mean(node: Mapping[str, Any] | None) -> float | None:
+    """A node's macro-mean score, or None when it has none."""
+    return finite_float(((node or {}).get("aggregate_score") or {}).get("macro_mean"))
+
+
+def _require_unlocked(snapshot: Mapping[str, Any]) -> None:
+    if snapshot.get("locked"):
+        raise CampaignError("the campaign is locked after hidden confirmation")
+
+
 def _checked(kind: str, payload: Mapping[str, Any], label: str) -> dict[str, Any]:
     """Validate a payload and report the failure as one campaign error.
 
     Bootstrap and the CLI both surface a single error type, so a missing launch
     setting names the exact field rather than leaking a schema exception.
     """
-    try:
+    with _campaign_errors():
         return validate_payload(kind, dict(payload), label=label)
-    except ProtocolError as exc:
-        raise CampaignError(str(exc)) from exc
 
 
 # --------------------------------------------------------------------------
@@ -149,8 +179,7 @@ def update_execution_resources(snapshot: Mapping[str, Any], gpu_ids: Sequence[in
     """Change concurrency at a closed round, preserving the benchmark profile."""
     if not round_closed(snapshot) or not round_complete(snapshot) or snapshot['slot_reservations']:
         raise CampaignError('execution resources change only after the current round closes')
-    if snapshot.get('locked'):
-        raise CampaignError('the campaign is locked after hidden confirmation')
+    _require_unlocked(snapshot)
     updated = advance(snapshot)
     updated['settings'] = normalize_settings({**snapshot['settings'], 'assigned_gpu_ids': list(gpu_ids)})
     updated['settings_hash'] = settings_hash(updated['settings'])
@@ -323,8 +352,7 @@ def plan(
     is ignored in the structurally constrained stages, where the protocol owns
     ticket formation.
     """
-    if snapshot.get("locked"):
-        raise CampaignError("the campaign is locked after hidden confirmation")
+    _require_unlocked(snapshot)
     status = snapshot["campaign_status"]
     if status == "awaiting_human_selection":
         raise CampaignError(
@@ -595,7 +623,7 @@ def _screen_discovery(snapshot: dict[str, Any], view: Mapping[str, Any]) -> dict
     ranked = []
     for lineage_id, node_id, _screen in representatives:
         node = view["nodes"][node_id]
-        mean = finite_float((node.get("aggregate_score") or {}).get("macro_mean"))
+        mean = _macro_mean(node)
         ranked.append((lineage_id, node_id, mean if mean is not None else float("-inf")))
     ranked.sort(key=lambda item: (-item[2], *_simplicity_key(view, item[1])))
     survivors = ranked[: int(settings["development_survivor_count"])]
@@ -960,7 +988,7 @@ def _depth_tickets(
     if not admitted:
         raise CampaignError("the Agent Search Policy admitted no research position")
     window = lineage['exploration_window']
-    try:
+    with _campaign_errors():
         if sum(position['kind'] in exploration.COUNTED_KINDS for position in admitted) > (
                 exploration.WINDOW_LIMIT - exploration.committed(window)) and not any(
                 position.get('approach_id') in (window.get('reservations') or {}) for position in admitted):
@@ -971,8 +999,6 @@ def _depth_tickets(
         exploration.check_retunes(admitted, snapshot, view)
         exploration.check_recoveries(admitted, snapshot, view)
         exploration.check_obstacles(admitted, window)
-    except ProtocolError as exc:
-        raise CampaignError(str(exc)) from exc
 
     tickets: list[dict[str, Any]] = []
     for position in admitted:
@@ -1011,19 +1037,15 @@ def _depth_tickets(
         if policy.get('bottleneck_review'):
             ticket['search_policy_review'] = copy.deepcopy(policy['bottleneck_review'])
         if kind == 'recovery':
-            try:
+            with _campaign_errors():
                 ticket['recovery_origin'], ticket['recovery_intent'] = exploration.recovery_source(parent, view)
-            except ProtocolError as exc:
-                raise CampaignError(str(exc)) from exc
         tickets.append(ticket)
     # Final identities first: reservations name their initial experiment.
     tickets = _order_tickets(tickets, round_number)
     reservations, releases = _reservation_changes(policy, tickets, lineage)
-    try:
+    with _campaign_errors():
         # Charge a trial copy exactly as registration will.
         exploration.register(copy.deepcopy(snapshot), tickets, reservations, releases)
-    except ProtocolError as exc:
-        raise CampaignError(str(exc)) from exc
     return tickets, reservations, releases
 
 
@@ -1138,7 +1160,7 @@ def research_anchor_context(snapshot, view, lineage_id):
 
 def open_exploration_window(snapshot, view=None):
     updated = copy.deepcopy(snapshot)
-    try:
+    with _campaign_errors():
         window = exploration.open_window(updated)
         exploration.sync_tickets(updated)
         if view:
@@ -1153,8 +1175,6 @@ def open_exploration_window(snapshot, view=None):
             window['ablation_mechanism_ids'] = sorted(targets)
             window['ablation_required'] = bool(window['ablation_mechanism_ids'])
         validate_payload('exploration_window', window, label='exploration window')
-    except ProtocolError as exc:
-        raise CampaignError(str(exc)) from exc
     return updated
 
 
@@ -1173,17 +1193,15 @@ def end_exploration_window(snapshot, view, decision=None, research_state=None):
     if not round_complete(snapshot) or (snapshot.get('active_plan') or {}).get('round', 0) > snapshot['round']:
         raise CampaignError('end the window only at a closed batch boundary')
     updated = open_exploration_window(snapshot, view)
-    try:
+    with _campaign_errors():
         exploration.end_window(updated, view, decision, research_state)
-    except ProtocolError as exc:
-        raise CampaignError(str(exc)) from exc
     return advance(updated)
 
 
 def _build_window_shortlist(snapshot, view, lineage_id):
     window = exploration.context(snapshot, view, lineage_id)
     anchor = snapshot['lineages'][lineage_id]['anchor']
-    reference = finite_float((view['nodes'].get(anchor, {}).get('aggregate_score') or {}).get('macro_mean'))
+    reference = _macro_mean(view['nodes'].get(anchor))
     floor = None if reference is None else reference - DEPTH_SCORE_TOLERANCE
     candidates, excluded, comparisons = [], [], {}
     for identity in sorted(set(window['node_ids']) | {anchor}):
@@ -1224,7 +1242,7 @@ def _depth_basic_reason(snapshot, node, lineage_id):
         return 'required Evaluation Replicas are incomplete'
     if not node.get('receipts_valid'):
         return 'oracle or resource receipt does not prove budget compliance'
-    if finite_float((node.get('aggregate_score') or {}).get('macro_mean')) is None:
+    if _macro_mean(node) is None:
         return 'no finite three-seed mean'
     return None
 
@@ -1258,7 +1276,7 @@ def build_shortlist(
         if reason:
             excluded.append({"node_id": node_id, "reason": reason})
             continue
-        mean = finite_float((node.get("aggregate_score") or {}).get("macro_mean"))
+        mean = _macro_mean(node)
         if mean is None:
             excluded.append({"node_id": node_id, "reason": "no finite three-seed mean"})
             continue
@@ -1350,7 +1368,6 @@ def resolve_anchor(
     decision: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
     """Validate an Anchor Selector result, or apply the deterministic fallback."""
-    candidates = list(shortlist["candidates"])
     fallback = _fallback_anchor(view, shortlist)
     rejection: str | None = None
 
@@ -1426,10 +1443,10 @@ def _window_basis_rejection(payload, shortlist, view):
     if set(basis.get('evidence_node_ids', [])) - set(view['nodes']):
         return 'selection_evidence cites unknown evidence nodes'
     target = shortlist['current_anchor'] if payload['action'] == 'keep_anchor' else payload['selected_anchor']
-    means = [finite_float((view['nodes'].get(identity, {}).get('aggregate_score') or {}).get('macro_mean'))
+    means = [_macro_mean(view['nodes'].get(identity))
              for identity in [*shortlist['candidates'], shortlist['current_anchor']]]
     best = max((mean for mean in means if mean is not None), default=None)
-    mean = finite_float((view['nodes'].get(target, {}).get('aggregate_score') or {}).get('macro_mean'))
+    mean = _macro_mean(view['nodes'].get(target))
     if best is not None and mean is not None and mean < best - 1e-12 and not (
             basis.get('score_tradeoff') and basis.get('follow_up_test')):
         return ('choosing a node below the formal Anchor or the highest-scoring candidate requires '
@@ -1490,13 +1507,12 @@ def close_round(
             and snapshot.get('active_plan') and snapshot['active_plan']['round'] <= snapshot['round']):
         return copy.deepcopy(snapshot)
     updated = advance(snapshot)
-    if updated.get("locked"):
-        raise CampaignError("the campaign is locked after hidden confirmation")
+    _require_unlocked(updated)
     view = evidence_view
-    scope = _round_scope(updated, completed_results)
+    scope = _round_scope(completed_results)
 
     if updated["campaign_status"] == "confirmation_pending":
-        return _close_confirmation(updated, completed_results, view)
+        return _close_confirmation(updated, completed_results)
 
     if updated["stage"] == "discovery":
         # Discovery is a shallow screen. Its Top-8 and Top-4 gates are
@@ -1510,18 +1526,12 @@ def close_round(
         exploration.sync_tickets(updated)
         lineage_id = updated['research_direction']['selected_lineage']
         lineage = updated['lineages'][lineage_id]
-        counted = set(lineage['counted_children'])
-        children = [identity for identity in scope.get(lineage_id, []) if identity not in counted
-                    and view['nodes'].get(identity, {}).get('role') in {'improve', 'ablation'}]
-        lineage['counted_children'].extend(children)
-        lineage['children_used'] += len(children)
+        _count_children(lineage, scope.get(lineage_id, []), view)
         updated = _advance_stage(_close_tickets(updated), view)
         window = exploration.selected_lineage(updated)['exploration_window']
         if exploration.used(window) >= exploration.WINDOW_LIMIT:
-            try:
+            with _campaign_errors():
                 exploration.end_window(updated, view)
-            except ProtocolError as exc:
-                raise CampaignError(str(exc)) from exc
         return updated
 
     if agent_decision is None:
@@ -1568,9 +1578,7 @@ def _close_tickets(snapshot: dict[str, Any]) -> dict[str, Any]:
     return snapshot
 
 
-def _round_scope(
-    snapshot: Mapping[str, Any], completed_results: Sequence[Mapping[str, Any]]
-) -> dict[str, list[str]]:
+def _round_scope(completed_results: Sequence[Mapping[str, Any]]) -> dict[str, list[str]]:
     scope: dict[str, list[str]] = {}
     for result in completed_results:
         lineage_id = str(result["lineage_id"])
@@ -1604,15 +1612,7 @@ def _apply_anchor(
             "selector_action": (outcome.get('decision') or {}).get('action'),
         }
     )
-    counted = set(lineage.setdefault("counted_children", []))
-    children = [
-        node_id
-        for node_id in wave_nodes
-        if (view["nodes"].get(node_id) or {}).get("role") in {"improve", "ablation"}
-        and node_id not in counted
-    ]
-    lineage["counted_children"].extend(children)
-    lineage["children_used"] = int(lineage["children_used"]) + len(children)
+    children = _count_children(lineage, wave_nodes, view)
     if snapshot["stage"] != "development" or not lineage.get("active_layer"):
         return
 
@@ -1682,9 +1682,7 @@ def _advance_stage(snapshot: dict[str, Any], view: Mapping[str, Any]) -> dict[st
 
 
 def _close_confirmation(
-    snapshot: dict[str, Any],
-    completed_results: Sequence[Mapping[str, Any]],
-    view: Mapping[str, Any],
+    snapshot: dict[str, Any], completed_results: Sequence[Mapping[str, Any]]
 ) -> dict[str, Any]:
     # The confirmation batch is an ordinary round: it closes, so a failed hidden
     # seed can be planned again and knowledge ingestion sees a settled boundary.
@@ -1722,8 +1720,7 @@ def apply_human_action(
     """
     payload = validate_payload("human_action", dict(action), label="human action")
     updated = advance(snapshot)
-    if updated.get("locked"):
-        raise CampaignError("the campaign is locked after hidden confirmation")
+    _require_unlocked(updated)
     name = payload["action"]
     handler = {
         "select_anchor": lambda state, request: _human_select_anchor(state, request, evidence_view),
@@ -1748,8 +1745,7 @@ def apply_human_action(
 
 def require_anchor_reselection(snapshot, view, *, require_ended=True):
     """Check a settled window boundary; human selection can close an open window."""
-    if snapshot.get('locked'):
-        raise CampaignError('the campaign is locked after hidden confirmation')
+    _require_unlocked(snapshot)
     if snapshot['stage'] != 'research_in_depth' or snapshot['campaign_status'] != 'research_in_depth':
         raise CampaignError('Anchor reselection is available only in Research in Depth')
     if (not round_complete(snapshot) or snapshot.get('pending_anchor_selection')
@@ -1761,10 +1757,8 @@ def require_anchor_reselection(snapshot, view, *, require_ended=True):
     if require_ended and (not window or window['status'] != 'awaiting_selection'):
         raise CampaignError('reselect-anchor requires an ended exploration window')
     if window:
-        try:
+        with _campaign_errors():
             exploration.require_settled(copy.deepcopy(snapshot), view)
-        except ProtocolError as exc:
-            raise CampaignError(str(exc)) from exc
     return lineage_id
 
 
@@ -1807,7 +1801,7 @@ def _human_select_anchor(snapshot, action, view):
     comparison = exploration.paired_comparison(snapshot, view, selected, previous)
     if not comparison['paired_complete'] or not comparison['task_safe']:
         raise CampaignError('human selected_anchor must pass paired task safety against the formal Anchor')
-    reference = finite_float((view['nodes'].get(previous, {}).get('aggregate_score') or {}).get('macro_mean'))
+    reference = _macro_mean(view['nodes'].get(previous))
     if reference is None or node['aggregate_score']['macro_mean'] < reference - DEPTH_SCORE_TOLERANCE - 1e-12:
         raise CampaignError(f'human selected_anchor is more than the {DEPTH_SCORE_TOLERANCE} score tolerance below the formal Anchor')
     shortlist = _build_window_shortlist(snapshot, view, lineage_id)
@@ -1933,7 +1927,7 @@ def register_plan(snapshot: Mapping[str, Any], work_plan: Mapping[str, Any]) -> 
     if updated.get("pending_anchor_selection"):
         raise CampaignError("close the open Anchor decision before starting a new round")
     if updated['campaign_status'] == 'research_in_depth' and (updated.get('profile_epoch') or {}).get('baselined'):
-        try:
+        with _campaign_errors():
             window = exploration.open_window(updated)
             if work_plan.get('exploration_window_id') not in (None, window['window_id']):
                 raise CampaignError('plan targets a different exploration window')
@@ -1948,8 +1942,6 @@ def register_plan(snapshot: Mapping[str, Any], work_plan: Mapping[str, Any]) -> 
                 if ticket['kind'] == 'recovery':
                     lineage.setdefault('recovery_registrations', {})[ticket['ticket_id']] = {
                         'origin': ticket['recovery_origin'], 'node_id': None}
-        except ProtocolError as exc:
-            raise CampaignError(str(exc)) from exc
     updated["tickets"] = {ticket["ticket_id"]: dict(ticket) for ticket in work_plan["tickets"]}
     updated["slot_reservations"] = {}
     updated["active_plan"] = {

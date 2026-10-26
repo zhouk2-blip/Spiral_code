@@ -85,7 +85,7 @@ class DepthAnchorTest(unittest.TestCase):
             write_json(pending.exception.response_path, policy)
             ticket = graph_policy.plan_command(paths)['tickets'][0]
             self.assertFalse(ticket.get('require_literature_review'), 'stagnation no longer forces a literature round')
-            context = graph_policy.agent_context(paths, self.snapshot, ticket, 'improve', paths.ledger(), self.view)
+            context = graph_policy.agent_context(paths, self.snapshot, ticket, 'improve', self.view)
             self.assertEqual(context['search_policy_review']['review_id'], 'review-fixture')
 
     def literature_source(self):
@@ -118,7 +118,7 @@ class DepthAnchorTest(unittest.TestCase):
             candidate = paths.repo / '.worktrees/slot-0'
             write_json(candidate / 'assets.json', {'schema_version': 1, 'assets': [{'sha256': 'a' * 64}]})
             (candidate / 'requirements.in').write_text('new-model-library==1\n')
-            context = graph_policy.agent_context(paths, self.snapshot, ticket, 'improve', paths.ledger(), self.view)
+            context = graph_policy.agent_context(paths, self.snapshot, ticket, 'improve', self.view)
             self.assertTrue(context['require_literature_review'])
             self.assertEqual(context['new_assets'], ['a' * 64])
             self.assertEqual(context['new_dependencies'], ['new-model-library==1'])

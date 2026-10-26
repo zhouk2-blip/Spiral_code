@@ -326,23 +326,18 @@ def _plan_locked(paths, answered):
             answered.append((adapter, context))
             if managed:
                 for position in decision['portfolio']:
-                    mids = []
-                    for reference in position.get('mechanism_ids', []):
-                        resolved = catalog.resolve_reference(release, reference)
-                        if len(resolved) > 1:
-                            raise ProtocolError('ambiguous mechanism alias in portfolio; select concrete catalog identities')
-                        if not resolved and not reference.startswith('m-'):
-                            raise ProtocolError('unknown mechanism reference in portfolio')
-                        mids.extend(resolved or [reference])
-                    position['mechanism_ids'] = sorted(set(mids))
+                    position['mechanism_ids'] = catalog_maintenance.resolve_mechanisms(
+                        release, position.get('mechanism_ids', []),
+                        ambiguous='ambiguous mechanism alias in portfolio; select concrete catalog identities',
+                        unknown='unknown mechanism reference in portfolio')
                 for index, position in enumerate(decision['portfolio'], 1):
                     if not exploration.contribution_probe(position) or not position.get('mechanism_ids'):
                         continue
-                    answered = catalog.answered_contribution(release, position['parent_node_id'], position['mechanism_ids'])
-                    if answered:
+                    answered_by = catalog.answered_contribution(release, position['parent_node_id'], position['mechanism_ids'])
+                    if answered_by:
                         raise ProtocolError(
                             f'portfolio position {index} repeats a contribution question that applicable evidence '
-                            f'on this Parent already answers ({", ".join(answered)}); an ablation needs a question '
+                            f'on this Parent already answers ({", ".join(answered_by)}); an ablation needs a question '
                             'existing evidence does not answer, and a missing answer stays undetermined')
                 research_state = research_store.update(decision.get('research_updates', {}),
                     release['entries'], release['version'], persist=False, findings=release.get('handoffs', {}))
@@ -470,7 +465,6 @@ def _raw_agent_context(
     snapshot: Mapping[str, Any],
     ticket: Mapping[str, Any],
     role: str,
-    ledger: evidence.Ledger,
     view: Mapping[str, Any],
     *,
     node_id: str | None = None,
@@ -567,8 +561,8 @@ def _prepare_exploration_window(paths, snapshot, view):
     return updated
 
 
-def agent_context(paths, snapshot, ticket, role, ledger, view, *, node_id=None):
-    raw = _raw_agent_context(paths, snapshot, ticket, role, ledger, view, node_id=node_id)
+def agent_context(paths, snapshot, ticket, role, view, *, node_id=None):
+    raw = _raw_agent_context(paths, snapshot, ticket, role, view, node_id=node_id)
     result = contexts.compact_context(role, raw, paths.root, snapshot, ticket, view)
     result['comparison_parent_id'] = reused_node(ticket) or ticket.get('parent_node_id')
     result['stage'] = ticket['stage']
@@ -588,9 +582,7 @@ def agent_context(paths, snapshot, ticket, role, ledger, view, *, node_id=None):
         result['implementation_record'] = _implementation_view(paths, ticket)
     if role in {'analyze', 'molecular'}:
         parent_id = result['comparison_parent_id']
-        parent_replicas = {str(s): read_json(paths.root / 'replicas' / str(parent_id) / f'seed-{s}.json')
-            for s in snapshot['settings']['search_seeds']
-            if (paths.root / 'replicas' / str(parent_id) / f'seed-{s}.json').is_file()}
+        parent_replicas = paths.ledger().replicas(parent_id, snapshot['settings']['search_seeds'])
         parent_lock = paths.run / 'nodes' / str(parent_id) / 'requirements.lock'
         if parent_lock.is_file():
             for replica in parent_replicas.values():
@@ -617,9 +609,7 @@ def agent_context(paths, snapshot, ticket, role, ledger, view, *, node_id=None):
             result['comparison']['baseline_type'] = 'same_code_profile_baseline' if ticket['kind'] == 'baseline' else 'same_node_replication'
             code_parent = view['nodes'].get(parent_id, {}).get('parent_id')
             if code_parent and ticket['kind'] == 'replication':
-                original_replicas = {str(seed): read_json(paths.root / 'replicas' / code_parent / f'seed-{seed}.json')
-                    for seed in snapshot['settings']['search_seeds']
-                    if (paths.root / 'replicas' / code_parent / f'seed-{seed}.json').is_file()}
+                original_replicas = paths.ledger().replicas(code_parent, snapshot['settings']['search_seeds'])
                 lock = paths.run / 'nodes' / code_parent / 'requirements.lock'
                 if lock.is_file():
                     for replica in original_replicas.values():
@@ -920,21 +910,23 @@ def agent_focus(paths, snapshot, ticket, role, view):
                                and nid not in {parent, node_id}) if parent else []
     # After publication prefer immutable node artifacts over recycled slot paths.
     if ticket.get('status') in TERMINAL_TICKET_STATES and node_id and (paths.run / 'nodes' / node_id).is_dir():
-        focus['artifacts']['candidate_source'] = _node_file(paths, node_id, 'optimize.py')
-        focus['artifacts']['candidate_directory'] = _node_dir(paths, node_id)
-        focus['artifacts']['candidate_assets'] = _node_file(paths, node_id, 'assets.json')
-        focus['artifacts']['candidate_dependencies'] = _node_file(paths, node_id, 'requirements.in')
+        focus['artifacts'].update(_candidate_artifacts(paths, node_id))
         focus['artifacts']['this_node_evaluations'] = [e['directory'] for e in _seed_artifacts(paths, node_id, snapshot['settings']['confirmation_seeds'])]
         focus['artifacts']['this_node_trajectories'] = _trajectory_files(paths, node_id, snapshot['settings']['confirmation_seeds'])
     focus['artifact_resolution'] = 'Active ticket evidence comes from its staging seeds; historical evidence uses accepted archived attempts.'
     if ticket['kind'] == 'blueprint':
         focus['artifacts']['worktree'] = None
-        focus['artifacts']['candidate_source'] = _node_file(paths, parent, 'optimize.py')
-        focus['artifacts']['candidate_directory'] = _node_dir(paths, parent)
-        focus['artifacts']['candidate_assets'] = _node_file(paths, parent, 'assets.json')
-        focus['artifacts']['candidate_dependencies'] = _node_file(paths, parent, 'requirements.in')
+        focus['artifacts'].update(_candidate_artifacts(paths, parent))
     focus['artifacts']['shared_role_rules'] = str(paths.repo / 'agent_contracts' / 'ticket_roles.md')
     return focus
+
+
+def _candidate_artifacts(paths: Paths, node_id: Any) -> dict[str, str | None]:
+    """The archived Candidate bundle of one published node."""
+    return {'candidate_source': _node_file(paths, node_id, 'optimize.py'),
+            'candidate_directory': _node_dir(paths, node_id),
+            'candidate_assets': _node_file(paths, node_id, 'assets.json'),
+            'candidate_dependencies': _node_file(paths, node_id, 'requirements.in')}
 
 
 def _node_file(paths: Paths, node_id: Any, name: str) -> str | None:
@@ -1006,10 +998,9 @@ def _write_brief(paths, snapshot, reservation, role=None):
         raise ProtocolError(
             f"a {ticket['kind']} ticket re-runs an existing Algorithm Node and needs no subagent"
         )
-    ledger = paths.ledger()
-    view = ledger.view("campaign", snapshot)
+    view = paths.ledger().view("campaign", snapshot)
     node_id = _slot_node_id(paths, reservation) if resolved in {"analyze", "molecular"} else None
-    context = agent_context(paths, snapshot, ticket, resolved, ledger, view, node_id=node_id)
+    context = agent_context(paths, snapshot, ticket, resolved, view, node_id=node_id)
     phase = handoffs.request_phase(ticket, resolved)
     brief = {
         "role": resolved,
@@ -1204,9 +1195,8 @@ class MethodProposalHandoff(Handoff):
         handoffs.active_ticket(paths, snapshot, ticket['ticket_id'])
         if ticket['kind'] != 'draft':
             raise ProtocolError('only a draft ticket can bind a method proposal')
-        ledger = paths.ledger()
         proposal = agents.validate('idea', response, agent_context(
-            paths, snapshot, ticket, 'idea', ledger, ledger.view('campaign', snapshot)))
+            paths, snapshot, ticket, 'idea', paths.ledger().view('campaign', snapshot)))
         lineage = snapshot['lineages'][str(ticket['lineage_id'])]
         bound = lineage.get('method_proposal')
         if bound and canonical_hash(bound) != canonical_hash(proposal):
@@ -1250,7 +1240,7 @@ class IntentHandoff(Handoff):
                 "Research Intent of its own"
             )
         ledger = paths.ledger()
-        context = agent_context(paths, snapshot, ticket, role, ledger, ledger.view('campaign', snapshot))
+        context = agent_context(paths, snapshot, ticket, role, ledger.view('campaign', snapshot))
         repair = None
         if ticket.get('recovery_intent') and 'mechanism' not in response:
             # Trusted code supplies the original intent; debug records only the repair.
@@ -1308,16 +1298,10 @@ def _catalog_intent(paths, ticket, intent):
     """Resolve a catalog-managed intent's identities against its frozen ticket."""
     intent = dict(intent)
     release = catalog.CatalogStore(paths.root).load(ticket['catalog_version'])
-    references = intent.get('mechanism_ids') or ticket.get('mechanism_ids') or []
-    mids = []
-    for reference in references:
-        resolved = catalog.resolve_reference(release, reference)
-        if len(resolved) > 1:
-            raise ProtocolError('ambiguous mechanism alias; select concrete identities from its catalog mapping')
-        if not resolved and not reference.startswith('m-'):
-            raise ProtocolError('unknown mechanism reference; declare a new stable m- identity explicitly')
-        mids.extend(resolved or [reference])
-    mids = sorted(set(mids))
+    mids = catalog_maintenance.resolve_mechanisms(
+        release, intent.get('mechanism_ids') or ticket.get('mechanism_ids') or [],
+        ambiguous='ambiguous mechanism alias; select concrete identities from its catalog mapping',
+        unknown='unknown mechanism reference; declare a new stable m- identity explicitly')
     if not mids:
         mids = ['m-' + canonical_hash({'ticket': ticket['ticket_id']})[:16]]
     selection = intent.get('catalog_selection')
@@ -1411,10 +1395,9 @@ class BlueprintHandoff(Handoff):
         if resume:
             blueprint, previous = resume['blueprint'], resume['previous']
         else:
-            ledger = paths.ledger()
-            view = ledger.view('campaign', snapshot)
+            view = paths.ledger().view('campaign', snapshot)
             blueprint = agents.validate('blueprint', response, agent_context(
-                paths, snapshot, ticket, 'blueprint', ledger, view))
+                paths, snapshot, ticket, 'blueprint', view))
             previous = view['blueprints'].get(lineage_id)
         carried, _waves = campaign.carry_layer_progress(lineage, blueprint, previous)
         campaign.validate_blueprint(
@@ -1671,7 +1654,7 @@ def _assemble(paths, slot):
     if intent is None:
         raise ProtocolError(f"ticket {ticket['ticket_id']} has no bound Research Intent")
     check_candidate_changes(paths, snapshot, ticket, intent)
-    implementation = _assembled_implementation(paths, ticket, staging, source.parent)
+    implementation = _assembled_implementation(ticket, staging, source.parent)
     analysis, _ = handoffs.report(paths, ticket, 'analyze')
     molecular, _ = handoffs.report(paths, ticket, 'molecular')
     result = execution.completed_result(
@@ -1706,7 +1689,7 @@ def _assemble(paths, slot):
     }
 
 
-def _assembled_implementation(paths, ticket, staging, worktree):
+def _assembled_implementation(ticket, staging, worktree):
     """The bound record for this ticket and these files, or None for a legacy acknowledgement."""
     summary = ticket.get('implementation_record')
     envelope = read_json(staging / 'implementation.json')
@@ -1880,7 +1863,7 @@ def close_round_command(paths: Paths) -> dict[str, Any]:
             if not campaign.round_complete(snapshot):
                 raise ProtocolError("the round still has pending, reserved, or running tickets")
             view = ledger.view("campaign", snapshot)
-            results = _round_results(snapshot, view)
+            results = _round_results(snapshot)
             observations = [ledger.observe(str(item["node_id"]), snapshot) for item in results]
             curate = agents.request(
                 "curate",
@@ -1916,7 +1899,7 @@ def close_round_command(paths: Paths) -> dict[str, Any]:
 
         pending = snapshot["pending_anchor_selection"]
         view = ledger.view("campaign", snapshot)
-        results = _round_results(snapshot, view)
+        results = _round_results(snapshot)
         curate = snapshot.get("last_curate_report")
         decisions: dict[str, Any] = {}
         for lineage_id, shortlist in sorted(pending.items()):
@@ -2000,9 +1983,8 @@ def repair_close_review_command(paths: Paths, round_number: int, reason: str) ->
 def _absorb_research_round(paths, snapshot, view):
     direction = snapshot.get('research_direction') or {}
     if reviews.enabled(paths.root) and direction.get('selected_lineage'):
-        replicas = {nid: {str(seed): read_json(paths.root / 'replicas' / nid / f'seed-{seed}.json')
-            for seed in snapshot['settings']['search_seeds']
-            if (paths.root / 'replicas' / nid / f'seed-{seed}.json').is_file()} for nid in view['nodes']}
+        ledger = paths.ledger()
+        replicas = {nid: ledger.replicas(nid, snapshot['settings']['search_seeds']) for nid in view['nodes']}
         research.ResearchStore(paths.root, direction['selected_lineage'], catalog.settings(paths.root)).absorb(snapshot['tickets'], view['nodes'], replicas)
 
 
@@ -2094,7 +2076,7 @@ def _window_selection_path(paths, snapshot):
     return paths.shortlists / f"round-{snapshot['round']:04d}-{lineage_id}-window-{window['window_id']:04d}-selection.json"
 
 
-def _round_results(snapshot: Mapping[str, Any], view: Mapping[str, Any]) -> list[dict[str, Any]]:
+def _round_results(snapshot: Mapping[str, Any]) -> list[dict[str, Any]]:
     results = []
     for ticket in snapshot["tickets"].values():
         node_id = ticket.get("node_id")
@@ -2631,59 +2613,72 @@ def _write_report(
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Each subcommand carries its handler, ``run(paths, args)``, next to its arguments."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=REPO_ROOT)
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    def command(name: str, **kwargs: Any) -> argparse.ArgumentParser:
-        sub = subparsers.add_parser(name, **kwargs)
+    def command(name: str, run: Any, help: str) -> argparse.ArgumentParser:
+        sub = subparsers.add_parser(name, help=help)
         sub.add_argument("--run-tag", required=True)
+        sub.set_defaults(run=run)
         return sub
 
-    initialize = command("init", help="validate and freeze the campaign settings artifact")
-    initialize.add_argument("--settings", required=True, type=Path)
-    command("sync", help="reconcile slots and durable state after a restart")
-    advancing = command("advance", help="the normal way to run a campaign: perform every ready deterministic "
-                        "step and return the agent, slot or human work to do next")
-    advancing.add_argument("--max-steps", type=int, default=loop.STEP_LIMIT)
-    command("plan", help="freeze the next work plan for the current boundary (advance runs this)")
-    starting = command('execution-started', help='record the first execution attempt for cancellation accounting')
-    starting.add_argument('--ticket', required=True)
-    following = command("next", help="reserve the next ticket for one Execution Slot (advance runs this)")
-    following.add_argument("--slot", required=True, type=int)
-    briefing = command("brief", help="write the brief one per-ticket subagent reads (advance runs this)")
+    command("init", lambda p, a: init_command(p, a.settings),
+            "validate and freeze the campaign settings artifact"
+            ).add_argument("--settings", required=True, type=Path)
+    command("sync", lambda p, a: sync_command(p), "reconcile slots and durable state after a restart")
+    command("advance", lambda p, a: advance_command(p, a.max_steps),
+            "the normal way to run a campaign: perform every ready deterministic "
+            "step and return the agent, slot or human work to do next"
+            ).add_argument("--max-steps", type=int, default=loop.STEP_LIMIT)
+    command("plan", lambda p, a: plan_command(p),
+            "freeze the next work plan for the current boundary (advance runs this)")
+    command("execution-started", lambda p, a: execution_started_command(p, a.ticket),
+            "record the first execution attempt for cancellation accounting"
+            ).add_argument("--ticket", required=True)
+    command("next", lambda p, a: next_command(p, a.slot),
+            "reserve the next ticket for one Execution Slot (advance runs this)"
+            ).add_argument("--slot", required=True, type=int)
+    briefing = command("brief", lambda p, a: brief_command(p, a.slot, a.role),
+                       "write the brief one per-ticket subagent reads (advance runs this)")
     briefing.add_argument("--slot", required=True, type=int)
     briefing.add_argument("--role", choices=sorted(agents.ROLE_PAYLOADS))
-    assemble = command("assemble", help="build one slot's completed result from its replicas")
-    assemble.add_argument("--slot", required=True, type=int)
-    for name, help_text in (
-        ("bind-idea", "attach a method proposal to a Discovery lineage"),
-        ("bind-intent", "attach a pre-registered Research Intent to a ticket"),
-        ("bind-blueprint", "attach a Layer Blueprint to a Development lineage"),
-        ("bind-implementation", "attach a verified implementation record after apply"),
-        ("record", "record one completed ticket, its replicas, and its analysis"),
+    command("assemble", lambda p, a: assemble_command(p, a.slot),
+            "build one slot's completed result from its replicas"
+            ).add_argument("--slot", required=True, type=int)
+    for name, run, help_text in (
+        ("bind-idea", bind_idea_command, "attach a method proposal to a Discovery lineage"),
+        ("bind-intent", bind_intent_command, "attach a pre-registered Research Intent to a ticket"),
+        ("bind-blueprint", bind_blueprint_command, "attach a Layer Blueprint to a Development lineage"),
+        ("bind-implementation", bind_implementation_command, "attach a verified implementation record after apply"),
+        ("record", record_command, "record one completed ticket, its replicas, and its analysis"),
     ):
-        sub = command(name, help=help_text)
+        sub = command(name, lambda p, a, run=run: run(p, a.ticket, a.input), help_text)
         sub.add_argument("--ticket", required=True)
         sub.add_argument("--input", required=True, type=Path)
-    command("close-round", help="close the wave or round and select the next Anchor (advance runs this)")
-    repair = command('repair-close-review', help='repair proven mutable research source pins without rewriting a saved close')
-    repair.add_argument('--round', required=True, type=int)
-    repair.add_argument('--reason', required=True)
-    command("reselect-anchor", help="select the formal Anchor at an ended exploration-window boundary "
-                                    "(advance runs this)")
-    human = command("human", help="apply one human-only campaign action")
-    human.add_argument("--input", required=True, type=Path)
-    command("dossiers", help="write the read-only human-gate lineage dossiers (advance runs this)")
-    command("confirm", help="publish the hidden confirmation report (advance runs this)")
-    for name, help_text in (
-        ("backfill-brief", "write one request per node missing a reader-facing artifact"),
-        ("backfill-apply", "validate the backfill answers and fold them into the evidence"),
+    command("close-round", lambda p, a: _publish_site_after_close(p, close_round_command(p)),
+            "close the wave or round and select the next Anchor (advance runs this)")
+    repair = command("repair-close-review", lambda p, a: repair_close_review_command(p, a.round, a.reason),
+                     "repair proven mutable research source pins without rewriting a saved close")
+    repair.add_argument("--round", required=True, type=int)
+    repair.add_argument("--reason", required=True)
+    command("reselect-anchor", lambda p, a: reselect_anchor_command(p),
+            "select the formal Anchor at an ended exploration-window boundary (advance runs this)")
+    command("human", lambda p, a: human_command(p, a.input),
+            "apply one human-only campaign action").add_argument("--input", required=True, type=Path)
+    command("dossiers", lambda p, a: dossiers_command(p),
+            "write the read-only human-gate lineage dossiers (advance runs this)")
+    command("confirm", lambda p, a: confirm_command(p),
+            "publish the hidden confirmation report (advance runs this)")
+    for name, run, help_text in (
+        ("backfill-brief", backfill_brief_command, "write one request per node missing a reader-facing artifact"),
+        ("backfill-apply", backfill_apply_command, "validate the backfill answers and fold them into the evidence"),
     ):
-        sub = command(name, help=help_text)
+        sub = command(name, lambda p, a, run=run: run(p, a.node_id, a.output_dir), help_text)
         sub.add_argument("--node-id")
         sub.add_argument("--output-dir", type=Path)
-    command("status", help="print the current campaign state")
+    command("status", lambda p, a: status_command(p), "print the current campaign state")
     return parser
 
 
@@ -2691,36 +2686,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
-        paths = Paths(args.repo.resolve(), args.run_tag)
-        handlers: dict[str, Any] = {
-            "init": lambda: init_command(paths, args.settings),
-            "sync": lambda: sync_command(paths),
-            "advance": lambda: advance_command(paths, args.max_steps),
-            "plan": lambda: plan_command(paths),
-            "execution-started": lambda: execution_started_command(paths, args.ticket),
-            "next": lambda: next_command(paths, args.slot),
-            "brief": lambda: brief_command(paths, args.slot, args.role),
-            "assemble": lambda: assemble_command(paths, args.slot),
-            "bind-idea": lambda: bind_idea_command(paths, args.ticket, args.input),
-            "bind-intent": lambda: bind_intent_command(paths, args.ticket, args.input),
-            "bind-blueprint": lambda: bind_blueprint_command(paths, args.ticket, args.input),
-            "bind-implementation": lambda: bind_implementation_command(paths, args.ticket, args.input),
-            "record": lambda: record_command(paths, args.ticket, args.input),
-            "close-round": lambda: _publish_site_after_close(paths, close_round_command(paths)),
-            'repair-close-review': lambda: repair_close_review_command(paths, args.round, args.reason),
-            "reselect-anchor": lambda: reselect_anchor_command(paths),
-            "human": lambda: human_command(paths, args.input),
-            "dossiers": lambda: dossiers_command(paths),
-            "confirm": lambda: confirm_command(paths),
-            "backfill-brief": lambda: backfill_brief_command(
-                paths, args.node_id, args.output_dir
-            ),
-            "backfill-apply": lambda: backfill_apply_command(
-                paths, args.node_id, args.output_dir
-            ),
-            "status": lambda: status_command(paths),
-        }
-        payload = handlers[args.command]()
+        payload = args.run(Paths(args.repo.resolve(), args.run_tag), args)
         print(json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False))
         return 0
     except agents.PendingAgentDecision as exc:

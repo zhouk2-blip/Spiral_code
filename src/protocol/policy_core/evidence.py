@@ -595,6 +595,11 @@ class Ledger:
             raise EvidenceError(f"unknown Algorithm Node {node_id}")
         return node
 
+    def replicas(self, node_id: str, seeds) -> dict[str, Any]:
+        """The recorded replica of every seed that has one, keyed by the seed as a string."""
+        return {str(seed): read_json(path) for seed in seeds
+                if (path := self.replicas_dir / str(node_id) / f"seed-{seed}.json").is_file()}
+
     def _load_replica(self, node_id: str, seed: int) -> dict[str, Any] | None:
         replica = read_json(self.replicas_dir / node_id / f"seed-{int(seed)}.json")
         return replica if isinstance(replica, dict) else None

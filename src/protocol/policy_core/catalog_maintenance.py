@@ -213,6 +213,19 @@ def resolve_reference(release: Mapping[str, Any], reference: str, seen=()) -> li
                    ([target] if target == reference else resolve_reference(release, target, (*seen, reference)))})
 
 
+def resolve_mechanisms(release: Mapping[str, Any], references, *, ambiguous: str, unknown: str) -> list[str]:
+    """Resolve each reference to one catalog identity; a new ``m-`` identity passes through."""
+    mids = []
+    for reference in references:
+        resolved = resolve_reference(release, reference)
+        if len(resolved) > 1:
+            raise ProtocolError(ambiguous)
+        if not resolved and not reference.startswith('m-'):
+            raise ProtocolError(unknown)
+        mids.extend(resolved or [reference])
+    return sorted(set(mids))
+
+
 def resolve_family(release, reference, seen=()):
     if reference in seen:
         raise ProtocolError('family mapping cycle')
