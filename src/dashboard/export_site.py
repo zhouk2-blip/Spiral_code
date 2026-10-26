@@ -40,6 +40,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from src.dashboard.server import (  # noqa: E402
     STATIC_ROOT,
+    campaign_context,
     collect_node_detail,
     collect_snapshot,
     list_run_tags,
@@ -132,9 +133,10 @@ def collect_campaign(
 ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
     snapshot = sanitize_snapshot(collect_snapshot(repo, run_tag), run_tags)
     details: dict[str, dict[str, Any]] = {}
+    context = campaign_context(repo, run_tag)
     for node in snapshot.get("nodes") or []:
         node_id = str(node.get("id") or "")
-        detail = collect_node_detail(repo, run_tag, node_id) if node_id else None
+        detail = collect_node_detail(repo, run_tag, node_id, context) if node_id else None
         if detail is not None:
             details[node_id] = sanitize_detail(detail, keep_logs=keep_logs)
     return snapshot, details

@@ -101,7 +101,8 @@ def campaign_lock(paths: Paths) -> Iterator[None]:
         fcntl.flock(shared.fileno(), fcntl.LOCK_EX)
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
         try:
-            yield
+            with evidence.view_cache():
+                yield
         finally:
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
             fcntl.flock(shared.fileno(), fcntl.LOCK_UN)
@@ -2336,7 +2337,7 @@ def backfill_apply_command(
         if not changed:
             continue
         validate_payload("algorithm_node", node, label=f"node {target}")
-        write_json(ledger.nodes_dir / f"{target}.json", node)
+        evidence.write_evidence(ledger.nodes_dir / f"{target}.json", node)
         _refresh_observation(ledger, target, node)
         applied.append({"node_id": target, "applied": changed})
     return {"applied": applied, "count": len(applied)}
@@ -2361,7 +2362,7 @@ def _refresh_observation(
     observation["research_intent"] = node["research_intent"]
     observation["activation_evidence"] = node.get("activation_evidence")
     validate_payload("curate_observation", observation, label=f"{node_id} observation")
-    write_json(path, observation)
+    evidence.write_evidence(path, observation)
 
 
 def status_command(paths: Paths) -> dict[str, Any]:

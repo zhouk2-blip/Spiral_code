@@ -10,10 +10,12 @@ closes a Layer, or changes a score.
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import statistics
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from contextlib import contextmanager
+from typing import Any, Iterable, Iterator, Mapping, Sequence
 
 from src.evaluator import candidate_bundle
 
@@ -66,6 +68,41 @@ def cluster_id_for(definition: str) -> str:
     if not normalized:
         raise EvidenceError("a Mechanism Cluster needs a stable definition")
     return "c-" + hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:10]
+
+
+#: Evidence views built while one campaign lock is held. Inside a lock no other
+#: process writes the ledger, so a view stays valid until this process writes
+#: evidence; every write goes through write_evidence(), which clears them.
+_VIEWS: dict[tuple[Any, ...], tuple[dict[str, Any], str | None]] | None = None
+#: Tests set this to prove no caller mutates a shared view in place.
+CHECK_VIEW_CACHE = os.environ.get("SPIRAL_CHECK_VIEW_CACHE") == "1"
+
+
+@contextmanager
+def view_cache() -> Iterator[None]:
+    """Reuse evidence views for the duration of one campaign lock."""
+    global _VIEWS
+    _VIEWS = {}
+    try:
+        yield
+    finally:
+        _check_views()
+        _VIEWS = None
+
+
+def write_evidence(path: Path, payload: Any) -> None:
+    """Write one ledger file; any cached evidence view is stale from here on."""
+    _check_views()
+    if _VIEWS is not None:
+        _VIEWS.clear()
+    write_json(path, payload)
+
+
+def _check_views() -> None:
+    if CHECK_VIEW_CACHE and _VIEWS:
+        for view, digest in _VIEWS.values():
+            if canonical_hash(view) != digest:
+                raise EvidenceError("a caller mutated a shared evidence view in place")
 
 
 class Ledger:
@@ -157,11 +194,30 @@ class Ledger:
             )
 
         self._refresh(node, snapshot)
-        write_json(self.nodes_dir / f"{node_id}.json", node)
+        write_evidence(self.nodes_dir / f"{node_id}.json", node)
         return node_id
 
     def view(self, scope: str, snapshot: Mapping[str, Any]) -> dict[str, Any]:
-        """Build the immutable evidence view the protocol and agents read."""
+        """The immutable evidence view the protocol and agents read.
+
+        Inside a campaign lock the view is built once per scope and snapshot
+        boundary and reused; each caller gets its own top-level containers.
+        """
+        if _VIEWS is None:
+            return self._build_view(scope, snapshot)
+        settings = snapshot["settings"]
+        key = (str(self.root.resolve()), scope, snapshot["stage"], snapshot["round"],
+               tuple(settings["confirmation_seeds"]), tuple(settings["search_seeds"]))
+        if key not in _VIEWS:
+            built = self._build_view(scope, snapshot)
+            _VIEWS[key] = (built, canonical_hash(built) if CHECK_VIEW_CACHE else None)
+        else:
+            _check_views()
+        view = _VIEWS[key][0]
+        return {name: (dict(value) if isinstance(value, dict) else list(value) if isinstance(value, list) else value)
+                for name, value in view.items()}
+
+    def _build_view(self, scope: str, snapshot: Mapping[str, Any]) -> dict[str, Any]:
         hidden = set(snapshot["settings"]["confirmation_seeds"])
         nodes: dict[str, Any] = {}
         by_lineage: dict[str, list[str]] = {}
@@ -180,6 +236,7 @@ class Ledger:
             nodes[node_id] = node
             by_lineage.setdefault(str(node["lineage_id"]), []).append(node_id)
         current_blueprints, blueprint_history = self.load_blueprints()
+        observations = self._load_all(self.observations_dir, "n-*.json", "node_id")
         return {
             "scope": scope,
             "nodes": nodes,
@@ -187,11 +244,11 @@ class Ledger:
                 if (replica := self._load_replica(node_id, seed)) is not None} for node_id in nodes}
                 if snapshot['stage'] == 'research_in_depth' else {},
             "by_lineage": {key: sorted(value) for key, value in by_lineage.items()},
-            "observations": self._load_all(self.observations_dir, "n-*.json", "node_id"),
+            "observations": observations,
             "clusters": self._load_all(self.clusters_dir, "c-*.json", "cluster_id"),
             "blueprints": current_blueprints,
             "blueprint_history": blueprint_history,
-            "mechanisms_with_current_evidence": self._current_mechanisms(nodes, snapshot),
+            "mechanisms_with_current_evidence": self._current_mechanisms(nodes, observations, snapshot),
         }
 
     def successful_seeds(self, node_id: str, seeds: Sequence[int]) -> list[int]:
@@ -254,7 +311,7 @@ class Ledger:
             "recorded_at": utc_now(),
         }
         validate_payload("curate_observation", observation, label="curate observation")
-        write_json(path, observation)
+        write_evidence(path, observation)
         return observation
 
     def apply_curate_report(
@@ -291,7 +348,7 @@ class Ledger:
                 cluster["attempts"] += 1
                 self._count_observation(cluster, observation)
                 observation["cluster_id"] = cluster_id
-                write_json(self.observations_dir / f"{node_id}.json", observation)
+                write_evidence(self.observations_dir / f"{node_id}.json", observation)
             cluster["last_seen_round"] = int(round_number)
             summary = cluster.setdefault("summary", [])
             # Re-entering a round must not grow the append-only summary again.
@@ -300,7 +357,7 @@ class Ledger:
             for condition in update.get("applicability_summary", []):
                 if condition not in cluster["applicability_summary"]:
                     cluster["applicability_summary"].append(condition)
-            write_json(self.clusters_dir / f"{cluster_id}.json", cluster)
+            write_evidence(self.clusters_dir / f"{cluster_id}.json", cluster)
             updated.append(cluster)
         return updated
 
@@ -420,7 +477,7 @@ class Ledger:
         stays readable.
         """
         payload = dict(blueprint)
-        write_json(self.blueprint_path(payload["lineage_id"], payload["blueprint_version"]), payload)
+        write_evidence(self.blueprint_path(payload["lineage_id"], payload["blueprint_version"]), payload)
         return payload
 
     def blueprint_path(self, lineage_id: str, version: int) -> Path:
@@ -492,7 +549,7 @@ class Ledger:
             if key in raw:
                 replica[key] = raw[key]
         validate_payload("evaluation_replica", replica, label=f"replica {node_id} seed {seed}")
-        write_json(self.replicas_dir / node_id / f"seed-{seed}.json", replica)
+        write_evidence(self.replicas_dir / node_id / f"seed-{seed}.json", replica)
         return replica
 
     def _refresh(self, node: dict[str, Any], snapshot: Mapping[str, Any]) -> None:
@@ -528,13 +585,14 @@ class Ledger:
         node["anchor_eligibility"] = _anchor_eligibility(node, parent, settings)
         validate_payload("algorithm_node", node, label=f"node {node['node_id']}")
 
+    @staticmethod
     def _current_mechanisms(
-        self, nodes: Mapping[str, Any], snapshot: Mapping[str, Any]
+        nodes: Mapping[str, Any], observations: Mapping[str, Any], snapshot: Mapping[str, Any]
     ) -> list[str]:
         """Mechanisms whose contribution was probed within the recent rounds."""
         cutoff = int(snapshot["round"]) - CURRENT_EVIDENCE_ROUNDS
         current: set[str] = set()
-        for observation in self._load_all(self.observations_dir, "n-*.json", "node_id").values():
+        for observation in observations.values():
             node = nodes.get(str(observation["node_id"]))
             if node is None or node.get("role") != "ablation":
                 continue

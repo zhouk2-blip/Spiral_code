@@ -161,6 +161,20 @@ def safe_boundary(snapshot: Mapping[str, Any]) -> bool:
                     for t in snapshot.get('tickets', {}).values()))
 
 
+#: Catalog versions this process verified in full, by directory, with the file
+#: signatures they had then.
+_VERIFIED_RELEASES: dict[str, tuple[tuple[int, ...], ...]] = {}
+
+
+def _file_signature(*paths: Path) -> tuple[tuple[int, ...], ...]:
+    """Inode, size and timestamps: any replacement or rewrite changes them."""
+    signature = []
+    for path in paths:
+        status = path.stat()
+        signature.append((status.st_dev, status.st_ino, status.st_size, status.st_mtime_ns, status.st_ctime_ns))
+    return tuple(signature)
+
+
 class CatalogStore:
     def __init__(self, policy: Path):
         self.policy = Path(policy).resolve()
@@ -177,11 +191,19 @@ class CatalogStore:
     def load(self, version: str) -> dict[str, Any]:
         if not version.startswith('v-') or len(version) != 26 or any(c not in '0123456789abcdef' for c in version[2:]):
             raise ProtocolError('invalid catalog version')
-        release = read_json(self.root / 'versions' / version / 'catalog.json')
-        marker = read_json(self.root / 'versions' / version / 'COMPLETE.json')
-        if not release or not marker or marker.get('sha256') != canonical_hash(release):
+        directory = self.root / 'versions' / version
+        release = read_json(directory / 'catalog.json')
+        marker = read_json(directory / 'COMPLETE.json')
+        if not release or not marker:
             raise ProtocolError(f'catalog {version} is missing or incomplete')
-        self.validate(release)
+        # A published version is immutable: verify it in full once per process, and
+        # again only if either file has been replaced or rewritten since.
+        signature = _file_signature(directory / 'catalog.json', directory / 'COMPLETE.json')
+        if _VERIFIED_RELEASES.get(str(directory)) != signature:
+            if marker.get('sha256') != canonical_hash(release):
+                raise ProtocolError(f'catalog {version} is missing or incomplete')
+            self.validate(release)
+            _VERIFIED_RELEASES[str(directory)] = signature
         return release
 
     def _ledger_files(self) -> list[Path]:
@@ -257,6 +279,11 @@ class CatalogStore:
                 raise ProtocolError('invalid reviewed mechanism assignment')
             assignments[nid] = list(mids)
         entries = {}
+        # Each node's archived files, grouped once instead of rescanning the manifest per node.
+        node_files: dict[str, dict[str, str]] = {}
+        for path, digest in manifest.items():
+            if path.startswith('nodes/') and path.count('/') >= 2:
+                node_files.setdefault(path.split('/', 2)[1], {})[path] = digest
         for nid, node in nodes.items():
             obs = observations.get(nid, {})
             intent = node['research_intent']
@@ -268,11 +295,11 @@ class CatalogStore:
                 'code': manifest.get(f'nodes/{nid}/optimize.py'),
                 'parent': manifest.get(f"policy/nodes/{node.get('parent_id')}.json"),
                 'parent_replicas': replicas.get(node.get('parent_id'), {})}
-            bundle_sources = {path: digest for path, digest in manifest.items()
-                              if path.startswith(f'nodes/{nid}/') and path != f'nodes/{nid}/optimize.py'}
-            parent_bundle = {path: digest for path, digest in manifest.items()
-                             if path.startswith(f"nodes/{node.get('parent_id')}/")
-                             and path != f"nodes/{node.get('parent_id')}/optimize.py"}
+            bundle_sources = {path: digest for path, digest in node_files.get(nid, {}).items()
+                              if path != f'nodes/{nid}/optimize.py'}
+            parent_id = str(node.get('parent_id'))
+            parent_bundle = {path: digest for path, digest in node_files.get(parent_id, {}).items()
+                             if path != f'nodes/{parent_id}/optimize.py'}
             if bundle_sources or parent_bundle:
                 revision_inputs['candidate_bundle'] = bundle_sources
                 revision_inputs['parent_bundle'] = parent_bundle

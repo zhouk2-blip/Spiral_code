@@ -8,6 +8,7 @@ interprets research merit; every number here was computed by the protocol.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -414,12 +415,30 @@ def layout(nodes: list[dict[str, Any]]) -> None:
         if parent in children:
             children[parent].append(node["id"])
 
-    def depth_of(node_id: str, seen: frozenset[str] = frozenset()) -> int:
-        node = by_id.get(node_id)
-        parent = node.get("parent") if node else None
-        if not node or not parent or parent not in by_id or parent in seen:
-            return 0
-        return 1 + depth_of(parent, seen | {node_id})
+    known: dict[str, int] = {}
+
+    def depth_of(node_id: str) -> int:
+        """Edges to the root, walked iteratively: a Research-in-Depth chain can be
+        thousands of nodes deep. A walk that ends at a root caches every depth on
+        it; a (malformed) cycle stops the walk where it repeats, uncached."""
+        chain: list[str] = []
+        walked: set[str] = set()
+        current = node_id
+        while current not in known:
+            chain.append(current)
+            parent = by_id[current].get("parent")
+            if not parent or parent not in by_id:
+                base = 0
+                break
+            if parent in walked:
+                return len(chain) - 1
+            walked.add(current)
+            current = parent
+        else:
+            base = known[current] + 1
+        for offset, identity in enumerate(reversed(chain)):
+            known[identity] = base + offset
+        return known[node_id]
 
     rows: dict[int, int] = {}
     for node in sorted(nodes, key=lambda item: item["id"]):
@@ -613,7 +632,20 @@ def collect_snapshot(repo: Path, requested: str | None) -> dict[str, Any]:
     }
 
 
-def collect_node_detail(repo: Path, run_tag: str, node_id: str) -> dict[str, Any] | None:
+def campaign_context(repo: Path, run_tag: str) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    """The snapshot and node provenance every node detail of one campaign reads.
+
+    Provenance parses the whole event log, so an export of every node computes
+    this once and passes it to each ``collect_node_detail`` call.
+    """
+    root = policy_root(repo, run_tag)
+    snapshot = read_json(root / "snapshot.json", {}) or {}
+    return snapshot, node_provenance(root, snapshot)
+
+
+def collect_node_detail(repo: Path, run_tag: str, node_id: str,
+                        context: tuple[dict[str, Any], dict[str, dict[str, Any]]] | None = None
+                        ) -> dict[str, Any] | None:
     if not NODE_ID_PATTERN.fullmatch(node_id):
         return None
     root = policy_root(repo, run_tag)
@@ -623,13 +655,13 @@ def collect_node_detail(repo: Path, run_tag: str, node_id: str) -> dict[str, Any
         return None
     if not isinstance(record, dict) or "node_id" not in record:
         return None
-    snapshot = read_json(root / "snapshot.json", {}) or {}
+    snapshot, provenance = context or campaign_context(repo, run_tag)
     anchors = {
         lineage_id: lineage["anchor"]
         for lineage_id, lineage in (snapshot.get("lineages") or {}).items()
         if lineage.get("anchor")
     }
-    detail = project_node(record, root, anchors, snapshot.get("lineages") or {}, node_provenance(root, snapshot))
+    detail = project_node(record, root, anchors, snapshot.get("lineages") or {}, provenance)
     task_ids = [str(task) for task in ((snapshot.get("settings") or {}).get("task_ids") or [])]
     replicas = load_replicas(root, node_id)
     counted_seeds = {
@@ -711,10 +743,24 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
     def send_json(self, payload: Any, status: HTTPStatus = HTTPStatus.OK) -> None:
         encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        # The page polls every few seconds; an unchanged state answers 304 with no body.
+        # The tag covers everything but the generation stamp, which changes every call.
+        tagged = ({key: value for key, value in payload.items() if key != "generated_at"}
+                  if isinstance(payload, dict) and "generated_at" in payload else None)
+        tag_bytes = encoded if tagged is None else json.dumps(
+            tagged, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        etag = '"' + hashlib.sha256(tag_bytes).hexdigest()[:32] + '"'
+        if status == HTTPStatus.OK and self.headers.get("If-None-Match") == etag:
+            self.send_response(HTTPStatus.NOT_MODIFIED)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(encoded)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("ETag", etag)
         self.end_headers()
         self.wfile.write(encoded)
 

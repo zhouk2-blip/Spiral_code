@@ -508,10 +508,28 @@ function updateRunOptions(runTags, selected) {
   elements.runSelect.value = selected || "";
 }
 
+// The live server tags each JSON answer; resending the tag lets an unchanged
+// poll come back as 304 with no body, and the last copy is reused.
+const jsonCache = new Map();
+
 async function loadJson(url) {
-  const response = await fetch(url, { cache: "no-store" });
+  const cached = jsonCache.get(url);
+  const headers = cached ? { "If-None-Match": cached.etag } : {};
+  const response = await fetch(url, { cache: "no-store", headers });
+  if (response.status === 304 && cached) {
+    // Unchanged since the last poll: reuse it, stamped with this poll's time.
+    const data = structuredClone(cached.data);
+    // A static export keeps its export time; only the live server stamps each poll.
+    if (!STATIC_SITE && data && typeof data === "object" && "generated_at" in data) {
+      data.generated_at = new Date().toISOString();
+    }
+    return data;
+  }
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return response.json();
+  const data = await response.json();
+  const etag = response.headers.get("ETag");
+  if (etag) jsonCache.set(url, { etag, data });
+  return data;
 }
 
 function staticDataRoot() {

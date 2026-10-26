@@ -68,6 +68,28 @@ class DashboardTest(unittest.TestCase):
         self.campaign.run_discovery()
         self.campaign.publish_snapshot()
 
+    def test_an_unchanged_state_poll_is_answered_without_a_body(self) -> None:
+        import threading
+        import urllib.error
+        import urllib.request
+
+        httpd = server.DashboardHTTPServer(("127.0.0.1", 0), self.repo, "view")
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        url = f"http://127.0.0.1:{httpd.server_address[1]}/api/state?run_tag=view"
+        with urllib.request.urlopen(url) as first:
+            etag = first.headers["ETag"]
+            self.assertTrue(etag and json.loads(first.read())["run_tag"] == "view")
+        request = urllib.request.Request(url, headers={"If-None-Match": etag})
+        with self.assertRaises(urllib.error.HTTPError) as unchanged:
+            urllib.request.urlopen(request)
+        self.assertEqual(unchanged.exception.code, 304)
+        self.assertEqual(unchanged.exception.read(), b"")
+        stale = urllib.request.Request(url, headers={"If-None-Match": '"stale"'})
+        with urllib.request.urlopen(stale) as changed:
+            self.assertEqual(changed.status, 200)
+
     def test_no_campaign_reports_a_clear_state(self) -> None:
         empty = server.collect_snapshot(self.repo / "missing", None)
         self.assertIsNone(empty["run_tag"])
