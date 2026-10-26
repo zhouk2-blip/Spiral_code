@@ -26,7 +26,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/users/0/zhou2577/.local/bin/headroom wrap selfheal --marker headroom-wrap-selfheal",
+            "command": "\"$HOME/.local/bin/headroom\" wrap selfheal --marker headroom-wrap-selfheal",
             "timeout": 10
           }
         ]

@@ -1,6 +1,9 @@
 # Daily site publication on MSI. Login-node crontab is disabled; Slurm's scrontab runs
 # the entry as a short job on a compute node. Install with: scrontab gitpush/publish_site.scrontab
 # (this replaces the whole scrontab; merge by hand if you already have entries).
+# The job runs SPIRAL_ROOT/gitpush/publish_site.sh. Export SPIRAL_ROOT in your login
+# profile (~/.bash_profile) to use another checkout; the default below is the MSI one.
+# #SCRON -o cannot read variables, so its log path stays literal: edit it with the checkout.
 #SCRON -A adeshwal
 #SCRON -p msismall
 #SCRON -t 00:30:00
@@ -9,4 +12,4 @@
 #SCRON -J spiral-publish-site
 #SCRON -o /projects/standard/adeshwal/shared/zhou2577/SPIRAL/.scratch/publish_site.log
 #SCRON --open-mode=append
-0 3 * * * bash -lc 'date; bash /projects/standard/adeshwal/shared/zhou2577/SPIRAL/gitpush/publish_site.sh'
+0 3 * * * bash -lc 'date; bash "${SPIRAL_ROOT:-/projects/standard/adeshwal/shared/zhou2577/SPIRAL}/gitpush/publish_site.sh"'
