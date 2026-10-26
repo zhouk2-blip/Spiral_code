@@ -1,10 +1,10 @@
-# Ticket roles: shared rules for draft, improve and debug
+# Rules shared by draft, improve and debug
 
-Every per-ticket research role reads this file. Its brief also names it at
-`focus.artifacts.shared_role_rules`. Each role file keeps only that role's own
-responsibility; idea and blueprint keep their separate contracts.
+This file is copied into the draft, improve and debug agent files between
+generated markers by `src/tool/sync_agents.py`. Edit it here, never inside an
+agent file. Each agent file keeps only its own role's responsibility.
 
-## The brief
+### The brief
 
 Start with the task and direct evidence in one brief; follow its history index
 when needed. Before dispatching you the orchestrator runs
@@ -37,7 +37,7 @@ binding also rechecks current pending intents. Citations may also name real node
 in `evidence_index.known_node_ids` after reading their indexed artifacts. An
 excerpt is not the complete audit.
 
-## Plan, then apply
+### Plan, then apply
 
 Use the explicit `phase` in the brief.
 
@@ -84,7 +84,7 @@ for the unchanged files lets evaluation start. A legacy one-line
 `implemented_intent:` acknowledgement still works and is shown to Analyze as a
 missing record, not as a failure.
 
-## Candidate package and dependencies
+### Candidate package and dependencies
 
 The worktree owns `optimize.py`, `external/`, its model-asset manifest and
 dependency declaration. Read `docs/candidate-bundles.md` before introducing
@@ -94,7 +94,7 @@ replicas. Models and dependencies introduced relative to the code Parent are
 registered in the intent's `new_assets` and `new_dependencies`; the same check
 runs at binding and before the Candidate is sealed.
 
-## Preparation inputs
+### Preparation inputs
 
 An optional `preparation_inputs.json` asks for a controlled, sandboxed
 preparation whose artifact can later be inherited; see `docs/candidate-bundles.md`.
@@ -107,7 +107,7 @@ plan, register each in the intent's `preparation_inputs` with `load` (`full` or
 checkpoint unlabeled yourself; eligibility comes only from the trusted
 preparation record.
 
-## Catalog identity selection in plan
+### Catalog identity selection in plan
 
 When the request has a catalog version, inspect its global family navigation and
 read the closest identities at catalog.detail_path. Bind an existing mechanism
@@ -120,7 +120,7 @@ wording, layer names or equal scores. Preserve the frozen ticket target, questio
 source evidence and conditions. A repair that preserves the method normally
 reuses its identity with an implementation variant.
 
-## Freeze rules
+### Freeze rules
 
 A bound intent may be revised only before formal evaluation; each revision is
 journaled and the earlier one is kept. The Candidate seal before the first formal

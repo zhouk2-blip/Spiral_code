@@ -133,7 +133,7 @@ reapplying old Curate interpretations over a later semantic review.
 ```bash
 python3 -B src/protocol/research_catalog.py --run-tag SPIRAL2 context-preview --request runs/SPIRAL2/policy/requests/REQUEST.json
 python3 -B src/protocol/research_catalog.py --run-tag SPIRAL2 context-preview --role search_policy
-python3 -B src/tool/sync_codex_agents.py --check
+python3 -B src/tool/sync_agents.py --check
 ```
 
 Previews and before/after composition reports go in catalog/context_previews.
@@ -243,8 +243,10 @@ evidence each round and revises classification and synthesis in a scoped
 historical review when evidence calls for one; Search Policy maintains goals and
 routes.
 
-Authoritative prompts are `.claude/agents/*.md`. Run sync_codex_agents.py after
-editing them; it projects the role files and integrity guard, not hooks.json.
+Authoritative prompts are `.claude/agents/*.md`, with the shared rules in
+`src/tool/shared_rules.md` and `src/tool/ticket_roles.md`. Run sync_agents.py after
+editing any of them; it fills the generated blocks and projects the role files
+and integrity guard into `.codex`, not hooks.json.
 Inactive Layer preservation is a prompt/Analyze obligation beyond the program's
 checks of observable ownership, interfaces and wave budget; no semantic equivalence
 proof of arbitrary code is claimed.

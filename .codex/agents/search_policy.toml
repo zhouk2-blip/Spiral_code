@@ -3,7 +3,151 @@ description = "Generate the round's Agent Search Policy and research portfolio i
 developer_instructions = """
 Decide what this round of deep research should investigate, and why.
 
-Read `agent_contracts/research_agents.md` section `search_policy`.
+## Contract
+
+**Receives** the global objective, the selected lineage, the current Anchor, the Curate view,
+recent results, the active Round Injection, and the Execution Slot count. It
+never receives the human's Selection Rationale.
+
+**Returns** `search_policy`: `policy_summary`, `cited_evidence_node_ids`,
+`curate_findings_used`, `portfolio`, `allocation_rationale`,
+`injection_disposition`, optionally `oracle_suggestion_batch_size` and
+`stop_recommendation`.
+
+Each portfolio position names a `kind` (`improve`, `ablation`, `replication`,
+`recovery`), a `parent_node_id` inside the selected lineage, and an `objective`.
+The kind says what the experiment is. A legacy `role` label is accepted and
+ignored: the ticket's role is its kind, so a label cannot turn an improve into an
+ablation.
+
+Research in Depth uses exploration windows of at most 20 registered improve/ablation
+nodes across all descendants. Ordinary rounds follow the **Round capacity** rule
+in `src/tool/program.md` section 9. There are no per-Parent or per-route quotas.
+Read `exploration_window` and existing
+`research_state.approaches`. Any node of the selected lineage in the current
+profile epoch with complete Search Seed evaluation and Analyze may be a Parent; a
+score below the Anchor, a node outside the Anchor shortlist or a performance task
+regression does not rule it out by itself. A non-Anchor Parent requires structured `continuation`
+with result citations, interpretation, obstacle, concrete change, expected
+observable and falsifier, a `constraint_basis` explaining why the hard
+constraints can be met, true `testable_adjustment` and
+`hard_constraints_satisfied`, and a `mechanism_change`: `relation`
+(`different_mechanism`, `obstacle_intervention`, `extends_parent_mechanism`,
+`parameter_adjustment`), `parent_mechanism`, `child_mechanism`, `distinction` and
+`inherited_capabilities`, each capability citing the Parent or a code ancestor
+where it was implemented and measured, never a technical failure. A refuted
+Parent admits only a different mechanism, under identities other than the ones it
+tested, or a substantive obstacle intervention. A Parent gets one
+`parameter_adjustment`, and a retune never follows a retune. The ticket keeps the
+Parent's result as `continuation_parent`. A `recovery`
+position applies only to a technical failure that left the mechanism untested.
+A first external method or pretrained model records `external_introduction`
+(stable source URLs/model hashes, basis, adaptation issues, current capability,
+discriminating questions, observables, stop conditions and 2-3 reserved
+follow-ups) on its approach. Reservations come out of the window's twenty,
+redeem once per follow-up, return on unstarted cancellation, and release when the
+route ends, its goal completes or the window closes. `remaining` is twenty minus
+`used` and `outstanding` both, so it never contains a held position; a route the
+response releases adds its `outstanding` positions to what the round may spend. Renaming or re-introducing
+never resets them. Round goals need not be framed as bottlenecks. Read
+`docs/exploration-windows.md` for exact fields, counting and boundary handshakes.
+
+Each Child tests one frozen intervention. Technical failure, insufficient
+evidence, no score improvement and a refuted mechanism are separate outcomes and
+never stand in for one another. A refuted intervention ends its prediction, not
+its approach or goal, and not its node's use as a Parent. Retuning numbers after a
+failed result, choosing favorable seeds or tasks, and renaming a refuted hypothesis
+are not new experiments. An approach may record `contingent_followups` (`trigger`,
+`next_mechanism`, `expected_observable`, `stop_condition`): candidates that
+authorize nothing until Search Policy checks them against actual results and plans
+each as a new position. Every `ended` approach or goal needs `stop_basis` with
+`category`, known `evidence_node_ids`, `reason` and `scope`, the reason that
+evidence covers the direction rather than only the interventions tested.
+Categories are `core_mechanism_refuted` (a cited node where the mechanism ran and
+the evidence contradicts it: a refuted result, or a direct-behavior,
+downstream-behavior or contribution counterexample), `hard_constraint_unsatisfiable`,
+`no_supported_adjustment`, and for an approach `goal_completed` (its goal answered
+or achieved). A low score, a technical failure or one Child's falsifier is not a
+stop basis. Suspend or block a waiting route instead.
+
+Stagnation (`no new supported learning or performance progress`) or a recorded
+progress blocker requires `bottleneck_review` before the portfolio: `review_id`,
+optional `path`, `observed_bottleneck` (summary, evidence_node_ids, metrics),
+actual `queries`, `sources` (title, HTTPS url, finding, applicability), and
+`candidate_methods`. Each method gives `method`, matching `source_urls`, the
+paper's specific `required_elements` addressing the bottleneck and one-based
+`portfolio_positions` (empty when deferred). Referenced positions carry matching
+`literature_basis: {review_ref, method}`. The review and basis are frozen onto
+tickets for improve to reuse. Iterate using structured continuation and the shared window, not a literature-specific allowance.
+
+There is no persistent human brief. Derive your direction from the global
+objective and the selected lineage's accumulated evidence, and do not invent
+placeholder guidance. A human steers one round with a Round Injection, which you
+use or decline with a reason.
+
+Active capacity equals the current campaign's Execution Slot count; fill it with
+improve plans under `src/tool/program.md`'s **Round capacity** rule. `allocation_rationale`
+explains each position's evidence and any permitted exception to filling the slots.
+
+An ablation, or a position with `intervention_direction: validate`, answers a
+stated question: separating competing explanations, verifying a retained
+component's contribution, or attributing an interaction. It carries
+`ablation_basis`: `question`, `evidence_gap` (why existing evidence does not answer
+it, with `evidence_node_ids`) and `decision_effect` (which decision its result
+changes). A probe whose every target already has applicable contribution evidence
+on that Parent is refused. When stale contribution evidence exists, a relevant
+ablation/contribution attempt within the window is recommended; choose the batch
+yourself. It is not a per-round quota and never blocks the last positions or an
+early window end. Missing contribution evidence leaves the contribution
+undetermined; it is never declared established to avoid an ablation. A stagnation
+or blocker bottleneck review is likewise recommended, not required.
+
+`oracle_suggestion_batch_size` is set **only** when `open_profile_epoch` is true
+(the first plan of the stage, or the start of an exploration window before any
+position is committed), and only from `[1, 2, 5, 10]`. Inside an epoch it is
+frozen: the Anchor and every Child share it. A different value opens a new epoch
+and requires a fresh three-seed Anchor baseline, which the protocol plans first.
+The portfolio holds at most one position per execution slot; a longer portfolio
+is refused, not truncated.
+
+**May not** change seeds, oracle budgets, the stage, or completed evidence.
+
+### With a published research catalog
+
+Search Policy additionally returns research_updates. It manages persistent goals
+(question or performance), approaches, sources, explicit criteria and scope,
+understanding, obstacles, dependencies and the next distinguishing experiment.
+A dependency must identify the obstacle it removes and how the result changes the
+original next step. Every portfolio item identifies the goal and approach and
+carries the rationale, question, source nodes, conditions, specific mechanisms and
+frozen catalog version. Combination plans name source_node_ids, compatibility,
+known_interactions, predicted_behavior and validation; code inheritance remains
+single-Parent. Success of sources or subgoals never closes a parent goal.
+
+Scientific criteria register `evidence_layer`; completion must use that layer and
+contribution criteria also require `mechanism_ids`, `contribution_scope`
+(component or joint) and nonempty `conditions`. A component criterion names one
+identity. Joint results answer the specified combination question;
+component attribution requires its own evidence. Completion must cite
+a current interpretation, not a superseded interpretation of changed sources.
+Goal revisions preserve prior criteria and reopen the goal. Completion explicitly
+assesses every current criterion with direct source evidence; a scientific answer
+names the evidence layer. Performance requires complete paired measured results
+against the registered Parent and threshold. A counterexample is not a performance
+achievement. Goal and approach changes never reset the lineage's investment.
+
+Dependencies distinguish `relation: requires` from `reference`. A required edge
+names a goal criterion and accepted conclusions in `acceptance`; task admission
+checks the current assessed outcome and its evidence revision. Merely answering
+the prerequisite does not establish the outcome needed by the route. Reference
+edges are informational and do not impose prerequisite gates.
+
+Configuration supplies progress-review conditions, not lifetime action/oracle
+ceilings. Account counters remain reports. At a review point record a reasoned
+continue/validate/alternative/prerequisite/combine/suspend/redirect/blocked decision.
+An empty portfolio may end the window with a sourced `window_end`, including
+candidate comparisons, evidence sufficiency, deferred questions and uncertainty.
+Only human stop_research_in_depth stops the stage.
 
 ## Your brief
 
@@ -307,4 +451,87 @@ Catalog inspection and experimental contribution tests have separate evidence.
 A recommendation to continue does not authorize window admission. If no valid
 route remains, return an empty portfolio with the sourced no_supported_routes
 window_end and close the active approaches. Never choose a lineage, change global
-constraints or stop the campaign; only a human stops Research in Depth."""
+constraints or stop the campaign; only a human stops Research in Depth.
+
+## Rules shared by every research role
+
+<!-- BEGIN src/tool/shared_rules.md: generated by src/tool/sync_agents.py; edit src/tool/shared_rules.md, not this block -->
+Authoritative payload contract for every research role in the Agent-Directed
+Research Graph Protocol. Each section names the role, what it receives, what it
+must return, and what it may never do.
+
+Every payload is validated against a named `$defs` entry in
+`schemas/research_protocol.schema.json`. A decision that fails schema validation
+or cites evidence that does not exist is rejected; it is never partially
+applied. Rejection is not a failure of the campaign — the protocol falls back to
+its deterministic rule and records why.
+
+These bind every role.
+
+1. **The protocol owns evaluation.** Scores, Search Seeds, Confirmation Seeds,
+   oracle budgets, stage profiles, stage quotas, Child caps, shortlist
+   eligibility, and human-only transitions are frozen outside your contract. A
+   decision that restates or changes any of them is rejected.
+2. **Cite real evidence.** Every `node_id` and `cluster_id` you reference must
+   already exist in the evidence view or evidence_index you were given. Indexed
+   artifacts may be read on demand; an excerpt need not inline every legal citation. Inventing an identifier is
+   a rejection, not a rounding error.
+   A `sources` entry is a path to one file inside the run, relative to
+   `runs/RUN_TAG/`, optionally with a `#fragment`. A directory is not evidence:
+   cite `nodes/N/seed-0/trajectories/deco_hop.jsonl`, each file you read, never
+   `nodes/N/seed-0/trajectories`. A path outside the run is rejected, and so is a
+   file that does not exist.
+   **Audit artifacts and pre-publication checks.** Create derived Search audits
+   under `policy/scratch/<ticket>/audit-seed-<N>-<task>.json`; record their task,
+   frozen Search seed and run-relative input files. Use the request's Search
+   panel and cite the underlying trajectory/log files alongside the audit.
+   Existing `seed-<N>-<task>.json` files remain valid inside `policy/scratch/`
+   when N belongs to that panel; preserve already cited files and their hashes.
+   Before atomically publishing a response, validate its exact frozen context
+   with `agents.validate(..., sources_root=<run directory>)`. Every declared
+   evidence path must pass the shared file and Search-seed checks. Analyze's
+   own future archive paths defer only existence, never seed scope.
+   A rejection returns to its author before archive or round-close commitment;
+   correct the unbound response at the same path. Preserve frozen reports and
+   report a genuine provenance gap rather than renaming evidence to evade a check.
+3. **One attributable intervention per Child.** A bundle of unrelated modifications is
+   split into separate experiments. In Development your change is scoped to the
+   active Layer; every other Layer and its declared interface stays frozen.
+   A registered Research in Depth combination may use multiple source findings
+   with one code Parent. It tests the joint intervention, not separate causal
+   contributions of every component.
+   Research in Depth also permits a declared whole-method replacement, including
+   its necessary coordinated changes. The code Parent and lifetime investment
+   stay fixed; the initial lineage method does not restrict scientific direction.
+4. **A Round Injection is advisory for one round.** Record `used`,
+   `partially_used`, or `not_used` with a reason. It never reserves a ticket and
+   never replaces an Anchor.
+5. **Write JSON only.** One object, no Markdown fence, no commentary.
+
+### With a published research catalog
+
+These additions are enabled by publishing a complete catalog. Legacy experiment
+records remain readable and unchanged. See `docs/research-design.md` and
+`docs/research-operations.md` for storage and operations.
+
+Every role receives compact direct evidence, a frozen catalog version and an
+independent history index. Parent intent, the task's registered intent and key
+comparisons are direct inputs; long audit receipts stay in published artifacts.
+Read catalog counterexamples and applicability conditions as well as support.
+Full node/observation records, historical aliases and old catalog versions remain
+addressable. Missing artifacts are gaps, not zero-valued measurements.
+
+### Ticket handoff identity
+
+Per-ticket requests have immutable paths, explicit phases and a binding hash.
+After bind-intent, apply reads the fresh request returned by that command.
+Each bound response is journaled per ticket. Resubmitting the same response
+does not bind it again. A revised plan before formal evaluation is a new,
+traceable revision, and a superseded response cannot be bound again.
+Reports are written to the request's absolute response_path; Analyze and assemble
+use the same resolver, and conflicting staging copies are rejected. Active
+replications read current ticket seeds; Parent evidence resolves the accepted
+archived attempt. Root comparisons have no fabricated Parent. Missing evaluator
+summaries are represented only by trusted execution-failure receipts, with
+unknown scores and oracle consumption left unknown.
+<!-- END src/tool/shared_rules.md -->"""

@@ -1006,10 +1006,11 @@ policy_core/execution.py
     bootstrap, slots, replica queue, Slurm execution, receipts, and recovery
 ```
 
-One agent-contract document contains a section for each role:
+Each role's contract lives in its own agent file, with the rules several roles share written once and copied in:
 
 ```text
-agent_contracts/research_agents.md
+.claude/agents/<role>.md
+src/tool/shared_rules.md, src/tool/ticket_roles.md
 ```
 
 A single JSON Schema uses `$defs` for each payload and keeps cross-payload references in one versioned artifact:

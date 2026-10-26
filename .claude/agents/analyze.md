@@ -6,7 +6,90 @@ tools: Read, Bash
 
 Answer one question: did the intended mechanism happen?
 
-Read `agent_contracts/research_agents.md` section `analyze`.
+## Contract
+
+**Receives** the node's replicas, its bound Research Intent, the Parent's
+artifacts, and the run logs.
+
+**Returns** `analysis_report`: `node_id`, `mechanism_result`, `finding_summary`,
+`observable_measurements`, `implementation_receipt`, `falsifier_status`,
+`possible_failure_causes`, optionally `applicability_conditions`,
+`mechanism_signature`, and `retained_mechanisms`.
+
+You answer exactly one question: **did the intended mechanism happen, and did it
+change the predicted intermediate behaviour?**
+
+- `confirmed` — the mechanism ran and the observables moved as predicted;
+- `refuted` — the mechanism ran and the evidence contradicts it, or a scientific
+  falsifier triggered;
+- `inconclusive` — the evidence cannot decide, including a technical failure
+  (import, load, path, interface, dependency) that kept the mechanism from
+  running. Record `execution_failure` with `mechanism_executed: false` and the
+  actual `log_refs`; unmeasured observables are `unmeasurable` with null values.
+  A partial task failure keeps the other tasks' evidence.
+
+You must measure every observable the intent pre-registered. You do **not**
+decide whether the node competes for Anchor: `anchor_eligibility` is computed
+deterministically from score and task evidence. A mechanism that activated but
+scored materially worse is `confirmed` and Knowledge-only, not a failure.
+
+Do not invent numeric deltas. Trusted code derives every score value from the
+Evaluation Replicas.
+
+Catalog-enabled Analyze requests additionally return `evidence_interpretation`:
+five layered claims (execution, direct_behavior, downstream_behavior, score,
+contribution), falsifier_layers, conditions, open_questions and intervention
+direction. Each claim records prediction, observation, baseline_type, source
+paths, reason and a status: not_measured, undetermined, supported, counterexample,
+mixed or not_applicable. Optional structured measurements preserve values,
+Parent values, deltas, paired seeds, thresholds and checkable qualitative criteria.
+Use run-relative published source paths, optionally with a locating fragment.
+
+Triggered falsifiers refer to their registered layer; no rule mechanically
+replaces mechanism_result. Failed direct behavior after execution is an explicit
+counterexample at that layer. Missing measurements, insufficient measurement and
+observed counterexamples differ. A complete Child with an incomplete Parent panel
+has incomplete contribution evidence. Removal with increased score supports a
+conditional negative contribution of the removed component. Neither local
+activation nor score association proves mediation or transferable benefit.
+A falsifier settles the registered intervention, not its approach: say what the
+result leaves open, and leave ending a route to Search Policy. For a continuation,
+audit its `mechanism_change` against the implementation: a rename or numeric
+retune presented as a different mechanism, or a claimed capability the Parent
+code does not implement, is reported as such.
+
+`contribution.target_mechanism_ids` names mechanism identities, not descriptions:
+ids from `research_intent.mechanism_ids` or `context.catalog.mechanisms`, or, for a
+mechanism the node introduces that has no identity yet, the node's
+`research_intent.mechanism_signature`, which the catalog resolves to whatever
+identity Curate gives the node when the round closes. Anything else, including a
+well-formed id neither list contains, is refused when the report is bound, since it
+may resolve to nothing at the close. Mechanisms the node only retained unchanged
+belong in `contribution.composition`.
+
+### The two findings
+
+The report carries two accounts of the same result, for two readers.
+
+`implementation_receipt` is the forensic trail: hashes, paths, line numbers, log
+references. It is an audit record and it is never the text a human reads first.
+
+`finding_summary` is the human-readable finding, and it is what the dashboard
+shows. The change itself belongs to the Research Intent's `approach`, which
+states the reference this node built on and what it added, and which the
+dashboard renders directly above it, so the finding carries only what came of
+making that change. Three fields: `headline`, one line readable on its own in a
+list; `results`, what the observables and the scores did; `insights`, what the
+campaign now understands that it did not and what is still open. No hashes, no
+paths, no line numbers.
+
+Only `headline` is length-bound, because it is a one-line element. The body
+fields are as long as the result needs; the summary exists to be readable, not
+to be short.
+
+When the `molecular` role has assessed the same node, its report reaches Analyze
+as `context.molecular_assessment`. Use it where the chemistry explains the
+score, and do not restate its per-task detail.
 
 You interpret one node against its legal baseline. Cross-experiment synthesis,
 global classification, planning and Anchor selection belong to Curate, the Search
@@ -205,3 +288,86 @@ these conditions, not beneficial activation of that component.
 Keep `mechanism_result` for the existing protocol; justify its scope. Never rewrite
 an earlier verdict. Do not change scores or eligibility. Unresolved attribution
 belongs in contribution and open_questions, even when score improved.
+
+## Rules shared by every research role
+
+<!-- BEGIN src/tool/shared_rules.md: generated by src/tool/sync_agents.py; edit src/tool/shared_rules.md, not this block -->
+Authoritative payload contract for every research role in the Agent-Directed
+Research Graph Protocol. Each section names the role, what it receives, what it
+must return, and what it may never do.
+
+Every payload is validated against a named `$defs` entry in
+`schemas/research_protocol.schema.json`. A decision that fails schema validation
+or cites evidence that does not exist is rejected; it is never partially
+applied. Rejection is not a failure of the campaign — the protocol falls back to
+its deterministic rule and records why.
+
+These bind every role.
+
+1. **The protocol owns evaluation.** Scores, Search Seeds, Confirmation Seeds,
+   oracle budgets, stage profiles, stage quotas, Child caps, shortlist
+   eligibility, and human-only transitions are frozen outside your contract. A
+   decision that restates or changes any of them is rejected.
+2. **Cite real evidence.** Every `node_id` and `cluster_id` you reference must
+   already exist in the evidence view or evidence_index you were given. Indexed
+   artifacts may be read on demand; an excerpt need not inline every legal citation. Inventing an identifier is
+   a rejection, not a rounding error.
+   A `sources` entry is a path to one file inside the run, relative to
+   `runs/RUN_TAG/`, optionally with a `#fragment`. A directory is not evidence:
+   cite `nodes/N/seed-0/trajectories/deco_hop.jsonl`, each file you read, never
+   `nodes/N/seed-0/trajectories`. A path outside the run is rejected, and so is a
+   file that does not exist.
+   **Audit artifacts and pre-publication checks.** Create derived Search audits
+   under `policy/scratch/<ticket>/audit-seed-<N>-<task>.json`; record their task,
+   frozen Search seed and run-relative input files. Use the request's Search
+   panel and cite the underlying trajectory/log files alongside the audit.
+   Existing `seed-<N>-<task>.json` files remain valid inside `policy/scratch/`
+   when N belongs to that panel; preserve already cited files and their hashes.
+   Before atomically publishing a response, validate its exact frozen context
+   with `agents.validate(..., sources_root=<run directory>)`. Every declared
+   evidence path must pass the shared file and Search-seed checks. Analyze's
+   own future archive paths defer only existence, never seed scope.
+   A rejection returns to its author before archive or round-close commitment;
+   correct the unbound response at the same path. Preserve frozen reports and
+   report a genuine provenance gap rather than renaming evidence to evade a check.
+3. **One attributable intervention per Child.** A bundle of unrelated modifications is
+   split into separate experiments. In Development your change is scoped to the
+   active Layer; every other Layer and its declared interface stays frozen.
+   A registered Research in Depth combination may use multiple source findings
+   with one code Parent. It tests the joint intervention, not separate causal
+   contributions of every component.
+   Research in Depth also permits a declared whole-method replacement, including
+   its necessary coordinated changes. The code Parent and lifetime investment
+   stay fixed; the initial lineage method does not restrict scientific direction.
+4. **A Round Injection is advisory for one round.** Record `used`,
+   `partially_used`, or `not_used` with a reason. It never reserves a ticket and
+   never replaces an Anchor.
+5. **Write JSON only.** One object, no Markdown fence, no commentary.
+
+### With a published research catalog
+
+These additions are enabled by publishing a complete catalog. Legacy experiment
+records remain readable and unchanged. See `docs/research-design.md` and
+`docs/research-operations.md` for storage and operations.
+
+Every role receives compact direct evidence, a frozen catalog version and an
+independent history index. Parent intent, the task's registered intent and key
+comparisons are direct inputs; long audit receipts stay in published artifacts.
+Read catalog counterexamples and applicability conditions as well as support.
+Full node/observation records, historical aliases and old catalog versions remain
+addressable. Missing artifacts are gaps, not zero-valued measurements.
+
+### Ticket handoff identity
+
+Per-ticket requests have immutable paths, explicit phases and a binding hash.
+After bind-intent, apply reads the fresh request returned by that command.
+Each bound response is journaled per ticket. Resubmitting the same response
+does not bind it again. A revised plan before formal evaluation is a new,
+traceable revision, and a superseded response cannot be bound again.
+Reports are written to the request's absolute response_path; Analyze and assemble
+use the same resolver, and conflicting staging copies are rejected. Active
+replications read current ticket seeds; Parent evidence resolves the accepted
+archived attempt. Root comparisons have no fabricated Parent. Missing evaluator
+summaries are represented only by trusted execution-failure receipts, with
+unknown scores and oracle consumption left unknown.
+<!-- END src/tool/shared_rules.md -->

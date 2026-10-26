@@ -18,8 +18,8 @@ scientific decision comes from a research subagent; every rule comes from
 `src/protocol/graph_policy.py`. You schedule work, run subagents, and move files. You
 never choose a parent, a seed, an oracle budget, a batch size, or a stage.
 
-Read `src/tool/contract.md` for the hard protocol and
-`agent_contracts/research_agents.md` for what each subagent must return.
+Read `src/tool/contract.md` for the hard protocol. What each subagent receives
+and must return is stated in its own `.claude/agents/<role>.md`.
 
 ## Startup
 
@@ -230,7 +230,7 @@ proposal is bound. In Research in Depth a plan may return a structured
 ticket, frees its slot and refunds its window position, and the next
 `search_policy` request lists it in `plan_obstacles` for an
 `obstacle_dispositions` decision. The shared rules for draft, improve and debug
-are in `agent_contracts/ticket_roles.md`.
+are in `src/tool/ticket_roles.md`, copied into each of those agent files.
 
 After `bind-intent`, dispatch apply with the fresh immutable `brief` path returned
 by that command. It contains the normalized bound intent; keep the earlier plan

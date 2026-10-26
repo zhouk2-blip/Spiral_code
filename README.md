@@ -53,14 +53,15 @@ src/                     source code
   evaluator/             protected Evaluator: evaluate.py, prepare.py, the oracle-side contracts
   candidate/             Candidate environments, assets, snapshots and the wheelhouse
   dashboard/             live dashboard and the static site export
-  tool/                  what the orchestrator reads: program.md, contract.md, method catalogues
+  tool/                  what the orchestrator and agents read: program.md, contract.md, shared agent rules,
+                         method catalogues; sync_agents.py assembles the agent prompts
 data/                    GuacaMol / PMO benchmark and held-out tasks, the DRD2 oracle model
   guacamol/              corpus written by src/evaluator/prepare.py (git-ignored)
 server/                  MSI / Slurm: submission, bootstrap, slot lifecycle, held-out runs
 gitpush/                 automatic publication: experiment branches, restoration, the site
 config/                  campaign settings and research settings
 docs/                    operating notes, audits; docs/design/ holds the design-process record
-agent_contracts/ schemas/ tests/ .claude/ .codex/
+schemas/ tests/ .claude/ .codex/
 ```
 
 ## Design documents
@@ -71,7 +72,8 @@ agent_contracts/ schemas/ tests/ .claude/ .codex/
 | `docs/design/context.md` | The vocabulary companion to that specification. |
 | `src/tool/contract.md` | The hard benchmark protocol and the `optimize.py` contract. |
 | `src/tool/program.md` | The orchestrator loop that drives one campaign. |
-| `agent_contracts/research_agents.md` | What each research role receives and must return. |
+| `.claude/agents/<role>.md` | Each research role's complete prompt: what it receives, must return and may not do. |
+| `src/tool/shared_rules.md`, `src/tool/ticket_roles.md` | Rules several roles share, copied into their agent files by `src/tool/sync_agents.py`. |
 | `schemas/research_protocol.schema.json` | Every payload, in one versioned artifact. |
 | `runs/RUN_TAG/policy/blueprints/` | Each surviving method's own workflow decomposition, produced by the `blueprint` role. There is no generic workflow document; the Blueprint replaces it. |
 | `src/tool/smiles_method.md`, `src/tool/cross_domain_black_box_methods.md` | Method catalogues the Idea role mines. |
@@ -234,12 +236,16 @@ override the checkout, the repository, the branch and the masthead title.
 
 ```bash
 python3 -m unittest discover -s tests -t . -v
-python3 src/tool/sync_codex_agents.py --check
+python3 src/tool/sync_agents.py --check
 ```
 
-The test tree needs no third-party package. `sync_codex_agents.py` projects
-`.claude/agents/*.md` and `.claude/hooks/guard.py` into `.codex/`; edit the
-`.claude` copies and re-run it.
+The test tree needs no third-party package. Each `.claude/agents/<role>.md` is that
+agent's complete prompt: its contract and working procedure, plus generated
+blocks holding the rules several roles share. Those rules are written once in
+`src/tool/shared_rules.md` (every role) and `src/tool/ticket_roles.md` (draft,
+improve, debug); edit them there, never inside the generated blocks.
+`sync_agents.py` fills the blocks, then projects the agent files and
+`.claude/hooks/guard.py` into `.codex/`.
 
 ## Campaign artifacts
 

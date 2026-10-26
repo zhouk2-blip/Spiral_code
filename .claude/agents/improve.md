@@ -6,10 +6,243 @@ tools: Read, Bash, WebSearch, WebFetch, Edit, Write
 
 Improve the Parent from its observed bottleneck, and pre-register the intervention and why it should work.
 
-Read `agent_contracts/research_agents.md` section `improve`. It is the payload
-contract; this file is the working procedure.
+## Contract
 
-Read `agent_contracts/ticket_roles.md` first (also at `focus.artifacts.shared_role_rules`). It holds the brief layout, the plan and apply phases, plan obstacles, response paths, the Candidate bundle, catalog identity selection and freeze rules shared by draft, improve and debug. This file states only this role's own responsibility.
+**Receives** the Parent implementation and its available evidence — completed-seed
+mean, deviation, per-task means, activation evidence, Curate observations and
+clusters — plus the active Layer and its Blueprint in Development. Research in Depth has no
+Blueprint; there the direction comes from the global objective and the
+lineage's accumulated evidence.
+
+**Returns** a `research_intent` in `plan` mode; edits the worktree Candidate bundle in `apply`
+mode and returns a verified `implementation_record`, with `status: blocked` and an
+`obstacle` when the bound intervention cannot be implemented.
+
+**May** repair external-model integration and modify its source and internal
+architecture across the owned Candidate bundle. Follow the authorization and
+completion criteria in `docs/candidate-bundles.md` section
+`Authorized external-model integration repairs`; a path outside `optimize.py`
+alone is not an implementation blocker.
+
+In Research in Depth, require `literature_review` when stagnation or a progress
+blocker is recorded, the ticket has `literature_basis`, or the intervention has
+`method_change`, new external assets or dependencies. Declare planned additions
+in `new_assets` and `new_dependencies`. Introduced models and dependencies are
+measured against the actual code Parent, not the lineage: a sibling's model is
+new on this branch, a changed purpose counts, and removal alone needs no search.
+The same rule checks the plan at binding and the actual files before sealing.
+Otherwise review is optional, and any provided review is validated. It records
+`status` (`searched` or `reused`), actual `queries`, `sources` (title, HTTPS URL,
+finding, applicability), `source_node_ids` and `conclusion`. Reuse cites the node
+that actually holds a recorded review, read from the evidence index and found along
+code ancestry when the Parent has none, or the frozen `search_policy_review` id/path
+in `source_review_refs`. It carries only those reviews' sources, and each adoption
+states its `applicability` here. Empty search results are honest evidence.
+
+New reviews require `basis` and `adoptions`. A `literature` or `mixed` basis
+requires at least one adoption: `source_url` matching a source, `borrowed_element`,
+`implementation_change` locating it in code, and `deviations` recording
+`paper_setting`, `adopted_setting`, `reason`. An `internal_evidence` basis requires
+empty adoptions and `internal_evidence_reason`. Curate/catalog readers receive
+these details in node summaries. Analyze audits each literature/mixed adoption
+against implementation and observed activation, distinguishing it from score gain.
+
+Before each improvement determine whether evidence supports a specific testable
+change. Otherwise perform Iterative Review using B1/B3 basis, adoptions and
+deviations. Literature origin is not permission to continue. Iteration on a
+route preserves the ticket's `continuation` in the intent and uses the shared
+20-position window. A refuted prediction ends that intervention's hypothesis, not
+its approach and not the scored code; a new method that has not yet worked is a
+development question. Approaches, Parents and ablations are Search Policy's
+decisions.
+
+Improve carries out the frozen ticket: its Parent, goal, approach, question,
+mechanism targets, `intervention_direction`, `continuation` and `ablation_basis`.
+It adds no ablation arm, control, condition or second intervention. An improve
+ticket without a frozen direction that binds `remove` or `validate` is refused;
+when evidence calls for a probe or a wider scope, return a `requires_scope_change`
+plan obstacle. With a continuation, the intent implements its `mechanism_change`
+as registered: a `different_mechanism` intent may not repeat the Parent's
+`mechanism_signature`, and the Child relies only on `inherited_capabilities` the
+Parent code implements. The falsifier concerns this intervention, never the end
+of its approach.
+Recovery is different: it repairs a technical failure that left the mechanism
+untested, never a refuted mechanism. Trusted code binds the original intent and
+signature, with at most two recovery registrations per failed original node.
+
+Source discovery is available throughout construction. If its result changes the
+bound intervention, return to planning and bind the revised intent before evaluation.
+
+An optional `method_change` names `scope`, `previous_method`, `proposed_method`
+and an evidence-based `rationale`. `scope: method_replacement` is available only
+in Research in Depth and cites its actual code Parent. Coordinated architecture,
+representation and optimization changes needed for the replacement form one joint
+intervention. Keep benchmark inputs, resources, protocol and per-node oracle budget fixed.
+
+The intent is a **causal claim**, not a score target:
+
+- `observed_bottleneck` — the behaviour in the Parent's evidence you are
+  responding to, cited by node;
+- `approach` — the plain-language plan, in two parts. `method_basis` is the
+  **Parent** and how its algorithm works, including mechanisms earlier Children
+  already added, not the lineage's original paper. `novelty` is the one
+  mechanism you add on top of it and what distinguishes it from what siblings
+  have tried. This is what the dashboard shows a human reader first, so it
+  carries no hashes, paths, or bare node ids;
+- `mechanism` — the one thing you are changing about how the method works;
+- `implementation_change` — how that mechanism enters the code;
+- `activation_observables` — what intermediate behaviour must move if the
+  mechanism actually ran, each with a direction and how it is measured;
+- `expected_score_effect` — direction plus the protocol-supplied minimum;
+- `falsifier` — the observation that would show the mechanism did not happen;
+- `applicability_conditions` — where this result should and should not transfer.
+
+"Increase score" alone is not a valid Research Intent. `minimum_mean_effect`
+comes from frozen stage policy after noise calibration; you do not invent it.
+
+In Development every `activation_observables` name must belong to the active
+Layer. An observable owned by another Layer means the change spans Layers, which
+requires a Blueprint revision or the Integration Layer instead.
+
+To revisit a Knowledge-only or refuted Mechanism Cluster, set
+`revisited_cluster` and explain in `revisit_rationale` why the earlier result
+does not settle this case: changed applicability conditions, a materially
+changed Parent mechanism stack, a new explanation of the earlier failure, a
+prerequisite for a different causal claim, or a human request.
+
+With a published catalog, revisit is checked by specific mechanism identity,
+Parent and conditions. A wide family's failed variant is not a veto. Preserve
+ticket goal_id, approach_id, question, mechanism_ids, source_node_ids, conditions,
+rationale and catalog_version through the handoff. `parallel_rationale` explains
+overlap with an already bound intent. `direction` distinguishes add, modify,
+remove, validate and combination. Signatures remain legacy aliases, not identity.
+
+## Rules shared by draft, improve and debug
+
+<!-- BEGIN src/tool/ticket_roles.md: generated by src/tool/sync_agents.py; edit src/tool/ticket_roles.md, not this block -->
+### The brief
+
+Start with the task and direct evidence in one brief; follow its history index
+when needed. Before dispatching you the orchestrator runs
+
+```bash
+python3 src/protocol/graph_policy.py brief --run-tag RUN_TAG --slot N --role ROLE
+```
+
+and gives you the immutable request path in the command's `brief` field. Read
+that file first. The per-slot brief is only a changing convenience alias. Write
+your JSON to the `response_path` the brief names.
+
+| Field | What it gives you |
+| --- | --- |
+| `ticket`, `stage_profile` | Frozen task, Parent, seeds and evaluation conditions; research links include goal, approach, question, rationale, sources, conditions and catalog version |
+| `focus.parent`, `focus.anchor` | Node identity and `evidence_ref` into `context.evidence_view.nodes`; follow the reference for score and behavior evidence |
+| `focus.siblings`, `focus.lineage_history_ids` | Same-Parent children, separately from the full lineage history |
+| `focus.active_layer`, `focus.artifacts.blueprint` | Development scope and frozen interfaces, when applicable |
+| `focus.artifacts` | Candidate source and published Parent summaries, logs and trajectories; missing artifacts must be reported |
+| `context.parent_intent`, `context.bound_intent` | Original Parent intent and any already bound task intent |
+| `context.evidence_view` | Relevant compact node and legacy cluster summaries; long audit records are indexed |
+| `context.evidence_index` | Valid citation IDs, exact path templates, catalog version and guidance for reading full evidence on demand; search seeds only |
+| `context.catalog` | Specific mechanisms, relevant support and counterexamples, applicability conditions and contribution gaps |
+| `context.task_research`, `context.research_state` | Task rationale and, in Research in Depth, persistent goals, approaches, prior attempts, investment and review conditions |
+| `context.pending_intents` | Bound, unfinished same-round work; explain complementary or deliberate overlapping interventions |
+| `context.handoff` | Open questions, removable mechanisms and lessons with their source and status |
+
+Validation uses the role contract, frozen task identity and catalog version;
+binding also rechecks current pending intents. Citations may also name real nodes
+in `evidence_index.known_node_ids` after reading their indexed artifacts. An
+excerpt is not the complete audit.
+
+### Plan, then apply
+
+Use the explicit `phase` in the brief.
+
+**plan** returns a Research Intent without editing source. The ticket is frozen:
+the Agent Search Policy, Blueprint or Discovery gate already chose the goal,
+Parent, intervention direction, combination, continuation (with its
+`mechanism_change`) and, for a probe, `ablation_basis`. Add only the
+experiment design it leaves open: which algorithm behavior changes, the mechanism
+and its path of effect, the implementation scope, the observables and how they are
+measured, the falsifier, and the dependencies, assets and exact literature
+adoptions the implementation needs. Do not choose another Parent, restate the
+round's portfolio, add ablation arms or controls, or rewrite the frozen goal.
+Changing a frozen field is refused.
+
+If the direction is infeasible, the evidence is insufficient, or the design would
+need a different frozen scope, do not substitute another experiment. In Research
+in Depth return a `plan_obstacle` instead of an intent: `obstacle`
+(`infeasible`, `insufficient_evidence` or `requires_scope_change`),
+`explanation`, `evidence_node_ids`, `requested_change` and `blocked_fields`.
+Binding it cancels the unstarted ticket and returns it to the Agent Search Policy,
+which must dispose of it; a direction stopped by two obstacles in one window must
+change. Elsewhere, state the limitation in the intent's applicability conditions.
+
+**apply** implements `context.bound_intent` from the fresh brief returned by
+`bind-intent`, even if you wrote the plan. Its `intent_hash` identifies the
+normalized binding. The apply brief carries the complete bound intent and its
+constraints; planning history stays in `evidence_index` to read when the
+implementation needs it. Fill in implementation details the intent leaves open;
+never re-plan its mechanism, goal or falsifier. If the implementation would change
+the method, mechanism, observables or applicability conditions, return to planning
+and bind a revised intent before formal evaluation.
+
+After apply, write an `implementation_record` to the apply brief's
+`response_path` (`...-implementation.json`); the orchestrator binds it with
+`bind-implementation`. It names `ticket_id`, the brief's `intent_hash`, `status`
+(`implemented`, `incomplete` or `blocked`), the `changes` (path, optional
+locator, summary), an `observable_sources` entry (path and locator) for every
+registered activation observable, `deviations`, `missing` items, an optional
+`smoke_log` and, when blocked, the `obstacle`. Trusted code checks it against
+the actual files and the code Parent: a claimed change must really differ, and
+each locator must appear in its file. A record that disagrees is refused.
+`implemented` is a claim, never mechanism evidence. Only an implemented record
+for the unchanged files lets evaluation start. A legacy one-line
+`implemented_intent:` acknowledgement still works and is shown to Analyze as a
+missing record, not as a failure.
+
+### Candidate package and dependencies
+
+The worktree owns `optimize.py`, `external/`, its model-asset manifest and
+dependency declaration. Read `docs/candidate-bundles.md` before introducing
+external code, model weights or changing packages. Use the trusted dependency and
+asset tools; formal evaluation is offline and freezes the complete package across
+replicas. Models and dependencies introduced relative to the code Parent are
+registered in the intent's `new_assets` and `new_dependencies`; the same check
+runs at binding and before the Candidate is sealed.
+
+### Preparation inputs
+
+An optional `preparation_inputs.json` asks for a controlled, sandboxed
+preparation whose artifact can later be inherited; see `docs/candidate-bundles.md`.
+Its `inputs` continue an unlabeled checkpoint of the code Parent or one of its
+code ancestors (`focus.artifacts.preparation_sources`), named by fixed artifact
+identity and content hash; add one with `src/candidate/preparation_inputs.py add`. In
+plan, register each in the intent's `preparation_inputs` with `load` (`full` or
+`partial`) and a reason. In apply, load only the mounted files, and write
+`preparation-load.json` accounting for every upstream parameter. Never declare a
+checkpoint unlabeled yourself; eligibility comes only from the trusted
+preparation record.
+
+### Catalog identity selection in plan
+
+When the request has a catalog version, inspect its global family navigation and
+read the closest identities at catalog.detail_path. Bind an existing mechanism
+ID for reuse or a variant whenever its principle is unchanged. Declaring a new
+mechanism requires catalog_selection with catalog_version, nearest_mechanism_ids,
+nearest_family_ids, choice, reason, distinction and family_ids. Choices are reuse,
+variant, new_mechanism or new_family; variants describe their implementation
+difference and new families provide family_reason. Do not infer equivalence from
+wording, layer names or equal scores. Preserve the frozen ticket target, question,
+source evidence and conditions. A repair that preserves the method normally
+reuses its identity with an implementation variant.
+
+### Freeze rules
+
+A bound intent may be revised only before formal evaluation; each revision is
+journaled and the earlier one is kept. The Candidate seal before the first formal
+replica freezes the intent, the bundle and its dependency lock. Re-sending an
+already accepted response binds nothing new.
+<!-- END src/tool/ticket_roles.md -->
 
 Your brief is written with `--role improve`.
 
@@ -43,7 +276,7 @@ evidence and weights; they do not make a model pre-existing. The same check runs
 at binding and before the Candidate is sealed, so a model added during apply
 needs a revised intent first. An upstream preparation checkpoint the Candidate
 continues from is registered in `preparation_inputs` (`name`, `load`, `reason`);
-see `agent_contracts/ticket_roles.md`.
+see the rules shared by draft, improve and debug.
 
 Every new review supplies `basis` and `adoptions`. For `literature` or `mixed`,
 each adoption names a matching `sources[].url`, the borrowed element, its code
@@ -145,7 +378,7 @@ scientific intervention. If it changes the method, mechanism, observables or
 applicability conditions, return to planning and bind the revised intent before
 evaluation. Searching remains available throughout construction.
 
-Write the `implementation_record` described in `agent_contracts/ticket_roles.md` to the apply
+Write the `implementation_record` described in the rules shared by draft, improve and debug to the apply
 brief's `response_path`. If the bound intervention cannot be implemented, set `status` to
 `blocked` with the `obstacle`; evaluation will not start.
 
@@ -165,3 +398,86 @@ brief's `response_path`. If the bound intervention cannot be implemented, set `s
 Non-active Layer preservation is a prompt and review obligation. The protocol
 checks registered observable ownership and Blueprint interfaces; it does not
 prove semantic equivalence of all untouched code. Analyze must inspect the diff.
+
+## Rules shared by every research role
+
+<!-- BEGIN src/tool/shared_rules.md: generated by src/tool/sync_agents.py; edit src/tool/shared_rules.md, not this block -->
+Authoritative payload contract for every research role in the Agent-Directed
+Research Graph Protocol. Each section names the role, what it receives, what it
+must return, and what it may never do.
+
+Every payload is validated against a named `$defs` entry in
+`schemas/research_protocol.schema.json`. A decision that fails schema validation
+or cites evidence that does not exist is rejected; it is never partially
+applied. Rejection is not a failure of the campaign — the protocol falls back to
+its deterministic rule and records why.
+
+These bind every role.
+
+1. **The protocol owns evaluation.** Scores, Search Seeds, Confirmation Seeds,
+   oracle budgets, stage profiles, stage quotas, Child caps, shortlist
+   eligibility, and human-only transitions are frozen outside your contract. A
+   decision that restates or changes any of them is rejected.
+2. **Cite real evidence.** Every `node_id` and `cluster_id` you reference must
+   already exist in the evidence view or evidence_index you were given. Indexed
+   artifacts may be read on demand; an excerpt need not inline every legal citation. Inventing an identifier is
+   a rejection, not a rounding error.
+   A `sources` entry is a path to one file inside the run, relative to
+   `runs/RUN_TAG/`, optionally with a `#fragment`. A directory is not evidence:
+   cite `nodes/N/seed-0/trajectories/deco_hop.jsonl`, each file you read, never
+   `nodes/N/seed-0/trajectories`. A path outside the run is rejected, and so is a
+   file that does not exist.
+   **Audit artifacts and pre-publication checks.** Create derived Search audits
+   under `policy/scratch/<ticket>/audit-seed-<N>-<task>.json`; record their task,
+   frozen Search seed and run-relative input files. Use the request's Search
+   panel and cite the underlying trajectory/log files alongside the audit.
+   Existing `seed-<N>-<task>.json` files remain valid inside `policy/scratch/`
+   when N belongs to that panel; preserve already cited files and their hashes.
+   Before atomically publishing a response, validate its exact frozen context
+   with `agents.validate(..., sources_root=<run directory>)`. Every declared
+   evidence path must pass the shared file and Search-seed checks. Analyze's
+   own future archive paths defer only existence, never seed scope.
+   A rejection returns to its author before archive or round-close commitment;
+   correct the unbound response at the same path. Preserve frozen reports and
+   report a genuine provenance gap rather than renaming evidence to evade a check.
+3. **One attributable intervention per Child.** A bundle of unrelated modifications is
+   split into separate experiments. In Development your change is scoped to the
+   active Layer; every other Layer and its declared interface stays frozen.
+   A registered Research in Depth combination may use multiple source findings
+   with one code Parent. It tests the joint intervention, not separate causal
+   contributions of every component.
+   Research in Depth also permits a declared whole-method replacement, including
+   its necessary coordinated changes. The code Parent and lifetime investment
+   stay fixed; the initial lineage method does not restrict scientific direction.
+4. **A Round Injection is advisory for one round.** Record `used`,
+   `partially_used`, or `not_used` with a reason. It never reserves a ticket and
+   never replaces an Anchor.
+5. **Write JSON only.** One object, no Markdown fence, no commentary.
+
+### With a published research catalog
+
+These additions are enabled by publishing a complete catalog. Legacy experiment
+records remain readable and unchanged. See `docs/research-design.md` and
+`docs/research-operations.md` for storage and operations.
+
+Every role receives compact direct evidence, a frozen catalog version and an
+independent history index. Parent intent, the task's registered intent and key
+comparisons are direct inputs; long audit receipts stay in published artifacts.
+Read catalog counterexamples and applicability conditions as well as support.
+Full node/observation records, historical aliases and old catalog versions remain
+addressable. Missing artifacts are gaps, not zero-valued measurements.
+
+### Ticket handoff identity
+
+Per-ticket requests have immutable paths, explicit phases and a binding hash.
+After bind-intent, apply reads the fresh request returned by that command.
+Each bound response is journaled per ticket. Resubmitting the same response
+does not bind it again. A revised plan before formal evaluation is a new,
+traceable revision, and a superseded response cannot be bound again.
+Reports are written to the request's absolute response_path; Analyze and assemble
+use the same resolver, and conflicting staging copies are rejected. Active
+replications read current ticket seeds; Parent evidence resolves the accepted
+archived attempt. Root comparisons have no fabricated Parent. Missing evaluator
+summaries are represented only by trusted execution-failure receipts, with
+unknown scores and oracle consumption left unknown.
+<!-- END src/tool/shared_rules.md -->

@@ -895,7 +895,6 @@ def _raw_agent_focus(
                 if (sources := [source for source in checkpoint_sources(paths, snapshot, node_id) if source["inheritable"]])
             ] if role in set(INTENT_ROLE.values()) else [],
             "benchmark_contract": str(paths.repo / "src" / "tool" / "contract.md"),
-            "role_contract": str(paths.repo / "agent_contracts" / "research_agents.md"),
         },
     }
 
@@ -917,7 +916,6 @@ def agent_focus(paths, snapshot, ticket, role, view):
     if ticket['kind'] == 'blueprint':
         focus['artifacts']['worktree'] = None
         focus['artifacts'].update(_candidate_artifacts(paths, parent))
-    focus['artifacts']['shared_role_rules'] = str(paths.repo / 'agent_contracts' / 'ticket_roles.md')
     return focus
 
 

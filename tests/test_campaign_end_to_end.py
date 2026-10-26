@@ -460,7 +460,7 @@ class EndToEndCampaignTest(unittest.TestCase):
             default["context"]["suggestion_batch_size"],
         )
         self.assertIn("nodes", default["context"]["evidence_view"])
-        for key in ("worktree", "candidate_source", "curate_observations", "role_contract"):
+        for key in ("worktree", "candidate_source", "curate_observations", "benchmark_contract"):
             self.assertIn(key, default["focus"]["artifacts"])
         self.assertTrue(Path(default["response_path"]).name.endswith("-draft.json"))
 

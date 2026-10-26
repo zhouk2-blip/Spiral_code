@@ -69,7 +69,6 @@ class DiscoveryAndDevelopmentTest(unittest.TestCase):
         for history in ('pending_intents', 'handoff', 'research_state'):
             self.assertNotIn(history, context)
         self.assertEqual(contexts.compact_focus(apply['focus'], context), apply['focus'], 'compacted exactly once')
-        self.assertTrue(apply['focus']['artifacts']['shared_role_rules'].endswith('agent_contracts/ticket_roles.md'))
 
     def test_compacting_a_compact_focus_changes_nothing(self):
         node = {'node_id': 'n-000000000001', 'parent_id': None, 'aggregate_score': {'macro_mean': 0.5},

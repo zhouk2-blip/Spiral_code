@@ -4,7 +4,7 @@
 is the only authority that may create a Research Ticket, bind a Research Intent,
 record an Evaluation Replica, select an Anchor, or advance a stage. The rules it
 enforces live in `src/protocol/policy_core/`; the payload contracts live in
-`schemas/research_protocol.schema.json` and `agent_contracts/research_agents.md`.
+`schemas/research_protocol.schema.json` and each role's `.claude/agents/<role>.md`.
 
 ## Data
 

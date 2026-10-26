@@ -28,7 +28,7 @@ class GuardTest(unittest.TestCase):
             "src/protocol/graph_policy.py",
             "src/protocol/policy_core/campaign.py",
             "schemas/research_protocol.schema.json",
-            "agent_contracts/research_agents.md",
+            "src/tool/shared_rules.md",
             "tests/test_selection.py",
             "evaluate" + ".py",
             "heldout_tasks.json",
@@ -139,12 +139,12 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(
             CODEX_GUARD.read_text(encoding="utf-8"),
             GUARD.read_text(encoding="utf-8"),
-            "run src/tool/sync_codex_agents.py",
+            "run src/tool/sync_agents.py",
         )
 
     def test_the_projections_are_in_sync(self) -> None:
         done = subprocess.run(
-            [sys.executable, str(REPO_ROOT / "src" / "tool" / "sync_codex_agents.py"), "--check"],
+            [sys.executable, str(REPO_ROOT / "src" / "tool" / "sync_agents.py"), "--check"],
             cwd=REPO_ROOT, text=True, capture_output=True,
         )
         self.assertEqual(done.returncode, 0, done.stderr)

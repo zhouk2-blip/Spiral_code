@@ -1,13 +1,21 @@
 #!/usr/bin/env python3
-"""Project the .claude harness definitions into .codex.
+"""Assemble the research agent prompts and project them into .codex.
 
-`.claude` is the single source of truth: `agents/*.md` become `agents/*.toml`
-and `hooks/guard.py` is copied verbatim. `--check` exits non-zero when a
-projection is stale instead of rewriting it.
+Each `.claude/agents/*.md` is one agent's complete, self-contained prompt. Rules
+several roles share are written once, under `src/tool/`, and copied into every
+agent file that names them between generated markers:
+
+    <!-- BEGIN src/tool/shared_rules.md: generated ... -->
+    <!-- END src/tool/shared_rules.md -->
+
+The assembled `.claude/agents/*.md` then become `.codex/agents/*.toml`, and
+`.claude/hooks/guard.py` is copied verbatim. `--check` exits non-zero when any
+generated text is stale instead of rewriting it.
 """
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -16,6 +24,20 @@ CLAUDE_AGENTS = REPO / ".claude" / "agents"
 CODEX_AGENTS = REPO / ".codex" / "agents"
 CLAUDE_HOOK = REPO / ".claude" / "hooks" / "guard.py"
 CODEX_HOOK = REPO / ".codex" / "hooks" / "guard.py"
+INCLUDE = re.compile(r"(<!-- BEGIN (?P<src>\S+): [^\n]*-->\n).*?(<!-- END (?P=src) -->)", re.S)
+
+
+def assemble(text: str) -> str:
+    """Fill every generated block with the current text of the file it names."""
+    def fill(match: re.Match[str]) -> str:
+        source = REPO / match["src"]
+        if not source.is_file() or not source.resolve().is_relative_to(REPO / "src" / "tool"):
+            raise ValueError(f"generated block names an unknown source: {match['src']}")
+        shared = source.read_text(encoding="utf-8")
+        # Drop the source's own title and maintenance note; the agent file supplies the heading.
+        body = shared.split("\n\n", 2)[2] if shared.startswith("# ") else shared
+        return match.group(1) + body.strip("\n") + "\n" + match.group(3)
+    return INCLUDE.sub(fill, text)
 
 
 def split_front_matter(text: str) -> tuple[dict[str, str], str]:
@@ -73,7 +95,13 @@ def main() -> int:
     CODEX_AGENTS.mkdir(parents=True, exist_ok=True)
     stale: list[str] = []
     for source in sorted(CLAUDE_AGENTS.glob("*.md")):
-        front, body = split_front_matter(source.read_text(encoding="utf-8"))
+        text = source.read_text(encoding="utf-8")
+        assembled = assemble(text)
+        if assembled != text:
+            stale.append(source.name)
+            if not args.check:
+                source.write_text(assembled, encoding="utf-8")
+        front, body = split_front_matter(assembled)
         rendered = render_toml(front, body)
         target = CODEX_AGENTS / f"{source.stem}.toml"
         current = target.read_text(encoding="utf-8") if target.is_file() else None
@@ -94,9 +122,10 @@ def main() -> int:
 
     if args.check:
         if stale:
-            print("stale codex projections: " + ", ".join(stale), file=sys.stderr)
+            print("stale generated agent text: " + ", ".join(stale)
+                  + "; run python3 src/tool/sync_agents.py", file=sys.stderr)
             return 1
-        print("codex projections are in sync")
+        print("agent prompts and codex projections are in sync")
         return 0
     print("regenerated: " + (", ".join(stale) if stale else "nothing"))
     return 0

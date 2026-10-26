@@ -12,7 +12,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 AGENT_DIR = REPO_ROOT / ".claude" / "agents"
-CONTRACTS = REPO_ROOT / "agent_contracts" / "research_agents.md"
+SHARED_RULES = [REPO_ROOT / "src" / "tool" / "shared_rules.md", REPO_ROOT / "src" / "tool" / "ticket_roles.md"]
 REFERENCE = re.compile(r"`([A-Za-z0-9_./-]+\.(?:md|py|json))`")
 
 
@@ -39,7 +39,7 @@ class DocumentReferenceTest(unittest.TestCase):
         return (
             sorted(AGENT_DIR.glob("*.md"))
             + sorted(COMMAND_DIR.glob("*.md"))
-            + [CONTRACTS, REPO_ROOT / "README.md", REPO_ROOT / "src" / "tool" / "program.md",
+            + SHARED_RULES + [REPO_ROOT / "README.md", REPO_ROOT / "src" / "tool" / "program.md",
                REPO_ROOT / "src" / "tool" / "contract.md"]
         )
 
@@ -101,6 +101,25 @@ class DocumentReferenceTest(unittest.TestCase):
         self.assertIn("is an example", blueprint, "the blueprint role must reject a template")
         draft = (AGENT_DIR / "draft.md").read_text(encoding="utf-8")
         self.assertIn("no generic implementation template", draft)
+
+
+
+class AgentPromptTest(unittest.TestCase):
+    """Each agent file is a complete prompt; shared rules reach it as generated blocks."""
+
+    def test_every_agent_carries_the_rules_its_role_shares(self) -> None:
+        agents = sorted(AGENT_DIR.glob("*.md"))
+        self.assertTrue(agents)
+        for path in agents:
+            text = path.read_text(encoding="utf-8")
+            sources = ["src/tool/shared_rules.md"]
+            if path.stem in {"draft", "improve", "debug"}:
+                sources.append("src/tool/ticket_roles.md")
+            for source in sources:
+                self.assertIn(f"<!-- BEGIN {source}:", text, f"{path.name} lacks the {source} block")
+                self.assertIn(f"<!-- END {source} -->", text, f"{path.name} lacks the {source} block")
+            self.assertIn("## Contract", text, f"{path.name} lacks its own contract")
+            self.assertNotIn("agent_contracts/", text, f"{path.name} still points at a separate contract")
 
 
 if __name__ == "__main__":
