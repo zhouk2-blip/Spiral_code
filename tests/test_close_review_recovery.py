@@ -6,7 +6,7 @@ from unittest import mock
 
 from src.protocol import graph_policy
 from src.protocol.policy_core import ProtocolError, agents, contexts, read_json, write_json
-from src.protocol.policy_core.catalog import sha256
+from src.protocol.policy_core import file_sha256
 from src.protocol.policy_core.research import ResearchStore
 from src.protocol.policy_core import reviews, close_recovery, transactions
 from tests import test_research_reviews as fixtures
@@ -31,7 +31,7 @@ class CloseReviewRecoveryTest(unittest.TestCase):
                 'reason': 'Fixture only.'}, 'catalog_review': {
                     'reason': 'Read frozen research evidence.',
                     'base_version': self.store.current()['version'],
-                    'source_hashes': {str(source.relative_to(self.root.parent)): sha256(source)}}}
+                    'source_hashes': {str(source.relative_to(self.root.parent)): file_sha256(source)}}}
 
     def test_context_revision_survives_completed_ticket_accounting(self):
         context = contexts.compact_context('curate', {'new_observations': []},
@@ -48,7 +48,7 @@ class CloseReviewRecoveryTest(unittest.TestCase):
         for name in ['policy/research/L01/CURRENT.json', './policy/research/L01/CURRENT.json', str(pointer)]:
             with self.subTest(source=name):
                 report = self.report(pointer)
-                report['catalog_review']['source_hashes'] = {name: sha256(pointer)}
+                report['catalog_review']['source_hashes'] = {name: file_sha256(pointer)}
                 with self.assertRaisesRegex(agents.AgentContractError, 'immutable research revision'):
                     agents.validate('curate', report, {})
 
@@ -57,7 +57,7 @@ class CloseReviewRecoveryTest(unittest.TestCase):
         immutable = self.research.root / 'versions' / f'{self.version}.json'
         node = self.root / 'nodes/n-bbbbbbbbbbbb.json'
         report['catalog_review']['source_hashes'].update({
-            str(p.relative_to(self.root.parent)): sha256(p) for p in (immutable, node)})
+            str(p.relative_to(self.root.parent)): file_sha256(p) for p in (immutable, node)})
         self.snapshot['active_plan'] = {'round': self.snapshot['round']}
         write_json(self.root / 'snapshot.json', self.snapshot)
         transaction = {'snapshot': self.snapshot, 'curate': report, 'results': [],
@@ -161,7 +161,7 @@ class LegacyCloseIntegrationTest(unittest.TestCase):
                 version = read_json(pointer)['version']
                 immutable = research.root / 'versions' / (version + '.json')
                 result['catalog_review']['source_hashes'] = {
-                    str(p.relative_to(h.paths.run)): sha256(p) for p in (pointer, immutable)}
+                    str(p.relative_to(h.paths.run)): file_sha256(p) for p in (pointer, immutable)}
             return result
 
         # Reproduce a pre-fix accepted Curate response, without weakening the

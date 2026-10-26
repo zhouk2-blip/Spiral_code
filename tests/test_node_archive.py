@@ -6,7 +6,7 @@ from unittest.mock import patch
 from gitpush import node_archive
 from src.protocol.policy_core import ProtocolError, read_json, write_json
 from src.protocol.policy_core.evidence import compute_code_hash, node_id_for
-from src.protocol.policy_core.publication import digest
+from src.protocol.policy_core import file_sha256
 from tests import test_publication as publication_tests
 
 
@@ -111,7 +111,7 @@ class NodeArchiveTest(unittest.TestCase):
         write_json(self.repo / '.slots/slot-0.finalized.json', {
             'run_tag': 'demo', 'slot': 0, 'ticket_id': ticket['ticket_id'], 'node_id': nid,
             'phase': 'artifact_published', 'result_path': str(result_path.relative_to(self.repo)),
-            'result_sha256': digest(result_path)})
+            'result_sha256': file_sha256(result_path)})
         wt = self.repo / '.worktrees/slot-0'
         node_archive.git(self.repo, 'worktree', 'add', '--detach', str(wt), 'agent/root')
         actual_git = node_archive.git
@@ -124,7 +124,7 @@ class NodeArchiveTest(unittest.TestCase):
                 raise ProtocolError('simulated Directory not empty after deregistration')
             return actual_git(repo, *args)
 
-        original = digest(result_path)
+        original = file_sha256(result_path)
         with patch.object(node_archive, 'git', side_effect=interrupted_git), \
              patch.object(node_archive.shutil, 'rmtree', side_effect=OSError('simulated residual cleanup failure')), \
              patch.object(node_archive.graph_policy, 'assemble_command') as assembler, \
@@ -143,7 +143,7 @@ class NodeArchiveTest(unittest.TestCase):
             recorder.assert_not_called()
         self.assertFalse(wt.exists())
         self.assertFalse((self.repo / '.slots/slot-0.finalized.json').exists())
-        self.assertEqual(digest(result_path), original)
+        self.assertEqual(file_sha256(result_path), original)
         self.assertEqual(read_json(self.repo / '.experiment-publish/queue/demo/ticket-debris.json')['attempts'], 0)
 
     def test_cleanup_rejects_symlinks_and_foreign_git_metadata(self):

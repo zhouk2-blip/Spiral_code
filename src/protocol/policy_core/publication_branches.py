@@ -16,7 +16,7 @@ import shutil
 import tempfile
 from urllib.parse import quote
 
-from . import ProtocolError, read_json, write_json
+from . import ProtocolError, file_sha256, read_json, write_json
 from . import publication
 from .evidence import compute_code_hash
 from src.evaluator import candidate_bundle
@@ -69,7 +69,7 @@ def inventory(repo, archive_inventory):
             for ticket in read_json(path, {}).get('tickets', []):
                 tid = ticket['ticket_id']
                 tickets[tid] = ticket
-                evidence[tid].append({'path': str(path.relative_to(repo)), 'sha256': publication.digest(path),
+                evidence[tid].append({'path': str(path.relative_to(repo)), 'sha256': file_sha256(path),
                                       'record': 'tickets/' + tid})
         snapshot = read_json(run / 'policy/snapshot.json', {})
         for tid, ticket in snapshot.get('tickets', {}).items():
@@ -95,7 +95,7 @@ def inventory(repo, archive_inventory):
                 identities[source_tid].add(nid)
                 source_tickets[nid] = source_tid
                 evidence[source_tid].append({'path': str((node / 'source.ref').relative_to(repo)),
-                                              'sha256': publication.digest(node / 'source.ref')})
+                                              'sha256': file_sha256(node / 'source.ref')})
                 # Verify the historical Git object when available, without
                 # requiring the mutable remote branch still to point at it.
                 if not re.fullmatch(r'[0-9a-f]{40,64}', sha):
@@ -112,7 +112,7 @@ def inventory(repo, archive_inventory):
                             raise ProtocolError('historical Git bundle disagrees with archive: ' + item['path'])
                     source_check = 'historical Git source and evaluated archive hash verified'
                 source_provenance[nid] = {'source_ref': ref, 'source_sha': sha,
-                    'source_sha256': publication.digest(node / 'optimize.py'),
+                    'source_sha256': file_sha256(node / 'optimize.py'),
                     'code_hash': result['code_hash'], 'verification': source_check}
             except ProtocolError as exc:
                 gaps[nid] = str(exc)
@@ -129,7 +129,7 @@ def inventory(repo, archive_inventory):
                     continue
                 identities[tid].add(nid)
                 evidence[tid].append({'path': str(result_path.relative_to(repo)),
-                                      'sha256': publication.digest(result_path)})
+                                      'sha256': file_sha256(result_path)})
                 archived = {'ticket_id': tid, 'parent_node_id': saved.get('parent_node_id'),
                     'seeds': saved.get('seeds', []), 'kind': 'draft' if saved.get('role') == 'root' else saved.get('role'),
                     'stage': saved.get('stage'), 'profile_epoch': saved.get('profile_epoch')}
@@ -410,7 +410,7 @@ def validate_branch(export, state):
         for file in history['files']:
             for stored in file['stored']:
                 path = export / 'runs' / state['run_tag'] / 'nodes' / state['node_id'] / 'ticket-history' / stored['path']
-                if path.stat().st_size != stored['size'] or publication.digest(path) != stored['sha256']:
+                if path.stat().st_size != stored['size'] or file_sha256(path) != stored['sha256']:
                     raise ProtocolError('ticket history artifact failed hash verification: ' + str(path))
     readme = _git(export, 'show', commit + ':README.md')
     if re.search(r'[\u4e00-\u9fff]', readme) or '../../README.md' in readme:

@@ -10,11 +10,12 @@ import copy
 from pathlib import Path
 from typing import Any, Mapping
 
-from . import ProtocolError, canonical_hash, finite_float, read_json, utc_now, write_json
-from .catalog import DEFAULTS, CatalogStore, resolve_reference
+from . import ProtocolError, TERMINAL_TICKET_STATES, canonical_hash, finite_float, read_json, utc_now, write_json
+from . import literature
+from .catalog import DEFAULTS, LAYERS, CatalogStore, resolve_reference
 
 
-def evidence_revision(entry: Mapping[str, Any]) -> str:
+def research_revision(entry: Mapping[str, Any]) -> str:
     """Scientific content, independent of catalog names and publication time."""
     contribution = entry.get('contribution')
     if contribution:
@@ -78,7 +79,7 @@ class ResearchStore:
         if account['completed_actions'] - account['last_review_action'] >= self.config['progress_review_interval_actions']:
             reasons.append('scheduled progress review')
         if account['completed_actions'] - max(account['last_progress_action'], account['last_review_action']) >= self.config['stagnation_review_actions']:
-            reasons.append('no new supported learning or performance progress')
+            reasons.append(literature.STAGNATION_REASON)
         return reasons
 
     def update(self, changes: Mapping[str, Any], evidence: Mapping[str, Any], catalog_version: str,
@@ -109,7 +110,7 @@ class ResearchStore:
             if any(c.get('kind') not in {'evidence', 'score'} or not c.get('criterion_id') or not c.get('description') for c in g['criteria']):
                 raise ProtocolError('goal criteria must be explicit')
             if any(c['kind'] == 'evidence' and c.get('evidence_layer') not in
-                   {'execution', 'direct_behavior', 'downstream_behavior', 'score', 'contribution'} for c in g['criteria']):
+                   LAYERS for c in g['criteria']):
                 raise ProtocolError('register the evidence layer each scientific criterion must answer')
             for criterion in g['criteria']:
                 if criterion.get('evidence_layer') == 'contribution':
@@ -182,7 +183,7 @@ class ResearchStore:
             obj['status_reason'] = transition['reason']
             if transition.get('assessment'):
                 obj['assessment'] = copy.deepcopy(transition['assessment'])
-                obj['assessment_sources'] = {nid: evidence_revision(evidence[nid])
+                obj['assessment_sources'] = {nid: research_revision(evidence[nid])
                     for row in transition['assessment'].get('criteria', []) for nid in row.get('source_nodes', [])}
         for ident, gid in completing:
             if goals[gid]['status'] not in {'answered', 'achieved'}:
@@ -211,7 +212,7 @@ class ResearchStore:
                 c.get('status') in {'supported', 'counterexample', 'mixed'}
                 for n in refs for layer, c in evidence[n].get('claims', {}).items() if layer != 'score'):
                 raise ProtocolError('learning progress needs interpreted behavioral evidence')
-            tokens = {canonical_hash({'node_id': nid, 'revision': evidence_revision(evidence[nid])}) for nid in refs}
+            tokens = {canonical_hash({'node_id': nid, 'revision': research_revision(evidence[nid])}) for nid in refs}
             key = canonical_hash(sorted(tokens))
             if key not in seen and tokens - seen_tokens:
                 state['progress'].append({**progress, 'evidence_key': key, 'evidence_tokens': sorted(tokens),
@@ -225,7 +226,7 @@ class ResearchStore:
                 raise ProtocolError('progress review requires a decision and reason')
             state['account']['last_review_action'] = state['account']['completed_actions']
             state['blocker'] = review['reason'] if review['decision'] == 'blocked' else None
-        state['evidence_index'] = {nid: {'source_hash': e.get('source_hash'), 'research_revision': evidence_revision(e),
+        state['evidence_index'] = {nid: {'source_hash': e.get('source_hash'), 'research_revision': research_revision(e),
             'parent_id': e.get('parent_id'), 'mechanism_ids': e.get('mechanism_ids', []),
             'contribution_identity_ambiguous': (e.get('contribution') or {}).get('target_identity_unresolved', False)}
             for nid, e in evidence.items()}
@@ -304,7 +305,7 @@ class ResearchStore:
                 raise ProtocolError('scientific answer requires an explicit evidence conclusion')
             else:
                 layer = row.get('evidence_layer')
-                if layer not in {'execution', 'direct_behavior', 'downstream_behavior', 'contribution', 'score'}:
+                if layer not in LAYERS:
                     raise ProtocolError('scientific answer must identify its evidence layer')
                 if layer != criterion['evidence_layer']:
                     raise ProtocolError('completion evidence layer differs from the registered criterion')
@@ -433,7 +434,7 @@ class ResearchStore:
         state = self.load()
         for tid, experiment in state['experiments'].items():
             ticket = tickets.get(tid, {})
-            if experiment['status'] != 'admitted' or ticket.get('status') not in {'completed', 'failed', 'cancelled'}:
+            if experiment['status'] != 'admitted' or ticket.get('status') not in TERMINAL_TICKET_STATES:
                 continue
             node = nodes.get(ticket.get('node_id'), {})
             # Missing receipts cannot refund consumed capacity after a failure.

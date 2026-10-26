@@ -13,9 +13,10 @@ from pathlib import Path
 
 REPO=Path(__file__).resolve().parents[1]
 if str(REPO) not in sys.path:sys.path.insert(0,str(REPO))
-from src.protocol.policy_core import ProtocolError,read_json,write_json
+from src.protocol.policy_core import ProtocolError,file_sha256,read_json,write_json
 from src.protocol.policy_core import publication
 from src.protocol.policy_core import publication_branches as branches
+from src.protocol.policy_core import publication_queue
 
 COMMIT_BYTES=175*1024*1024
 LARGE_COMMIT_BYTES=256*1024*1024
@@ -210,7 +211,7 @@ def verify(export,work,repo,selected_nodes=None):
             for entry in manifest['files']:
                 for stored in entry['stored']:
                     path=node/stored['path']
-                    if path.stat().st_size!=stored['size'] or publication.digest(path)!=stored['sha256']:
+                    if path.stat().st_size!=stored['size'] or file_sha256(path)!=stored['sha256']:
                         raise ProtocolError('published artifact verification failed: '+str(path))
                     if path.stat().st_size>=publication.MAX_FILE_BYTES:raise ProtocolError('GitHub file limit exceeded')
                     files+=1;size+=stored['size']
@@ -363,14 +364,13 @@ def main(argv=None):
     parser.add_argument('--replace',action='store_true',help='Explicitly replace a divergent experiments branch, using a lease.')
     parser.add_argument('command',choices=['preview','build','push','publish','verify','retry','queue-status','verify-remote'])
     args=parser.parse_args(argv);args.repo=args.repo.resolve()
-    work=(args.work_dir or args.repo/'.experiment-publish').resolve()
+    work=(args.work_dir or args.repo/publication_queue.WORK_DIR).resolve()
     if work==args.repo or work.is_relative_to(args.repo/'runs') or not work.is_relative_to(args.repo):
         raise ProtocolError('publication work-dir must be a separate directory inside the repo, outside runs')
     if args.workers<1:raise ProtocolError('workers must be positive')
     if args.command=='preview':
         print(json.dumps(branches.inventory(args.repo,publication.inventory(args.repo,args.run_tag)),indent=2));return 0
     if args.command in {'retry','queue-status'}:
-        from src.protocol.policy_core import publication_queue
         result=publication_queue.retry(args.repo,work,args) if args.command=='retry' else publication_queue.status(work)
         print(json.dumps(result,indent=2));return 1 if result.get('pending') else 0
     work.mkdir(parents=True,exist_ok=True)

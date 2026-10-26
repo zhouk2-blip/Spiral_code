@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from gitpush import publish_experiments as publisher, restore_experiments
-from src.protocol.policy_core import ProtocolError, read_json, write_json
+from src.protocol.policy_core import ProtocolError, file_sha256, read_json, write_json
 from src.protocol.policy_core import publication, publication_branches as branches, publication_queue as queue
 from tests import test_publication
 
@@ -70,7 +70,7 @@ class ExperimentBranchesTest(unittest.TestCase):
         write_json(node / 'analysis.json', analysis)
         publisher.git(self.repo, 'push', 'origin', 'HEAD:refs/heads/node/demo/r0002-00-improve-L01')
         publisher.git(self.repo, 'push', 'origin', 'HEAD:refs/heads/agent/root')
-        original = {p: publication.digest(p) for p in self.run.rglob('*') if p.is_file()}
+        original = {p: file_sha256(p) for p in self.run.rglob('*') if p.is_file()}
         mapping, prepared = self.ready()
         export = self.work / 'repository'
         pushed = publisher.push_branches(export, self.work, prepared)
@@ -99,7 +99,7 @@ class ExperimentBranchesTest(unittest.TestCase):
         verified = branches.verify_remote(export, self.work, 'origin', self.repo)
         self.assertEqual(verified['verified_branches'], 2)
         self.assertFalse(verified['framework_has_runs'])
-        self.assertEqual(original, {p: publication.digest(p) for p in original})
+        self.assertEqual(original, {p: file_sha256(p) for p in original})
 
     def test_failed_push_keeps_lease_and_rejects_concurrent_remote_change(self):
         self.mapped_archive()

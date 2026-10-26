@@ -26,8 +26,10 @@ __all__ = [
     "PROTOCOL_VERSION",
     "ProtocolError",
     "SCHEMA_PATH",
+    "TERMINAL_TICKET_STATES",
     "append_jsonl",
     "canonical_hash",
+    "file_sha256",
     "finite_float",
     "read_json",
     "read_jsonl",
@@ -35,6 +37,10 @@ __all__ = [
     "validate_payload",
     "write_json",
 ]
+
+
+#: Ticket statuses after which a ticket never runs again.
+TERMINAL_TICKET_STATES = frozenset({"completed", "failed", "cancelled"})
 
 
 class ProtocolError(ValueError):
@@ -50,6 +56,15 @@ def canonical_hash(value: Any) -> str:
         value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     ).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
+
+
+def file_sha256(path: Path) -> str:
+    """SHA-256 of a file's bytes, read in 1 MiB blocks."""
+    value = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            value.update(block)
+    return value.hexdigest()
 
 
 def finite_float(value: Any) -> float | None:

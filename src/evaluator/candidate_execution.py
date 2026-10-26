@@ -437,7 +437,7 @@ def validate_candidate_program(
         path = package_manifest.resolve()
         if not path.is_file():
             raise CandidatePolicyViolation("Candidate package manifest is missing")
-        package_manifest_sha256.append(_sha256_file(path))
+        package_manifest_sha256.append(candidate_bundle.file_digest(path))
 
     return {
         "entrypoint": entrypoint.name,
@@ -565,7 +565,7 @@ class _Sandbox:
         self._read_only: list[tuple[Path, dict[str, Any]]] = [
             (path, {"kind": "interpreter"}) for path in _interpreter_paths(program.python_executable)]
         self._read_only.append((self._bundle, {
-            "kind": "candidate_bundle", "source_sha256": _sha256_file(program.entrypoint),
+            "kind": "candidate_bundle", "source_sha256": candidate_bundle.file_digest(program.entrypoint),
             "bundle_sha256": hashlib.sha256(candidate_bundle.canonical_bytes(bundle)).hexdigest()}))
         records = {asset["name"]: asset["sha256"] for asset in candidate_bundle.read_assets(program.entrypoint)}
         for name, path in sorted(assets.items()):
@@ -675,14 +675,6 @@ def _candidate_settings(device: str, scratch_dir: Path, assets: dict[str, str]) 
     if device == "cpu":
         env["CUDA_VISIBLE_DEVICES"] = ""
     return env
-
-
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _scratch_summary(scratch_dir: Path, objective: str) -> dict[str, Any]:

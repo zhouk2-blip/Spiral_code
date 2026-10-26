@@ -17,7 +17,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from . import ProtocolError, canonical_hash, read_json, write_json
+from . import ProtocolError, TERMINAL_TICKET_STATES, canonical_hash, file_sha256, read_json, write_json
 from .catalog import comparison
 from .evidence import compute_code_hash
 from src.evaluator import candidate_bundle
@@ -35,14 +35,6 @@ GENERATED = {'README.md', 'FILES.md', 'publication.json', 'source-map.json', 'co
 
 def run_settings(run):
     return read_json(run / 'policy/settings.json') or read_json(run / 'policy/snapshot.json', {}).get('settings', {})
-
-
-def digest(path: Path) -> str:
-    value = hashlib.sha256()
-    with path.open('rb') as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b''):
-            value.update(block)
-    return value.hexdigest()
 
 
 def fingerprint(path: Path) -> dict[str, int]:
@@ -86,7 +78,7 @@ def inventory(repo: Path, run_tags: list[str] | None = None) -> dict[str, Any]:
         snapshot = read_json(run / 'policy/snapshot.json', {})
         rows, skipped = [], []
         active = [t for t in snapshot.get('tickets', {}).values()
-                  if t.get('status') not in {'completed', 'failed', 'cancelled'}]
+                  if t.get('status') not in TERMINAL_TICKET_STATES]
         for node in sorted((run / 'nodes').glob('n-*')):
             if not node.is_dir() or node.is_symlink():
                 continue
@@ -400,7 +392,7 @@ def copy_artifact(source: Path, root: Path, relative: str, *, compress_at=COMPRE
                 stored.append({'path':str(part.relative_to(root)),'size':len(block),'sha256':hashlib.sha256(block).hexdigest()})
         target.unlink()
     else:
-        stored.append({'path':stored_name,'size':target.stat().st_size,'sha256':digest(target)})
+        stored.append({'path':stored_name,'size':target.stat().st_size,'sha256':file_sha256(target)})
     return {'path':relative,'size':before['size'],'sha256':hasher.hexdigest(),
             'encoding':'gzip' if compressed else 'identity','stored':stored}, before
 
@@ -419,7 +411,7 @@ def build_node(repo: Path, row: dict, export: Path, cache: Path, *, refresh_docs
     settings_file = run/'policy/settings.json'
     dependencies += [settings_file if settings_file.exists() else run/'policy/snapshot.json']
     stamps = {str(p.relative_to(repo)):fingerprint(p) for p in files+dependencies if p.is_file()}
-    generator = digest(Path(__file__))
+    generator = file_sha256(Path(__file__))
     state_file = cache/'nodes'/row['run_tag']/(row['node_id']+'.json')
     previous = read_json(state_file,{})
     destination = export/'runs'/row['run_tag']/'nodes'/row['node_id']

@@ -8,9 +8,11 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import ProtocolError, read_json, write_json
-from .publication import digest
+from . import ProtocolError, file_sha256, read_json, write_json
 from .publication_branches import branch_name
+
+#: Local working area for experiment publication: export clone, queue, locks.
+WORK_DIR = '.experiment-publish'
 
 
 @contextmanager
@@ -23,11 +25,11 @@ def queue_lock(work):
 
 def enqueue(repo, run_tag, ticket_id, node_id, result_path):
     branch_name(run_tag, ticket_id)
-    work = repo / '.experiment-publish'
+    work = repo / WORK_DIR
     path = work / 'queue' / run_tag / (ticket_id + '.json')
     with queue_lock(work):
         previous = read_json(path, {})
-        result_hash = digest(result_path)
+        result_hash = file_sha256(result_path)
         if previous.get('result_sha256') == result_hash and previous.get('node_id') == node_id:
             return previous
         if previous:
@@ -46,7 +48,7 @@ def launch(repo):
     when their parent command exits. An interrupted worker leaves its durable
     publishing/pending job available to retry without evaluating again.
     """
-    work = repo / '.experiment-publish'
+    work = repo / WORK_DIR
     script = repo / 'gitpush/publish_experiments.py'
     if not script.is_file():
         return {'launched': False, 'reason': 'publisher script unavailable; durable job remains pending'}
@@ -94,7 +96,7 @@ def retry(repo, work, args):
                     job.update(status='publishing', attempts=job.get('attempts', 0) + 1)
                     write_json(path, job)
                 try:
-                    if digest(repo / job['result_path']) != job['result_sha256']:
+                    if file_sha256(repo / job['result_path']) != job['result_sha256']:
                         raise ProtocolError('queued durable result changed')
                     selected = copy.copy(args)
                     selected.run_tag = [job['run_tag']]

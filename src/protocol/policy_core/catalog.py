@@ -9,16 +9,19 @@ from __future__ import annotations
 import copy
 import contextlib
 import fcntl
-import hashlib
 import statistics
 from pathlib import Path
 from typing import Any, Mapping
 
-from . import ProtocolError, canonical_hash, finite_float, read_json, utc_now, write_json, validate_payload
+from . import (ProtocolError, TERMINAL_TICKET_STATES, canonical_hash, file_sha256, finite_float,
+               read_json, utc_now, validate_payload, write_json)
 from . import catalog_maintenance as maintenance
+from .catalog_maintenance import resolve_reference  # noqa: F401  (part of the catalog API)
 from . import knowledge
 
 LAYERS = ('execution', 'direct_behavior', 'downstream_behavior', 'score', 'contribution')
+#: The ledger files a catalog release is built from, relative to the policy directory.
+LEDGER_PATTERNS = ('nodes/n-*.json', 'replicas/*/seed-*.json', 'curate/observations/n-*.json', 'curate/clusters/c-*.json')
 STATUSES = {'not_measured', 'undetermined', 'supported', 'counterexample', 'mixed', 'not_applicable'}
 DIRECTIONS = {'add', 'modify', 'remove', 'validate', 'combination', 'root', 'unknown'}
 #: What an evidence revision covered until 2026-10-02, when candidate bundles were added.
@@ -94,14 +97,6 @@ def publication_lock(policy: Path):
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open('rb') as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b''):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def excerpt(value: Any, limit: int = 1200) -> Any:
     if isinstance(value, str) and len(value) > limit:
         return value[:limit] + ' … [full text in source]'
@@ -162,7 +157,7 @@ def comparison(node: Mapping[str, Any], replicas: Mapping[str, Any],
 def safe_boundary(snapshot: Mapping[str, Any]) -> bool:
     return (not snapshot.get('pending_anchor_selection') and not snapshot.get('slot_reservations')
             and (snapshot.get('active_plan') or {}).get('round', snapshot.get('round', 0)) <= snapshot.get('round', 0)
-            and all(t.get('status') in {'completed', 'failed', 'cancelled'}
+            and all(t.get('status') in TERMINAL_TICKET_STATES
                     for t in snapshot.get('tickets', {}).values()))
 
 
@@ -170,6 +165,10 @@ class CatalogStore:
     def __init__(self, policy: Path):
         self.policy = Path(policy).resolve()
         self.root = self.policy / 'catalog'
+
+    def round_path(self, round_number: int) -> Path:
+        """The catalog version pinned when a round closed."""
+        return self.root / 'rounds' / f'round-{round_number:04d}.json'
 
     def current(self) -> dict[str, Any] | None:
         pointer = read_json(self.root / 'CURRENT.json')
@@ -185,14 +184,16 @@ class CatalogStore:
         self.validate(release)
         return release
 
+    def _ledger_files(self) -> list[Path]:
+        return [self.policy / 'snapshot.json', *(path for pattern in LEDGER_PATTERNS
+                                                 for path in self.policy.glob(pattern))]
+
     def build(self, review: Mapping[str, Any] | None = None) -> dict[str, Any]:
         """Read the whole ledger, including failed nodes; infer no semantic equivalence."""
         # Check every parsed ledger source again at the end; a concurrent record
         # must cause a retry, never a release combining two source revisions.
-        initial_paths = [self.policy / 'snapshot.json']
-        for pattern in ('nodes/n-*.json', 'replicas/*/seed-*.json', 'curate/observations/n-*.json', 'curate/clusters/c-*.json'):
-            initial_paths.extend(self.policy.glob(pattern))
-        initial_hashes = {p: sha256(p) for p in initial_paths if p.is_file()}
+        initial_paths = self._ledger_files()
+        initial_hashes = {p: file_sha256(p) for p in initial_paths if p.is_file()}
         snapshot = read_json(self.policy / 'snapshot.json')
         if not snapshot:
             raise ProtocolError('catalog requires an existing campaign')
@@ -210,9 +211,7 @@ class CatalogStore:
         replicas = {nid: {str(seed): read_json(self.policy / 'replicas' / nid / f'seed-{seed}.json')
                           for seed in search if (self.policy / 'replicas' / nid / f'seed-{seed}.json').is_file()}
                     for nid in nodes}
-        source_paths = [self.policy / 'snapshot.json']
-        for glob in ('nodes/n-*.json', 'replicas/*/seed-*.json', 'curate/observations/n-*.json', 'curate/clusters/c-*.json'):
-            source_paths.extend(self.policy.glob(glob))
+        source_paths = self._ledger_files()
         # Source manifests contain search replicas only. Confirmation data never enters a catalog.
         source_paths = [p for p in source_paths if '/replicas/' not in str(p)
                         or p.stem in {f'seed-{seed}' for seed in search}]
@@ -224,14 +223,14 @@ class CatalogStore:
             lock = self.policy.parent / 'nodes' / nid / 'requirements.lock'
             if lock.is_file():
                 source_paths.append(lock)
-                digest = sha256(lock)
+                digest = file_sha256(lock)
                 for replica in replicas[nid].values():
                     replica['environment_lock_hash'] = digest
-        manifest = {str(p.relative_to(self.policy.parent)): sha256(p) for p in sorted(set(source_paths))}
+        manifest = {str(p.relative_to(self.policy.parent)): file_sha256(p) for p in sorted(set(source_paths))}
         for relative, expected in review.get('source_hashes', {}).items():
             path = (self.policy.parent / relative.split('#', 1)[0]).resolve()
             if (not path.is_relative_to(self.policy.parent) or not path.is_file()
-                or sha256(path) != expected):
+                or file_sha256(path) != expected):
                 raise ProtocolError('review source changed; reinterpret before applying the saved review: ' + relative)
         mechanisms = copy.deepcopy((previous or {}).get('mechanisms', {}))
         families = copy.deepcopy((previous or {}).get('families', {}))
@@ -471,14 +470,11 @@ class CatalogStore:
                 raise ProtocolError(f'missing or external catalog source {source}')
             check_search_source(path, self.policy, search)
             if relative not in manifest:
-                manifest[relative] = sha256(path)
+                manifest[relative] = file_sha256(path)
         for path, digest in initial_hashes.items():
-            if not path.is_file() or sha256(path) != digest:
+            if not path.is_file() or file_sha256(path) != digest:
                 raise LedgerChanged('ledger changed during catalog build; retry at a safe boundary')
-        final_paths = {self.policy / 'snapshot.json'}
-        for pattern in ('nodes/n-*.json', 'replicas/*/seed-*.json', 'curate/observations/n-*.json', 'curate/clusters/c-*.json'):
-            final_paths.update(self.policy.glob(pattern))
-        if final_paths != set(initial_paths):
+        if set(self._ledger_files()) != set(initial_paths):
             raise LedgerChanged('ledger file set changed during catalog build; retry at a safe boundary')
         release['version'] = 'v-' + canonical_hash(release)[:24]
         self.validate(release)
@@ -579,7 +575,7 @@ class CatalogStore:
         if not rollback:
             for relative, digest in release['source_manifest'].items():
                 path = self.policy.parent / relative
-                if not path.exists() or sha256(path) != digest:
+                if not path.exists() or file_sha256(path) != digest:
                     raise ProtocolError('catalog sources changed after build; rebuild before publishing')
         old = read_json(self.root / 'CURRENT.json', {})
         pointer = {'version': version, 'previous_version': old.get('version'), 'published_at': utc_now(), 'rollback': rollback}
@@ -593,16 +589,6 @@ class CatalogStore:
         if not release:
             return []
         return resolve_reference(release, reference)
-
-
-def resolve_reference(release: Mapping[str, Any], reference: str, seen=()) -> list[str]:
-    if reference in seen:
-        raise ProtocolError('catalog identity mapping cycle')
-    targets = release.get('mappings', {}).get(reference)
-    if targets is None or targets == [reference]:
-        return [reference] if reference in release['mechanisms'] else []
-    return sorted({mid for target in targets for mid in
-                   ([target] if target == reference else resolve_reference(release, target, (*seen, reference)))})
 
 
 def contribution_status(release: Mapping[str, Any], mechanism_id: str, anchor_id: str,

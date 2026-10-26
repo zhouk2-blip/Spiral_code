@@ -29,9 +29,11 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from src.protocol.policy_core import (  # noqa: E402
+    TERMINAL_TICKET_STATES,
     ProtocolError,
     append_jsonl,
     canonical_hash,
+    file_sha256,
     read_json,
     utc_now,
     validate_payload,
@@ -246,7 +248,7 @@ def plan_command(paths: Paths) -> dict[str, Any]:
 
 def _plan_locked(paths, answered):
     snapshot = load_snapshot(paths)
-    if any(t.get('status') not in campaign.TERMINAL_TICKET_STATES for t in snapshot['tickets'].values()):
+    if any(t.get('status') not in TERMINAL_TICKET_STATES for t in snapshot['tickets'].values()):
         existing = read_json(paths.plans / f"round-{snapshot['active_plan']['round']:04d}.json")
         if existing:
             return existing
@@ -592,7 +594,7 @@ def agent_context(paths, snapshot, ticket, role, ledger, view, *, node_id=None):
         parent_lock = paths.run / 'nodes' / str(parent_id) / 'requirements.lock'
         if parent_lock.is_file():
             for replica in parent_replicas.values():
-                replica['environment_lock_hash'] = catalog.sha256(parent_lock)
+                replica['environment_lock_hash'] = file_sha256(parent_lock)
         replicas = {}
         slot = ticket.get('slot')
         if slot is not None:
@@ -608,7 +610,7 @@ def agent_context(paths, snapshot, ticket, role, ledger, view, *, node_id=None):
                     if replica:
                         replicas[str(seed)] = replica
                         if (staging / 'requirements.lock').is_file():
-                            replica['environment_lock_hash'] = catalog.sha256(staging / 'requirements.lock')
+                            replica['environment_lock_hash'] = file_sha256(staging / 'requirements.lock')
         result['comparison'] = catalog.comparison({'parent_id': parent_id}, replicas, parent_replicas,
             snapshot['settings']['search_seeds'], snapshot['settings']['minimum_mean_effect_by_stage'][ticket['stage']])
         if reused_node(ticket):
@@ -621,7 +623,7 @@ def agent_context(paths, snapshot, ticket, role, ledger, view, *, node_id=None):
                 lock = paths.run / 'nodes' / code_parent / 'requirements.lock'
                 if lock.is_file():
                     for replica in original_replicas.values():
-                        replica['environment_lock_hash'] = catalog.sha256(lock)
+                        replica['environment_lock_hash'] = file_sha256(lock)
                 result['code_parent_comparison'] = catalog.comparison({'parent_id': code_parent},
                     {**parent_replicas, **replicas}, original_replicas, snapshot['settings']['search_seeds'],
                     snapshot['settings']['minimum_mean_effect_by_stage'][ticket['stage']])
@@ -917,7 +919,7 @@ def agent_focus(paths, snapshot, ticket, role, view):
                                if view['nodes'][nid].get('parent_id') == parent
                                and nid not in {parent, node_id}) if parent else []
     # After publication prefer immutable node artifacts over recycled slot paths.
-    if ticket.get('status') in campaign.TERMINAL_TICKET_STATES and node_id and (paths.run / 'nodes' / node_id).is_dir():
+    if ticket.get('status') in TERMINAL_TICKET_STATES and node_id and (paths.run / 'nodes' / node_id).is_dir():
         focus['artifacts']['candidate_source'] = _node_file(paths, node_id, 'optimize.py')
         focus['artifacts']['candidate_directory'] = _node_dir(paths, node_id)
         focus['artifacts']['candidate_assets'] = _node_file(paths, node_id, 'assets.json')
@@ -1165,7 +1167,7 @@ def pending_transactions(paths: Paths, snapshot: Mapping[str, Any]) -> list[dict
         record = read_json(marker) or {}
         if record.get('run_tag') == paths.run_tag:
             ticket = snapshot['tickets'].get(record.get('ticket_id'), {})
-            recorded = ticket.get('status') in campaign.TERMINAL_TICKET_STATES and ticket.get('node_id') == record.get('node_id')
+            recorded = ticket.get('status') in TERMINAL_TICKET_STATES and ticket.get('node_id') == record.get('node_id')
             unfinished.append({'kind': 'finalization', 'slot': record.get('slot'), 'ticket_id': record.get('ticket_id'),
                                'phase': record.get('phase'),
                                'state': handoffs.COMMITTED if recorded else handoffs.ACCEPTED, 'path': str(marker)})
@@ -1175,7 +1177,7 @@ def pending_transactions(paths: Paths, snapshot: Mapping[str, Any]) -> list[dict
 def _next_request(paths, snapshot, ticket_id, role):
     """Write the fresh request of the next phase while its ticket holds a slot."""
     ticket = snapshot['tickets'][ticket_id]
-    if ticket.get('status') in campaign.TERMINAL_TICKET_STATES or ticket.get('slot') is None:
+    if ticket.get('status') in TERMINAL_TICKET_STATES or ticket.get('slot') is None:
         return None
     return _write_brief(paths, snapshot, handoffs.reservation(paths, snapshot, int(ticket['slot'])), role)
 
@@ -1585,7 +1587,7 @@ class ImplementationHandoff(Handoff):
     def follow_up(self, paths, snapshot, ticket_id, record):
         ticket = snapshot['tickets'][ticket_id]
         staging = handoffs.staging(paths, ticket)
-        if staging is not None and ticket.get('status') not in campaign.TERMINAL_TICKET_STATES:
+        if staging is not None and ticket.get('status') not in TERMINAL_TICKET_STATES:
             write_json(staging / 'implementation.json', record['envelope'])
             if not handoffs.formal_evaluation_started(paths, ticket):
                 # A smoke run validated the files before this record; the next must validate these.
@@ -1730,7 +1732,7 @@ def record_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, 
         result_hash = canonical_hash(result)
         receipt_path = paths.root / 'recordings' / f'{ticket_id}.json'
         prior = read_json(receipt_path)
-        if ticket.get('status') in campaign.TERMINAL_TICKET_STATES:
+        if ticket.get('status') in TERMINAL_TICKET_STATES:
             if prior and prior['result_hash'] == result_hash and prior.get('outcome'):
                 return {**prior['outcome'], 'already_recorded': True}
             raise ProtocolError('completed ticket cannot accept a different or unverified result')

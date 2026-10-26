@@ -5,14 +5,13 @@ import copy
 import math
 import statistics
 
-from . import ProtocolError, finite_float
+from . import ProtocolError, TERMINAL_TICKET_STATES, finite_float
 
 WINDOW_LIMIT = 20
 RECOVERY_LIMIT = 2
 #: Plan obstacles one direction (Parent and approach, or objective) may return per window.
 OBSTACLE_LIMIT = 2
 COUNTED_KINDS = {'improve', 'ablation'}
-TERMINAL = {'completed', 'failed', 'cancelled'}
 
 
 def selected_lineage(snapshot):
@@ -145,7 +144,7 @@ def context(snapshot, view, lineage_id):
     window['node_ids'] = sorted({entry['node_id'] for entry in window['tickets'].values()
                                 if entry.get('node_id') and entry['kind'] in COUNTED_KINDS | {'recovery'}})
     window['pending_ticket_ids'] = sorted(identity for identity, entry in window['tickets'].items()
-                                          if entry['status'] not in TERMINAL)
+                                          if entry['status'] not in TERMINAL_TICKET_STATES)
     window['ablation_satisfied'] = ablation_satisfied(window, view)
     return window
 
@@ -413,7 +412,7 @@ def require_settled(snapshot, view):
     window = selected_lineage(snapshot)['exploration_window']
     sync_tickets(snapshot)
     for entry in window['tickets'].values():
-        if entry['status'] not in TERMINAL:
+        if entry['status'] not in TERMINAL_TICKET_STATES:
             raise ProtocolError('window cannot end while registered tickets are unfinished')
         if entry['status'] == 'completed' and entry['kind'] in COUNTED_KINDS | {'recovery'}:
             node = view['nodes'].get(entry.get('node_id')) or {}

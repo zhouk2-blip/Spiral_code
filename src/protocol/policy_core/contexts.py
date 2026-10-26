@@ -5,7 +5,7 @@ import copy
 from pathlib import Path
 from typing import Any, Mapping
 
-from . import canonical_hash, read_json
+from . import TERMINAL_TICKET_STATES, canonical_hash, read_json
 from .catalog import CatalogStore, contribution_status, excerpt, settings, resolve_reference
 from .research import ResearchStore
 from . import catalog_maintenance as maintenance
@@ -88,7 +88,7 @@ def pending_intents(snapshot: Mapping[str, Any], ticket: Mapping[str, Any]) -> l
              'falsifier': excerpt((t.get('research_intent') or {}).get('falsifier'), 500)}
             for t in snapshot.get('tickets', {}).values()
             if t.get('ticket_id') != ticket.get('ticket_id') and t.get('research_intent')
-            and t.get('status') not in {'completed', 'failed', 'cancelled'}]
+            and t.get('status') not in TERMINAL_TICKET_STATES]
 
 
 def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
@@ -107,7 +107,7 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
     if not version and role in {'curate', 'anchor_selector'} and raw.get('mode') != 'historical_review':
         round_number = (snapshot.get('active_plan') or {}).get('round')
         if round_number is not None:
-            version = read_json(store.root / 'rounds' / f'round-{round_number:04d}.json', {}).get('version')
+            version = read_json(store.round_path(round_number), {}).get('version')
     release = store.load(version) if version else store.current()
     if release:
         version = release['version']

@@ -8,6 +8,7 @@ from typing import Any, Mapping
 from . import ProtocolError, canonical_hash, read_json, utc_now, write_json
 from . import agents, contexts, knowledge, catalog_maintenance as maintenance
 from .catalog import CatalogStore, LedgerChanged, settings
+from .research import SCIENTIFIC_LAYERS
 
 
 def enabled(policy: Path) -> bool:
@@ -26,7 +27,6 @@ def initialize(policy: Path) -> dict[str, Any]:
     return {**result, 'status': 'initialized', 'version': version}
 
 
-PROCESSED = {'inspected_unresolved', 'interpreted'}
 SCOPE_KINDS = ('families', 'mechanisms', 'nodes', 'compositions')
 
 
@@ -45,7 +45,6 @@ def _anchors_to_check(snapshot: Mapping[str, Any], config: Mapping[str, Any]) ->
 
 
 #: Layers on which supporting and counterexample evidence across experiments conflict.
-CONFLICT_LAYERS = ('direct_behavior', 'downstream_behavior', 'contribution')
 #: Most nodes one historical review reads; the rest of the due scope waits for later requests.
 REVIEW_NODE_LIMIT = 24
 REASONS = {'compositions': 'Anchor component attribution needs review',
@@ -66,7 +65,7 @@ def _fingerprint(release: Mapping[str, Any], kind: str, ident: str) -> str | Non
         return canonical_hash([variant.get('code_hash'), variant.get('source_sha256')])
     if kind == 'mechanisms':
         return canonical_hash(sorted([entry['node_id'], entry.get('evidence_revision'),
-                                      [entry['claims'][layer]['status'] for layer in CONFLICT_LAYERS]]
+                                      [entry['claims'][layer]['status'] for layer in SCIENTIFIC_LAYERS]]
                                      for entry in entries.values() if ident in entry['mechanism_ids']))
     return None
 
@@ -110,7 +109,7 @@ def review_due(policy: Path, snapshot: Mapping[str, Any], *, manual: bool = Fals
         return (ident, _fingerprint(release, kind, ident)) not in reviewed[kind]
 
     def unprocessed(kind, ident):
-        return coverage.get(kind, {}).get(ident, {}).get('status') not in PROCESSED
+        return coverage.get(kind, {}).get(ident, {}).get('status') not in maintenance.PROCESSED
     # Units in priority order: what the next decision depends on first.
     units = []
     recheck = {ident for ident, row in coverage.get('compositions', {}).items() if row.get('status') == 'needs_recheck'}
@@ -126,7 +125,7 @@ def review_due(policy: Path, snapshot: Mapping[str, Any], *, manual: bool = Fals
         # New evidence reopened a synthesis that had been processed; an unread
         # backlog of mixed legacy evidence is not by itself a conflict.
         conflict = any({'supported', 'counterexample'} <= {entry['claims'][layer]['status'] for entry in members}
-                       for layer in CONFLICT_LAYERS)
+                       for layer in SCIENTIFIC_LAYERS)
         if conflict and coverage.get('mechanisms', {}).get(mid, {}).get('status') == 'needs_recheck' and due('mechanisms', mid):
             units.append(('conflicts', {'mechanisms': {mid}, 'nodes': {entry['node_id'] for entry in members}}))
     units += [('stale', {'nodes': {nid}, 'mechanisms': set(entry['mechanism_ids'])})
@@ -282,7 +281,7 @@ def pin_round(policy: Path, round_number: int) -> str | None:
     current = store.current()
     if current is None:
         return None
-    path = store.root / 'rounds' / f'round-{round_number:04d}.json'
+    path = store.round_path(round_number)
     existing = read_json(path)
     if existing:
         store.load(existing['version'])

@@ -6,6 +6,8 @@ equivalence. Equivalence decisions remain explicit, sourced reviewer judgments.
 from __future__ import annotations
 
 import copy
+from typing import Any, Mapping
+
 from . import ProtocolError, canonical_hash
 
 READ_STATES = {'unread', 'needs_recheck', 'inspected_unresolved', 'interpreted'}
@@ -24,7 +26,6 @@ def scope(release, snapshot):
 
 
 def validate_selection(release, selection, targets, *, new_family_ids=()):
-    from .catalog import resolve_reference
     if not isinstance(selection, dict) or not selection.get('reason') or not selection.get('distinction'):
         raise ProtocolError('catalog identity admission requires a search decision, reason and substantive distinction')
     if selection.get('catalog_version') != release['version']:
@@ -72,7 +73,6 @@ def validate_review_admission(release, review):
 
 def enrich(release, previous, review, snapshot):
     """Apply sourced maintenance metadata without erasing old catalog objects."""
-    from .catalog import resolve_reference
     previous = previous or {}
     release['schema_version'] = 2
     release['research_questions'] = copy.deepcopy(previous.get('research_questions', {}))
@@ -203,6 +203,16 @@ def enrich(release, previous, review, snapshot):
     })
 
 
+def resolve_reference(release: Mapping[str, Any], reference: str, seen=()) -> list[str]:
+    if reference in seen:
+        raise ProtocolError('catalog identity mapping cycle')
+    targets = release.get('mappings', {}).get(reference)
+    if targets is None or targets == [reference]:
+        return [reference] if reference in release['mechanisms'] else []
+    return sorted({mid for target in targets for mid in
+                   ([target] if target == reference else resolve_reference(release, target, (*seen, reference)))})
+
+
 def resolve_family(release, reference, seen=()):
     if reference in seen:
         raise ProtocolError('family mapping cycle')
@@ -239,7 +249,6 @@ def sources(release):
 
 def validate(release):
     if release.get('schema_version',1)<2: return
-    from .catalog import resolve_reference
     for kind, resolver in (('mechanisms', resolve_reference), ('families', resolve_family)):
         live = active(release[kind])
         for ident, item in release[kind].items():

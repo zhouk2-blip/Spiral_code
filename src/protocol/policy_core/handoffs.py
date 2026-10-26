@@ -13,10 +13,9 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 
-from . import ProtocolError, canonical_hash, read_json, utc_now, write_json
+from . import ProtocolError, TERMINAL_TICKET_STATES, canonical_hash, read_json, utc_now, write_json
 
 
-TERMINAL = {'completed', 'failed', 'cancelled'}
 TICKET_FIELDS = ('ticket_id', 'kind', 'lineage_id', 'stage', 'parent_node_id',
                  'node_id', 'layer_id', 'blueprint_version', 'seeds', 'slot',
                  'catalog_version', 'research_intent')
@@ -34,7 +33,7 @@ def reservation(paths, snapshot, slot):
     ticket = snapshot['tickets'].get(offered.get('ticket_id'))
     if payload.get('run_tag', paths.run_tag) != paths.run_tag:
         raise ProtocolError('slot reservation belongs to another run')
-    if not ticket or ticket.get('status') in TERMINAL:
+    if not ticket or ticket.get('status') in TERMINAL_TICKET_STATES:
         raise ProtocolError('slot reservation does not name an active ticket in this run')
     if ticket.get('slot') != slot or snapshot['slot_reservations'].get(str(slot)) != ticket['ticket_id']:
         raise ProtocolError('slot reservation disagrees with the current campaign ticket')
@@ -47,7 +46,7 @@ def reservation(paths, snapshot, slot):
 
 def active_ticket(paths, snapshot, ticket_id):
     ticket = snapshot['tickets'].get(ticket_id)
-    if not ticket or ticket.get('status') in TERMINAL or ticket.get('slot') is None:
+    if not ticket or ticket.get('status') in TERMINAL_TICKET_STATES or ticket.get('slot') is None:
         raise ProtocolError(f'ticket {ticket_id} is not an active reserved task')
     current = reservation(paths, snapshot, int(ticket['slot']))
     if current['ticket']['ticket_id'] != ticket_id:

@@ -13,9 +13,9 @@ import json
 import re
 from pathlib import Path
 
-from . import ProtocolError, canonical_hash, read_json, utc_now, write_json
+from . import ProtocolError, TERMINAL_TICKET_STATES, canonical_hash, file_sha256, read_json, utc_now, write_json
 from . import agents, contexts, catalog_maintenance
-from .catalog import CatalogStore, sha256
+from .catalog import CatalogStore
 
 
 def transaction_hash(transaction):
@@ -46,7 +46,7 @@ def _correction(policy, original):
                 continue
             path = (Path(policy).parent / source).resolve()
             if (not path.is_relative_to(Path(policy).parent.resolve()) or not path.is_file()
-                    or sha256(path) != digest or canonical_hash(read_json(path)) != version):
+                    or file_sha256(path) != digest or canonical_hash(read_json(path)) != version):
                 raise ProtocolError('pinned immutable research revision changed: ' + source)
             versions.append(source)
         if len(versions) != 1:
@@ -64,7 +64,7 @@ def _unchanged_sources(policy, report):
     for relative, expected in report['catalog_review']['source_hashes'].items():
         path = (Path(policy).parent / relative.split('#', 1)[0]).resolve()
         if (not path.is_relative_to(Path(policy).parent.resolve()) or not path.is_file()
-                or sha256(path) != expected):
+                or file_sha256(path) != expected):
             raise ProtocolError('non-pointer evidence changed; source-pin repair is forbidden: ' + relative)
 
 
@@ -86,8 +86,8 @@ def resolved_report(policy, transaction):
             or not request_path.resolve().is_relative_to(root)
             or not response_path.resolve().is_relative_to(root)
             or not request_path.is_file() or not response_path.is_file()
-            or sha256(request_path) != receipt.get('request_sha256')
-            or sha256(response_path) != receipt.get('response_sha256')
+            or file_sha256(request_path) != receipt.get('request_sha256')
+            or file_sha256(response_path) != receipt.get('response_sha256')
             or read_json(response_path) != report):
         raise ProtocolError('round-close recovery provenance mismatch')
     return report, receipt_path
@@ -109,7 +109,7 @@ def repair(policy, transaction_path, snapshot, view, reason):
             or snapshot.get('active_plan') != target.get('active_plan')
             or snapshot.get('pending_anchor_selection') or transaction.get('shortlists')
             or transaction.get('anchors')
-            or any(t.get('status') not in {'completed', 'failed', 'cancelled'}
+            or any(t.get('status') not in TERMINAL_TICKET_STATES
                    for t in snapshot.get('tickets', {}).values())):
         raise ProtocolError('source-pin repair requires the unfinished, committed Research-in-Depth close')
     if not reason.strip():
@@ -119,7 +119,7 @@ def repair(policy, transaction_path, snapshot, view, reason):
     _unchanged_sources(policy, expected)
     if any(not (policy.parent / source).is_file() for source in pointers):
         raise ProtocolError('current research pointer is missing; source-pin repair cannot restore research state')
-    if not any(sha256(policy.parent / source) != proof['old_sha256']
+    if not any(file_sha256(policy.parent / source) != proof['old_sha256']
                for source, proof in pointers.items()):
         raise ProtocolError('saved mutable pointer has not changed; no failed source pin to repair')
     root = _directory(policy, transaction)
@@ -151,15 +151,14 @@ def repair(policy, transaction_path, snapshot, view, reason):
     store = CatalogStore(policy)
     catalog_maintenance.validate_review_admission(store.current(), report['catalog_review'])
     store.build(report['catalog_review'])  # read-only semantic and citation validation
-    key = 'curate-' + canonical_hash(journal['context'])[:12]
-    request_path, response_path = adapter.requests / (key + '.json'), adapter.responses / (key + '.json')
+    request_path, response_path = adapter.locate('curate', journal['context'])
     receipt = {'transaction_hash': transaction_hash(transaction),
                'original_transaction_path': str(transaction_path.resolve()),
                'original_report_hash': canonical_hash(original),
                'report': report, 'report_hash': canonical_hash(report),
                'pointer_replacements': pointers, 'reason': reason, 'accepted_at': utc_now(),
-               'request_path': str(request_path), 'request_sha256': sha256(request_path),
-               'response_path': str(response_path), 'response_sha256': sha256(response_path)}
+               'request_path': str(request_path), 'request_sha256': file_sha256(request_path),
+               'response_path': str(response_path), 'response_sha256': file_sha256(response_path)}
     accepted = root / 'accepted.json'
     write_json(accepted, receipt)
     return {'status': 'repaired', 'recovery': str(accepted),

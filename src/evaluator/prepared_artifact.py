@@ -369,15 +369,7 @@ def _identity_record(spec: PreparedArtifactSpec) -> dict[str, object]:
 def _required_file_sha256(path: Path, label: str) -> str:
     if not path.is_file():
         raise PreparedArtifactError(f"{label} is missing: {path}")
-    return _file_sha256(path)
-
-
-def _file_sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+    return candidate_bundle.file_digest(path)
 
 
 def _canonical_sha256(payload: object) -> str:
@@ -420,7 +412,7 @@ def _content_files(root: Path) -> list[dict[str, object]]:
                 {
                     "path": relative,
                     "size": metadata.st_size,
-                    "sha256": _file_sha256(path),
+                    "sha256": candidate_bundle.file_digest(path),
                 }
             )
     files.sort(key=lambda item: str(item["path"]))
@@ -676,7 +668,7 @@ def check_load(upstream: Sequence[Mapping[str, object]], staging: Path) -> dict[
             else:
                 published = staging / file["path"]
                 if claim.get("adopted") is True:
-                    if not published.is_file() or _file_sha256(published) != file["sha256"]:
+                    if not published.is_file() or candidate_bundle.file_digest(published) != file["sha256"]:
                         raise PreparedArtifactPolicyViolation(f"{label}: an adopted representation must be published unchanged")
                     counts["adopted"] += 1
                 elif item["load"] == "full":
@@ -684,7 +676,7 @@ def check_load(upstream: Sequence[Mapping[str, object]], staging: Path) -> dict[
                 else:
                     counts["discarded"] += 1
         summary[item["name"]] = counts
-    return {"report_sha256": _file_sha256(staging / LOAD_REPORT), "inputs": summary}
+    return {"report_sha256": candidate_bundle.file_digest(staging / LOAD_REPORT), "inputs": summary}
 
 
 def controlled_record(sandbox: Mapping[str, object], upstream: Sequence[Mapping[str, object]], staging: Path,

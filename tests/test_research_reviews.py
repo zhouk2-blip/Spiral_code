@@ -7,7 +7,7 @@ from unittest import mock
 
 from src.protocol.policy_core import agents, canonical_hash, read_json, write_json
 from src.protocol.policy_core import contexts, reviews
-from src.protocol.policy_core.catalog import sha256
+from src.protocol.policy_core import file_sha256
 from tests import test_research_catalog as fixtures
 from tests import fixtures as agent_fixtures
 
@@ -65,7 +65,7 @@ class ReviewContextTest(unittest.TestCase):
         report = {'cluster_updates': [], 'saturation': {'status': 'open', 'reason': 'Fixture only.'},
                   'catalog_review': {'reason': 'Read an immutable catalog fragment.',
                                      'base_version': version,
-                                     'source_hashes': {citation: sha256(source)}}}
+                                     'source_hashes': {citation: file_sha256(source)}}}
         original = copy.deepcopy(report)
         agents.validate('curate', report, agents.context_for('curate'), sources_root=self.root.parent)
         reviews.finish_round(self.root, self.snapshot, self.view, report)
@@ -73,7 +73,7 @@ class ReviewContextTest(unittest.TestCase):
         reviews.finish_round(self.root, self.snapshot, self.view, report)
         self.assertEqual(self.store.current()['version'], published)
         self.assertEqual(report, original)
-        self.assertEqual(sha256(source), report['catalog_review']['source_hashes'][citation])
+        self.assertEqual(file_sha256(source), report['catalog_review']['source_hashes'][citation])
         frozen = self.root / 'catalog/curate' / (canonical_hash(report) + '.json')
         self.assertEqual(read_json(frozen), original)
 

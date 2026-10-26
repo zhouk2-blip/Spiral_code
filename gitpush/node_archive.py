@@ -15,9 +15,8 @@ REPO = Path(__file__).resolve().parents[1]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 from src.protocol import graph_policy
-from src.protocol.policy_core import ProtocolError, read_json, write_json
+from src.protocol.policy_core import ProtocolError, file_sha256, read_json, write_json
 from src.protocol.policy_core.evidence import compute_code_hash
-from src.protocol.policy_core.publication import digest
 from src.protocol.policy_core import publication_queue
 from src.evaluator import candidate_bundle
 
@@ -43,7 +42,7 @@ def inherit(parent: Path, worktree: Path):
     candidate_bundle.snapshot(source, worktree)
     shutil.copyfile(lock, staging / 'requirements.lock')
     write_json(staging / 'inherited-source.json', {
-        'parent_node_id': parent.name, 'source_sha256': digest(source), 'lock_sha256': digest(lock),
+        'parent_node_id': parent.name, 'source_sha256': file_sha256(source), 'lock_sha256': file_sha256(lock),
         'code_hash': result['code_hash'],
         'historical_source_ref': (parent / 'source.ref').read_text().strip() if (parent / 'source.ref').is_file() else None,
     })
@@ -92,7 +91,7 @@ def finalize(repo: Path, run_tag: str, slot: int):
     # Recording already released the execution slot. Also release the local
     # finalization lock before waiting for the independent upload process.
     launched = publication_queue.launch(repo)
-    queued = read_json(repo / '.experiment-publish/queue' / run_tag /
+    queued = read_json(repo / publication_queue.WORK_DIR / 'queue' / run_tag /
                        (outcome['publication']['ticket_id'] + '.json'), {})
     outcome['publication'].update(launched, status=queued.get('status', 'pending'))
     return outcome
@@ -176,12 +175,12 @@ def _finalize(paths, slot):
         write_json(staging / 'candidate-bundle.json', candidate_bundle.manifest(staging / 'optimize.py'))
         result_path = publish_local(staging, node, marker['ticket_id'])
         marker.update(phase='artifact_published', result_path=str(result_path.relative_to(repo)),
-                      result_sha256=digest(result_path))
+                      result_sha256=file_sha256(result_path))
         write_json(marker_path, marker)
     elif marker['phase'] != 'artifact_published':
         raise ProtocolError('unknown finalization marker phase')
     result_path = repo / marker.get('result_path', str(node.relative_to(repo) / 'result.json'))
-    if marker.get('result_sha256') and digest(result_path) != marker['result_sha256']:
+    if marker.get('result_sha256') and file_sha256(result_path) != marker['result_sha256']:
         raise ProtocolError('durable result changed after finalization marker was written')
     ticket = graph_policy.load_snapshot(paths)['tickets'].get(marker['ticket_id'], {})
     if ticket.get('status') in {'completed', 'failed'} and ticket.get('node_id') == marker['node_id']:

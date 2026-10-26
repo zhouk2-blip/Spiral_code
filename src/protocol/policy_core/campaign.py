@@ -14,7 +14,7 @@ from __future__ import annotations
 import copy
 from typing import Any, Mapping, Sequence
 
-from . import ProtocolError, canonical_hash, finite_float, utc_now, validate_payload
+from . import ProtocolError, TERMINAL_TICKET_STATES, canonical_hash, finite_float, utc_now, validate_payload
 from . import exploration
 
 SNAPSHOT_VERSION = 3
@@ -30,7 +30,6 @@ DERIVED_SETTINGS = (
     "task_timeout_seconds_by_stage",
     "node_timeout_seconds_by_stage",
 )
-TERMINAL_TICKET_STATES = frozenset({"completed", "failed", "cancelled"})
 
 _SETTING_DEFAULTS: dict[str, Any] = {
     "discovery_lineage_budget": 16,

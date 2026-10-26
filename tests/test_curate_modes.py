@@ -114,7 +114,7 @@ class CurateModesTest(unittest.TestCase):
 
     def test_only_named_evidence_conditions_trigger(self):
         def entry(nid, status, **extra):
-            claims = {layer: {'status': 'undetermined'} for layer in reviews.CONFLICT_LAYERS}
+            claims = {layer: {'status': 'undetermined'} for layer in reviews.SCIENTIFIC_LAYERS}
             claims['direct_behavior'] = {'status': status}
             return {'node_id': nid, 'mechanism_ids': ['m-1'], 'claims': claims, 'evidence_revision': nid,
                     'contribution': {}, **extra}

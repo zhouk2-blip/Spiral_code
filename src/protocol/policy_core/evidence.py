@@ -43,18 +43,8 @@ def compute_code_hash(source: bytes, dependency_lock: bytes = b"", bundle: bytes
     return candidate_bundle.algorithm_hash(source, dependency_lock, bundle)
 
 
-def _effective_source(source: bytes) -> bytes:
-    lines: list[bytes] = []
-    for raw in source.splitlines():
-        stripped = raw.strip()
-        if not stripped or stripped.startswith(b"#"):
-            continue
-        lines.append(stripped)
-    return b"\n".join(lines)
-
-
 def source_complexity(source: bytes) -> int:
-    return len(_effective_source(source).splitlines())
+    return len(candidate_bundle.effective_source(source).splitlines())
 
 
 def node_id_for(code_hash: str, profile_epoch: int | None = None) -> str:

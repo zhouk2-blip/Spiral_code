@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from . import literature, molecules
-from .catalog import check_search_source
+from .catalog import LAYERS, check_search_source
 
 from . import (
     ProtocolError,
@@ -379,8 +379,7 @@ def _check_analysis(payload: Mapping[str, Any], context: Mapping[str, Any]) -> N
             raise AgentContractError('execution_failure must cite actual execution logs it was given')
     if context.get('require_layered_evidence'):
         interpretation = payload.get('evidence_interpretation') or {}
-        required = {'execution', 'direct_behavior', 'downstream_behavior', 'score', 'contribution'}
-        if required - set(interpretation.get('claims', {})):
+        if set(LAYERS) - set(interpretation.get('claims', {})):
             raise AgentContractError('catalog-enabled Analyze requires all five evidence layers')
         if 'falsifier_layers' not in interpretation:
             raise AgentContractError('map the registered falsifier to its evidence layers')
