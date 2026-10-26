@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -168,14 +169,12 @@ def verify_wheelhouse(wheelhouse: Path) -> dict[str, Any]:
 
 def verify_lock(lock: Path, wheelhouses: list[Path]) -> dict[str, Any]:
     """Prove that each exactly frozen dependency has a verified wheel."""
-    available: set[str] = set()
+    from packaging.version import Version
+
     available_versions: set[tuple[str, str]] = set()
     manifest_sha256 = []
     for wheelhouse in wheelhouses:
         manifest = verify_wheelhouse(wheelhouse)
-        available.update(
-            wheel_package_name(item["filename"]) for item in manifest["wheels"]
-        )
         available_versions.update((wheel_package_name(item['filename']), item['filename'].split('-')[1])
                                   for item in manifest['wheels'])
         manifest_sha256.append(sha256_file(wheelhouse.resolve() / "manifest.json"))
@@ -191,23 +190,13 @@ def verify_lock(lock: Path, wheelhouses: list[Path]) -> dict[str, Any]:
         match = re.fullmatch(r"([A-Za-z0-9_.-]+)==[^\s]+", stripped)
         if match is None:
             raise WheelhouseError(f"dependency lock is not exactly frozen: {stripped}")
-        locked.add(normalized_name(match.group(1)))
-        if normalized_name(match.group(1)) in FORBIDDEN_PACKAGES:
-            raise WheelhouseError('dependency lock contains forbidden packages: ' + match.group(1))
-        from packaging.version import Version
         name, version = normalized_name(match.group(1)), stripped.split('==', 1)[1]
+        if name in FORBIDDEN_PACKAGES:
+            raise WheelhouseError('dependency lock contains forbidden packages: ' + match.group(1))
+        # A version present in some verified wheelhouse also proves the package is there.
         if not any(pkg == name and Version(found) == Version(version) for pkg, found in available_versions):
             raise WheelhouseError('dependency lock version absent from verified wheelhouses: ' + stripped)
-    forbidden = sorted(locked & FORBIDDEN_PACKAGES)
-    if forbidden:
-        raise WheelhouseError(
-            "dependency lock contains forbidden packages: " + ", ".join(forbidden)
-        )
-    missing = sorted(locked - available)
-    if missing:
-        raise WheelhouseError(
-            "dependency lock packages absent from wheelhouses: " + ", ".join(missing)
-        )
+        locked.add(name)
     return {
         "schema_version": 1,
         "locked_packages": sorted(locked),
@@ -244,8 +233,6 @@ def parse_args() -> argparse.Namespace:
     verify_lock_parser = subparsers.add_parser("verify-lock")
     verify_lock_parser.add_argument("lock", type=Path)
     verify_lock_parser.add_argument("wheelhouses", type=Path, nargs="+")
-    validate = subparsers.add_parser("validate-requirement")
-    validate.add_argument("requirement")
     return parser.parse_args()
 
 
@@ -256,12 +243,10 @@ def main() -> int:
             payload: Any = ingest_wheels(args.downloads, args.wheelhouse)
         elif args.command == "verify":
             payload = verify_wheelhouse(args.wheelhouse)
-        elif args.command == "verify-lock":
-            payload = verify_lock(args.lock, args.wheelhouses)
         else:
-            payload = {"requirement": validate_requirement(args.requirement)}
+            payload = verify_lock(args.lock, args.wheelhouses)
     except WheelhouseError as exc:
-        print(f"wheelhouse: {exc}", file=os.sys.stderr)
+        print(f"wheelhouse: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(payload, sort_keys=True))
     return 0

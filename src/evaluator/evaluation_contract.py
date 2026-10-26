@@ -1,11 +1,9 @@
 """Typed, schema-validated outputs for Candidate Evaluations."""
 from __future__ import annotations
 
-import argparse
 import copy
 import json
 import math
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -249,10 +247,6 @@ class CandidateEvaluationResult:
         return str(self._payload["status"])
 
     @property
-    def standard(self) -> bool:
-        return bool(self._payload["standard"])
-
-    @property
     def val_score(self) -> float | None:
         value = self._payload["val_score"]
         return float(value) if value is not None else None
@@ -260,12 +254,6 @@ class CandidateEvaluationResult:
     @property
     def total_oracle_evaluations(self) -> int:
         return int(self._payload["total_oracle_evaluations"])
-
-    @property
-    def objectives(self) -> tuple[ObjectiveResult, ...]:
-        return tuple(
-            ObjectiveResult.from_dict(item) for item in self._payload["tasks"]
-        )
 
     def to_dict(self) -> dict[str, Any]:
         return copy.deepcopy(dict(self._payload))
@@ -532,52 +520,3 @@ def _is_finite_number(value: Any) -> bool:
 def _is_nonnegative_integer(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("summary", type=Path)
-    parser.add_argument("--require-standard", action="store_true")
-    parser.add_argument(
-        "--budget-per-task",
-        type=int,
-        default=300,
-        help="Oracle budget the campaign froze for this replica.",
-    )
-    parser.add_argument(
-        "--initial-evaluations",
-        type=int,
-        default=10,
-        help="Fixed initial observations the benchmark supplies.",
-    )
-    parser.add_argument(
-        "--task-count",
-        type=int,
-        default=len(BENCHMARK_OBJECTIVES),
-        help="Objectives a complete suite must contain.",
-    )
-    args = parser.parse_args()
-    try:
-        payload = json.loads(args.summary.read_text(encoding="utf-8"))
-        if not isinstance(payload, dict):
-            raise EvaluationContractError("Candidate Evaluation must be an object")
-        validate_candidate_evaluation_payload(payload)
-        if args.require_standard and not (
-            payload["status"] == "ok"
-            and payload["standard"] is True
-            and payload["suite"] == STANDARD_BENCHMARK_SUITE
-            and payload["budget_per_task"] == args.budget_per_task
-            and payload["initial_evaluations"] == args.initial_evaluations
-            and payload["total_oracle_evaluations"] == args.budget_per_task * args.task_count
-        ):
-            raise EvaluationContractError(
-                "Candidate Evaluation is not a successful standard Hard-Five result"
-            )
-    except (OSError, json.JSONDecodeError, EvaluationContractError) as exc:
-        print(f"evaluation-contract: {exc}", file=sys.stderr)
-        return 2
-    print(payload["status"])
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

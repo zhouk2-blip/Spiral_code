@@ -147,10 +147,6 @@ def review_due(policy: Path, snapshot: Mapping[str, Any], *, manual: bool = Fals
     return reasons, scope
 
 
-def review_reasons(policy: Path, snapshot: Mapping[str, Any], *, manual: bool = False) -> list[str]:
-    return review_due(policy, snapshot, manual=manual)[0]
-
-
 def request_review(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str, Any],
                    *, manual: bool = False) -> dict[str, Any] | None:
     policy = Path(policy)

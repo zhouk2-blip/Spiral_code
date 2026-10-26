@@ -52,11 +52,11 @@ class ReviewContextTest(unittest.TestCase):
         current = self.store.current(); self.assertEqual(len(current['handoffs']), 2)
         reviews.finish_round(self.root, self.snapshot, self.view, report)
         self.assertEqual(self.store.current()['version'], current['version'])
-        self.assertEqual(reviews.review_reasons(self.root, self.snapshot), ['Anchor component attribution needs review'])
+        self.assertEqual(reviews.review_due(self.root, self.snapshot)[0], ['Anchor component attribution needs review'])
         # Elapsed rounds alone never call a semantic reviewer.
         snap = copy.deepcopy(self.snapshot); snap.update(round=9, campaign_status='development')
         write_json(self.root / 'catalog/reviews/LAST.json', {'round': 3, 'boundary': 'development:awaiting_human_selection'})
-        self.assertEqual(reviews.review_reasons(self.root, snap), [])
+        self.assertEqual(reviews.review_due(self.root, snap)[0], [])
 
     def test_frozen_catalog_fragment_pin_survives_close_publication_and_retry(self):
         version = self.store.current()['version']

@@ -25,7 +25,6 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from src.evaluator.candidate_execution import (  # noqa: E402
-    CandidateExecution,
     CandidateExecutionError,
     CandidatePolicyViolation,
     CandidateProgram,
@@ -51,7 +50,6 @@ from src.evaluator.evaluation_contract import (
 )
 
 
-TASKS = BENCHMARK_OBJECTIVES
 
 
 class CandidateError(RuntimeError):
@@ -133,7 +131,7 @@ def evaluate_task(
     seed: int,
     budget: int,
     initial_smiles: Sequence[str],
-    execution: CandidateExecution,
+    execution: LocalSubprocessAdapter,
     program: CandidateProgram,
     artifact_dir: Path,
     corpus: Path,
@@ -426,7 +424,6 @@ def main() -> int:
                         help="Trusted Research-in-Depth profile permits registered offline model assets.")
     parser.add_argument("--device", choices=("cpu", "cuda"), required=True)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--oracle-backend", choices=("poli", "fake"), default="poli")
     parser.add_argument(
         "--budget",
         type=int,
@@ -460,8 +457,8 @@ def main() -> int:
         ),
     )
     args = parser.parse_args()
-    if args.smoke:
-        args.oracle_backend = "fake"
+    # The smoke run checks the Candidate-to-Evaluator path; only it uses the fake oracle.
+    args.oracle_backend = "fake" if args.smoke else "poli"
 
     started = time.monotonic()
     config = load_config(args.config)
@@ -495,7 +492,7 @@ def main() -> int:
     initial_payload = json.loads((data_dir / "initial_smiles.json").read_text())
     initial_smiles = initial_payload["smiles"]
 
-    execution: CandidateExecution = LocalSubprocessAdapter(args.session_root.resolve())
+    execution = LocalSubprocessAdapter(args.session_root.resolve())
     if args.oracle_backend == "poli" and not execution.formal:
         parser.error(
             "POLI evaluation must run inside the srun step that bounds one Execution Slot"

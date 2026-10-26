@@ -22,11 +22,11 @@ class DispatchTest(unittest.TestCase):
 
     def test_a_missing_decision_is_pending_not_invalid(self) -> None:
         with self.assertRaises(PendingAgentDecision):
-            agents.request("curate", agents.context_for("curate"), agents.FakeAdapter())
+            agents.request("curate", agents.context_for("curate"), fixtures.FakeAdapter())
 
     def test_an_unknown_role_is_refused(self) -> None:
         with self.assertRaises(AgentContractError):
-            agents.request("promote", {}, agents.FakeAdapter())
+            agents.request("promote", {}, fixtures.FakeAdapter())
 
 
 class ResearchIntentContractTest(unittest.TestCase):

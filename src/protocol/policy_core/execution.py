@@ -469,31 +469,6 @@ def _node_role(ticket: Mapping[str, Any]) -> str:
 # --------------------------------------------------------------------------
 
 
-def begin_marker(path: Path, identity: Mapping[str, Any]) -> dict[str, Any]:
-    """Record the durable intent to finalize one slot before it is acted on."""
-    required = {"run_tag", "slot", "ticket_id", "seed"}
-    missing = sorted(required - set(identity))
-    if missing:
-        raise ExecutionError(f"Finalization Marker is missing identity fields {missing}")
-    marker = {**dict(identity), "phase": MARKER_PHASES[0], "created_at": utc_now()}
-    write_json(path, marker)
-    return marker
-
-
-def advance_marker(path: Path, phase: str) -> dict[str, Any]:
-    if phase not in MARKER_PHASES:
-        raise ExecutionError(f"unknown finalization phase {phase}")
-    marker = read_json(path)
-    if not isinstance(marker, dict):
-        raise ExecutionError(f"no Finalization Marker at {path}")
-    if MARKER_PHASES.index(phase) < MARKER_PHASES.index(marker["phase"]):
-        return marker
-    marker["phase"] = phase
-    marker["updated_at"] = utc_now()
-    write_json(path, marker)
-    return marker
-
-
 def marker_ready(path: Path) -> bool:
     marker = read_json(path)
     return isinstance(marker, dict) and marker.get("phase") == MARKER_PHASES[-1]

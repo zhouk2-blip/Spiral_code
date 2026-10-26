@@ -30,10 +30,6 @@ from . import agents, campaign, execution, exploration, handoffs, heldout
 #:   step_limit   the step bound was reached; call advance again
 STATUSES = ('work', 'waiting', 'human', 'complete', 'blocked', 'busy', 'step_limit')
 
-#: Deterministic steps advance performs itself, each through a command of the Port.
-STEPS = ('resume_plan', 'resume_round_close', 'resume_binding', 'close_round', 'plan',
-         'reselect_anchor', 'reserve_slot', 'bind', 'write_dossiers', 'confirm', 'sync_resources')
-
 #: Deterministic steps one advance call may perform before it returns.
 STEP_LIMIT = 32
 

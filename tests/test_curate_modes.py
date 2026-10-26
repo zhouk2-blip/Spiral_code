@@ -76,10 +76,10 @@ class CurateModesTest(unittest.TestCase):
         write_json(self.root / 'catalog/reviews/LAST.json', {'round': 1, 'boundary': 'development:development'})
         for round_number in (3, 4, 9, 30):
             self.assertIsNone(self.close(round_number))
-            self.assertEqual(reviews.review_reasons(self.root, dict(self.snapshot, round=round_number)), [])
+            self.assertEqual(reviews.review_due(self.root, dict(self.snapshot, round=round_number))[0], [])
         self.assertFalse((self.root / 'catalog/reviews/requests').exists())
         # A human may still ask for a full review.
-        self.assertEqual(reviews.review_reasons(self.root, self.snapshot, manual=True), ['manual review'])
+        self.assertEqual(reviews.review_due(self.root, self.snapshot, manual=True)[0], ['manual review'])
 
     def test_a_large_backlog_becomes_bounded_requests_in_turn(self):
         self.node('n-aaaaaaaaaaaa', None, [0, 1], .5)    # the root and both children become stale

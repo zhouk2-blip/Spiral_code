@@ -18,11 +18,12 @@ import shutil
 import signal
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Protocol, Sequence
+from typing import Any, Callable, Sequence
 
 from src.evaluator import candidate_bundle
 from src.evaluator import prepared_artifact
@@ -77,21 +78,6 @@ class ObjectiveSessionRequest:
     device: str
 
 
-class CandidateExecution(Protocol):
-    """Public seam used by the Evaluator for Candidate process execution."""
-
-    formal: bool
-    name: str
-
-    def prepare(self, request: PrepareRequest) -> None: ...
-
-    def start_objective(
-        self, request: ObjectiveSessionRequest
-    ) -> CandidateSession: ...
-
-    def audit_record(self) -> dict[str, Any]: ...
-
-
 class CandidateSession:
     """Bidirectional JSONL channel to one Candidate Objective Session."""
 
@@ -143,8 +129,6 @@ class CandidateSession:
     def receive(self, deadline: float) -> dict[str, Any]:
         if self._process.stdout is None:
             raise CandidateExecutionError("candidate stdout is closed")
-        import time
-
         remaining = deadline - time.monotonic()
         if remaining <= 0 or not self._selector.select(remaining):
             raise CandidateExecutionError("candidate Objective Session timed out")
@@ -648,7 +632,7 @@ def _public_device(device: str) -> str:
     return device
 
 
-def _candidate_environment(device: str, scratch_dir: Path, program: CandidateProgram | None = None) -> dict[str, str]:
+def _candidate_environment(device: str, scratch_dir: Path, program: CandidateProgram) -> dict[str, str]:
     env = dict(os.environ)
     for key in list(env):
         upper = key.upper()
@@ -660,7 +644,7 @@ def _candidate_environment(device: str, scratch_dir: Path, program: CandidatePro
         ):
             env.pop(key, None)
     assets = candidate_bundle.verify_assets(program.entrypoint, program.asset_cache,
-                                           allowed=program.allow_external_models) if program else {}
+                                           allowed=program.allow_external_models)
     env.update(_candidate_settings(device, scratch_dir, assets))
     return env
 
@@ -774,7 +758,7 @@ def _candidate_python_abi(program: CandidateProgram) -> str:
         _, python_abi = _candidate_site_packages(environment_root)
         return python_abi
     except CandidateExecutionError:
-        return f"{os.sys.version_info.major}.{os.sys.version_info.minor}"
+        return f"{sys.version_info.major}.{sys.version_info.minor}"
 
 
 def _terminate_process_group(process: subprocess.Popen[str]) -> None:

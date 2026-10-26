@@ -297,6 +297,26 @@ def stage_profile(snapshot: Mapping[str, Any], stage: str, batch_size: int = 10)
     return campaign.stage_profile(snapshot, stage, batch_size=batch_size)
 
 
+class FakeAdapter:
+    """Deterministic agent adapter: answers each role from a preset decision."""
+
+    name = "fake"
+
+    def __init__(self, responses: Mapping[str, Any] | None = None) -> None:
+        self._responses: dict[str, Any] = dict(responses or {})
+
+    def set(self, role: str, decision: Any) -> None:
+        self._responses[role] = decision
+
+    def __call__(self, role: str, context: Mapping[str, Any]) -> dict[str, Any]:
+        decision = self._responses.get(role)
+        if callable(decision):
+            decision = decision(context)
+        if not isinstance(decision, Mapping):
+            raise agents.PendingAgentDecision(role, Path(f"fake:{role}"), Path(f"fake:{role}"))
+        return copy.deepcopy(dict(decision))
+
+
 class Campaign:
     """One in-memory campaign driven through the public module interfaces."""
 
@@ -306,7 +326,7 @@ class Campaign:
         self.snapshot = campaign.initial_snapshot(settings(run_tag=run_tag, **overrides))
         self.policy_root = self.root / "runs" / run_tag / "policy"
         self.ledger = evidence.Ledger(self.policy_root)
-        self.adapter = agents.FakeAdapter()
+        self.adapter = FakeAdapter()
         self.serial = 0
         self.sources: dict[str, bytes] = {}
 

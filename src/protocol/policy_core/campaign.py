@@ -30,25 +30,6 @@ DERIVED_SETTINGS = (
     "task_timeout_seconds_by_stage",
     "node_timeout_seconds_by_stage",
 )
-LINEAGE_STATES = (
-    "discovery_active",
-    "discovery_screened",
-    "development_active",
-    "development_complete",
-    "frozen_not_selected",
-    "research_in_depth",
-    "confirmation_pending",
-    "complete",
-    "nonviable",
-)
-CAMPAIGN_STATUSES = (
-    "discovery",
-    "development",
-    "awaiting_human_selection",
-    "research_in_depth",
-    "confirmation_pending",
-    "complete",
-)
 TERMINAL_TICKET_STATES = frozenset({"completed", "failed", "cancelled"})
 
 _SETTING_DEFAULTS: dict[str, Any] = {

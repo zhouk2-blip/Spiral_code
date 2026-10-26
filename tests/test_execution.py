@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from src.protocol.policy_core import campaign, execution
+from src.protocol.policy_core import campaign, execution, write_json
 from src.protocol.policy_core.execution import ExecutionError
 from tests import fixtures
 
@@ -58,18 +58,10 @@ class SlotPoolTest(unittest.TestCase):
         pool.register()
         pool.claim(0, "r0001-00-improve-L01", 0)
         marker = self.root / "slot-0.finalized.json"
-        execution.begin_marker(
-            marker, {"run_tag": "t", "slot": 0, "ticket_id": "r0001-00-improve-L01", "seed": 0}
-        )
-        execution.advance_marker(marker, "artifact_published")
+        # gitpush/node_archive.py writes this marker once the artifact is published.
+        write_json(marker, {"run_tag": "t", "slot": 0, "ticket_id": "r0001-00-improve-L01",
+                            "node_id": "n-000000000000", "phase": "artifact_published"})
         self.assertTrue(execution.recover(pool, self.root)[0]["finalizable"])
-
-    def test_a_marker_never_moves_backwards(self) -> None:
-        marker = self.root / "slot-0.finalized.json"
-        execution.begin_marker(marker, {"run_tag": "t", "slot": 0, "ticket_id": "x", "seed": 0})
-        execution.advance_marker(marker, "artifact_published")
-        execution.advance_marker(marker, "prepared")
-        self.assertTrue(execution.marker_ready(marker))
 
 
 class ReplicaQueueTest(unittest.TestCase):

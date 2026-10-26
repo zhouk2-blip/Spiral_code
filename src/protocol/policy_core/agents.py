@@ -8,13 +8,12 @@ fixtures and tests.
 """
 from __future__ import annotations
 
-import copy
 import json
 import re
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from . import literature
+from . import literature, molecules
 from .catalog import check_search_source
 
 from . import (
@@ -97,26 +96,6 @@ def payload_kind(role: str, context: Mapping[str, Any]) -> str:
     if role == 'curate' and context.get('mode') == 'historical_review':
         return 'catalog_review'
     return ROLE_PAYLOADS[role]
-
-
-class FakeAdapter:
-    """Deterministic adapter for fixtures and tests."""
-
-    name = "fake"
-
-    def __init__(self, responses: Mapping[str, Any] | None = None) -> None:
-        self._responses: dict[str, Any] = dict(responses or {})
-
-    def set(self, role: str, decision: Any) -> None:
-        self._responses[role] = decision
-
-    def __call__(self, role: str, context: Mapping[str, Any]) -> dict[str, Any]:
-        decision = self._responses.get(role)
-        if callable(decision):
-            decision = decision(context)
-        if not isinstance(decision, Mapping):
-            raise PendingAgentDecision(role, Path(f"fake:{role}"), Path(f"fake:{role}"))
-        return copy.deepcopy(dict(decision))
 
 
 def request(
@@ -463,7 +442,7 @@ def _check_molecular(payload: Mapping[str, Any], context: Mapping[str, Any]) -> 
             f"produced {expected}"
         )
     digest = context.get("molecular_digest") or {}
-    known_tasks = {str(task.get("task") or "") for task in digest.get("tasks") or []}
+    known_tasks = molecules.digest_tasks(digest)
     if 'molecular_digest' in context:
         named = {str(item["task"]) for item in payload["per_task"]}
         unknown = sorted(named - known_tasks)
@@ -472,18 +451,7 @@ def _check_molecular(payload: Mapping[str, Any], context: Mapping[str, Any]) -> 
                 f"molecular assessment describes tasks {unknown} that the digest does "
                 "not cover"
             )
-        quoted: set[str] = set()
-        for task in digest.get("tasks") or []:
-            for key in (
-                "best_molecules",
-                "worst_molecules",
-                "final_molecules",
-                "initial_molecules",
-            ):
-                for item in task.get(key) or []:
-                    smiles = str(item.get("smiles") or "")
-                    if smiles:
-                        quoted.add(smiles)
+        quoted = molecules.citable_smiles(digest)
         invented = sorted(
             {
                 str(smiles)

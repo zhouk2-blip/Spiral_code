@@ -2187,14 +2187,6 @@ def confirm_command(paths: Paths) -> dict[str, Any]:
         return report
 
 
-def report_command(paths: Paths, output_dir: Path | None) -> dict[str, Any]:
-    with campaign_lock(paths):
-        snapshot = load_snapshot(paths)
-        view = paths.ledger().view("campaign", snapshot)
-        path = _write_report(paths, snapshot, view, _round_results(snapshot, view), None, {}, output_dir)
-        return {"report": str(path), "round": snapshot["round"]}
-
-
 # --------------------------------------------------------------------------
 # Backfill
 # --------------------------------------------------------------------------
@@ -2205,10 +2197,6 @@ BACKFILL_PAYLOADS = {
     "finding_summary": "finding_summary",
     "molecular": "molecular_report",
 }
-
-
-def _published_seed_dirs(paths: Paths, node_id: str, hidden: Sequence[int]) -> list[Path]:
-    return handoffs.accepted_seed_dirs(paths, node_id, hidden)
 
 
 def _backfill_missing(node: Mapping[str, Any]) -> list[str]:
@@ -2254,7 +2242,7 @@ def backfill_brief_command(
             continue
         target = str(node["node_id"])
         lineage = (snapshot.get("lineages") or {}).get(str(node.get("lineage_id")), {})
-        seed_dirs = _published_seed_dirs(paths, target, settings["confirmation_seeds"])
+        seed_dirs = handoffs.accepted_seed_dirs(paths, target, settings["confirmation_seeds"])
         digest = molecules.node_digest(seed_dirs, tasks=list(settings["task_ids"]))
         request = {
             "kind": "backfill",
@@ -2347,7 +2335,7 @@ def backfill_apply_command(
             changed.append("finding_summary")
 
         if "molecular" in answer:
-            seed_dirs = _published_seed_dirs(paths, target, settings["confirmation_seeds"])
+            seed_dirs = handoffs.accepted_seed_dirs(paths, target, settings["confirmation_seeds"])
             node["molecular_assessment"] = agents.validate(
                 "molecular",
                 answer["molecular"],
@@ -2686,8 +2674,6 @@ def build_parser() -> argparse.ArgumentParser:
     human.add_argument("--input", required=True, type=Path)
     command("dossiers", help="write the read-only human-gate lineage dossiers (advance runs this)")
     command("confirm", help="publish the hidden confirmation report (advance runs this)")
-    reporting = command("report", help="write the operational round report")
-    reporting.add_argument("--output-dir", type=Path)
     for name, help_text in (
         ("backfill-brief", "write one request per node missing a reader-facing artifact"),
         ("backfill-apply", "validate the backfill answers and fold them into the evidence"),
@@ -2724,7 +2710,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             "human": lambda: human_command(paths, args.input),
             "dossiers": lambda: dossiers_command(paths),
             "confirm": lambda: confirm_command(paths),
-            "report": lambda: report_command(paths, args.output_dir),
             "backfill-brief": lambda: backfill_brief_command(
                 paths, args.node_id, args.output_dir
             ),
