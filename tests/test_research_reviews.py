@@ -7,6 +7,7 @@ from unittest import mock
 
 from scripts.policy_core import agents, canonical_hash, read_json, write_json
 from scripts.policy_core import contexts, reviews
+from scripts.policy_core.catalog import sha256
 from tests import test_research_catalog as fixtures
 from tests import fixtures as agent_fixtures
 
@@ -56,6 +57,25 @@ class ReviewContextTest(unittest.TestCase):
         snap = copy.deepcopy(self.snapshot); snap.update(round=9, campaign_status='development')
         write_json(self.root / 'catalog/reviews/LAST.json', {'round': 3, 'boundary': 'development:awaiting_human_selection'})
         self.assertEqual(reviews.review_reasons(self.root, snap), [])
+
+    def test_frozen_catalog_fragment_pin_survives_close_publication_and_retry(self):
+        version = self.store.current()['version']
+        source = self.root / 'catalog/versions' / version / 'catalog.json'
+        citation = str(source.relative_to(self.root.parent)) + '#mechanisms/m-bbbbbbbbbbbb'
+        report = {'cluster_updates': [], 'saturation': {'status': 'open', 'reason': 'Fixture only.'},
+                  'catalog_review': {'reason': 'Read an immutable catalog fragment.',
+                                     'base_version': version,
+                                     'source_hashes': {citation: sha256(source)}}}
+        original = copy.deepcopy(report)
+        agents.validate('curate', report, agents.context_for('curate'), sources_root=self.root.parent)
+        reviews.finish_round(self.root, self.snapshot, self.view, report)
+        published = self.store.current()['version']
+        reviews.finish_round(self.root, self.snapshot, self.view, report)
+        self.assertEqual(self.store.current()['version'], published)
+        self.assertEqual(report, original)
+        self.assertEqual(sha256(source), report['catalog_review']['source_hashes'][citation])
+        frozen = self.root / 'catalog/curate' / (canonical_hash(report) + '.json')
+        self.assertEqual(read_json(frozen), original)
 
     def test_review_recovers_after_publication_before_completion_marker(self):
         with self.assertRaises(agents.PendingAgentDecision) as raised:

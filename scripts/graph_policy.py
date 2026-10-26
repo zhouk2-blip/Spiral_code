@@ -15,6 +15,7 @@ import argparse
 import contextlib
 import copy
 import fcntl
+import functools
 import json
 import re
 import subprocess
@@ -159,7 +160,12 @@ def init_command(paths: Paths, settings_path: Path) -> dict[str, Any]:
         if not isinstance(raw, dict):
             raise ProtocolError(f"{settings_path} is not a campaign settings object")
         raw.setdefault("run_tag", paths.run_tag)
+        allocation = execution.slurm_allocation()
+        if allocation:
+            raw['assigned_gpu_ids'] = allocation['assigned_gpu_ids']
         snapshot = campaign.initial_snapshot(raw)
+        if allocation:
+            snapshot['slurm_allocation'] = allocation
         write_json(paths.settings, snapshot["settings"])
         execution.SlotPool(paths.slots, snapshot["settings"]["assigned_gpu_ids"]).register()
         commit(paths, snapshot, "campaign_initialized", {"settings_hash": snapshot["settings_hash"]})
@@ -172,9 +178,41 @@ def init_command(paths: Paths, settings_path: Path) -> dict[str, Any]:
         }
 
 
+def _sync_resources_locked(paths: Paths, snapshot, allocation):
+    """Apply a live allocation only before an unfrozen round, under campaign_lock."""
+    if (allocation is None or snapshot.get('locked') or not campaign.round_closed(snapshot)
+            or pending_transactions(paths, snapshot) or pending_bindings(paths, snapshot)):
+        return snapshot
+    gpu_ids = allocation['assigned_gpu_ids']
+    changed = snapshot['settings']['assigned_gpu_ids'] != gpu_ids
+    obsolete = execution.check_slot_resize(paths.slots, gpu_ids)
+    updated = snapshot
+    if changed or snapshot.get('slurm_allocation') != allocation:
+        updated = campaign.update_execution_resources(snapshot, gpu_ids)
+        updated['slurm_allocation'] = allocation
+        commit(paths, updated, 'execution_resources_synced', {
+            'previous_gpu_ids': snapshot['settings']['assigned_gpu_ids'],
+            'allocation': allocation, 'settings_hash': updated['settings_hash'],
+        })
+    # Repeating a sync repairs mirrors after any post-commit interruption.
+    write_json(paths.settings, updated['settings'])
+    execution.SlotPool(paths.slots, gpu_ids).register()
+    for path in obsolete:
+        path.unlink(missing_ok=True)
+    return updated
+
+
+def sync_resources_command(paths: Paths, allocation) -> dict[str, Any]:
+    with campaign_lock(paths):
+        snapshot = _sync_resources_locked(paths, load_snapshot(paths), allocation)
+        return {'execution_slot_count': snapshot['settings']['execution_slot_count'],
+                'slurm_allocation': snapshot.get('slurm_allocation')}
+
+
 def sync_command(paths: Paths) -> dict[str, Any]:
     with campaign_lock(paths):
         snapshot = load_snapshot(paths)
+        snapshot = _sync_resources_locked(paths, snapshot, execution.slurm_allocation())
         pool = execution.SlotPool(paths.slots, snapshot["settings"]["assigned_gpu_ids"])
         pool.register()
         recovered = execution.recover(pool, paths.slots, run_tag=paths.run_tag, settings_hash=snapshot['settings_hash'])
@@ -245,6 +283,12 @@ def _plan_locked(paths, answered):
         write_json(paths.plans / f"round-{work_plan['round']:04d}.json", work_plan)
         commit(paths, snapshot, 'round_planned', {'round': work_plan['round'], 'plan_hash': work_plan['plan_hash']})
         return work_plan
+    previous = snapshot
+    snapshot = _sync_resources_locked(paths, snapshot, execution.slurm_allocation())
+    if snapshot is not previous:
+        view = ledger.view('campaign', snapshot)
+        if managed:
+            view['catalog'] = release
     decision = None
     # Hidden confirmation plans its replication without any research agent.
     if snapshot["stage"] == "research_in_depth" and snapshot["campaign_status"] == "research_in_depth":
@@ -2359,6 +2403,7 @@ def status_command(paths: Paths) -> dict[str, Any]:
         "campaign_status": snapshot["campaign_status"],
         "round": snapshot["round"],
         "execution_slot_count": snapshot["settings"]["execution_slot_count"],
+        "slurm_allocation": snapshot.get("slurm_allocation"),
         "profile_epoch": snapshot.get("profile_epoch"),
         "nodes": len(view["nodes"]),
         "clusters": len(view["clusters"]),
@@ -2402,6 +2447,18 @@ class AdvancePort:
 
     def snapshot(self):
         return load_snapshot(self.paths)
+
+    @functools.cached_property
+    def allocation(self):
+        return execution.slurm_allocation()
+
+    def resources_changed(self, snapshot):
+        return self.allocation is not None and (
+            snapshot.get('slurm_allocation') != self.allocation
+            or snapshot['settings']['assigned_gpu_ids'] != self.allocation['assigned_gpu_ids'])
+
+    def sync_resources(self):
+        return sync_resources_command(self.paths, self.allocation)
 
     def transactions(self, snapshot):
         return pending_transactions(self.paths, snapshot)

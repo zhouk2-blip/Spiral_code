@@ -165,6 +165,18 @@ def settings_hash(settings: Mapping[str, Any]) -> str:
     return canonical_hash(settings)
 
 
+def update_execution_resources(snapshot: Mapping[str, Any], gpu_ids: Sequence[int]) -> dict[str, Any]:
+    """Change concurrency at a closed round, preserving the benchmark profile."""
+    if not round_closed(snapshot) or not round_complete(snapshot) or snapshot['slot_reservations']:
+        raise CampaignError('execution resources change only after the current round closes')
+    if snapshot.get('locked'):
+        raise CampaignError('the campaign is locked after hidden confirmation')
+    updated = advance(snapshot)
+    updated['settings'] = normalize_settings({**snapshot['settings'], 'assigned_gpu_ids': list(gpu_ids)})
+    updated['settings_hash'] = settings_hash(updated['settings'])
+    return updated
+
+
 def stage_profile(
     snapshot: Mapping[str, Any], stage: str, *, batch_size: int | None = None
 ) -> dict[str, Any]:

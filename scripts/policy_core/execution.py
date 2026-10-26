@@ -13,6 +13,9 @@ from __future__ import annotations
 
 import time
 import json
+import os
+import re
+import subprocess
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping, Sequence
 
@@ -24,6 +27,81 @@ MARKER_PHASES = ("prepared", "artifact_published")
 
 class ExecutionError(ProtocolError):
     """Raised when a slot, lease, or replica job cannot be executed or recovered."""
+
+
+def slurm_allocation() -> dict[str, Any] | None:
+    """Read the live allocation, never a GPU count inherited from an old shell.
+
+    Outside Slurm the saved settings remain usable for offline planning/replay.
+    Inside Slurm, controller failures and expired/CPU-only jobs are errors: a
+    configured GPU list must not silently stand in for an actual allocation.
+    GPU ids here are logical slot labels; srun chooses the physical devices.
+    """
+    job_id = os.environ.get('SLURM_JOB_ID') or os.environ.get('SLURM_JOBID')
+    if not job_id:
+        return None
+    if not re.fullmatch(r'\d+(?:_\d+)?(?:\+\d+)?', job_id):
+        raise ExecutionError('invalid Slurm job id in the environment')
+    cluster = os.environ.get('SLURM_CLUSTER_NAME')
+    command = ['scontrol', '--oneliner']
+    if cluster:
+        command += ['--clusters', cluster]
+    command += ['show', 'job', job_id]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=15, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ExecutionError(f'cannot verify Slurm allocation {job_id}: {exc}') from exc
+    if result.returncode:
+        raise ExecutionError(f'cannot verify Slurm allocation {job_id}: {result.stderr.strip() or result.stdout.strip()}')
+    records = [line for line in result.stdout.splitlines() if line.strip()]
+    if len(records) != 1:
+        raise ExecutionError(f'expected one Slurm allocation for {job_id}')
+    fields = dict(re.findall(r'(?:^|\s)(\w+)=(\S*)', records[0]))
+    if fields.get('JobState') != 'RUNNING':
+        raise ExecutionError(f'Slurm allocation {job_id} is {fields.get("JobState", "unknown")}, not RUNNING')
+    owner = re.fullmatch(r'.*\((\d+)\)', fields.get('UserId', ''))
+    if not owner or int(owner[1]) != os.getuid():
+        raise ExecutionError(f'Slurm allocation {job_id} does not belong to the current user')
+    tres = dict(item.split('=', 1) for item in fields.get('AllocTRES', '').split(',') if '=' in item)
+    try:
+        # Slurm commonly reports both the total and a typed subtotal. Do not
+        # count a GPU twice; fall back to typed totals only if needed.
+        count = int(tres['gres/gpu']) if 'gres/gpu' in tres else sum(
+            int(value) for name, value in tres.items() if name.startswith('gres/gpu:'))
+    except ValueError as exc:
+        raise ExecutionError(f'invalid allocated GPU count for Slurm job {job_id}') from exc
+    if count < 1:
+        raise ExecutionError(f'Slurm allocation {job_id} has no allocated GPUs')
+    return {'job_id': job_id, 'cluster': cluster, 'node_list': fields.get('NodeList'),
+            'assigned_gpu_ids': list(range(count)), 'execution_slot_count': count}
+
+
+def check_slot_resize(root: Path, gpu_ids: Sequence[int]) -> list[Path]:
+    """Preflight a boundary resize without removing any unfinished slot work.
+
+    Return only obsolete idle slot records. The caller holds the shared slot
+    lock, persists the new campaign settings, then registers the new pool.
+    """
+    obsolete = []
+    indices = set(range(len(gpu_ids)))
+    for path in root.glob('slot-*'):
+        match = re.match(r'slot-(\d+)(?:\.|$)', path.name)
+        if match:
+            indices.add(int(match[1]))
+    for path in (root.parent / '.worktrees').glob('slot-*'):
+        if path.name.removeprefix('slot-').isdigit():
+            indices.add(int(path.name.removeprefix('slot-')))
+    for slot in sorted(indices):
+        record_path = root / f'slot-{slot}.json'
+        record = read_json(record_path) or {}
+        unfinished = any((root / f'slot-{slot}.{suffix}.json').exists()
+                         for suffix in ('ticket', 'finalized', 'blueprint', 'cleanup'))
+        if (record.get('state') == 'busy' or unfinished
+                or (root.parent / '.worktrees' / f'slot-{slot}').exists()):
+            raise ExecutionError(f'cannot resize execution slots: slot {slot} has unfinished work; reconcile/finalize it first')
+        if slot >= len(gpu_ids) and record_path.exists():
+            obsolete.append(record_path)
+    return obsolete
 
 
 # --------------------------------------------------------------------------

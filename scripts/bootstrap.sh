@@ -67,17 +67,11 @@ VIRTUAL_ENV=.candidate-base-venv "$UV_BIN" pip freeze > "$campaign_root/base.loc
   "$campaign_root/base.lock" "$campaign_root/wheelhouse" >/dev/null
 .evaluator-venv/bin/python prepare.py
 
-# 3. Check the assigned GPUs really exist before the settings are frozen.
+# 3. Record the hardware inventory for diagnostics. graph_policy init obtains
+# the usable GPU count from the live Slurm allocation, not this node inventory
+# or the fallback assigned_gpu_ids in the input settings.
 command -v nvidia-smi >/dev/null 2>&1 || { echo "bootstrap: nvidia-smi is required" >&2; exit 1; }
 nvidia-smi --query-gpu=index,name,memory.total --format=csv,noheader > "$campaign_root/gpu_inventory.csv"
-.evaluator-venv/bin/python - "$settings" "$campaign_root/gpu_inventory.csv" <<'PY'
-import json, sys
-settings = json.load(open(sys.argv[1]))
-present = {int(line.split(",")[0]) for line in open(sys.argv[2]) if line.strip()}
-missing = sorted(set(int(i) for i in settings["assigned_gpu_ids"]) - present)
-if missing:
-    raise SystemExit(f"bootstrap: assigned_gpu_ids {missing} are not present on this node")
-PY
 
 # 4. Validate and freeze the settings; this creates the slots and the snapshot.
 .evaluator-venv/bin/python scripts/graph_policy.py init --run-tag "$run_tag" --settings "$settings"

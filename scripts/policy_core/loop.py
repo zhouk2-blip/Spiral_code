@@ -32,7 +32,7 @@ STATUSES = ('work', 'waiting', 'human', 'complete', 'blocked', 'busy', 'step_lim
 
 #: Deterministic steps advance performs itself, each through a command of the Port.
 STEPS = ('resume_plan', 'resume_round_close', 'resume_binding', 'close_round', 'plan',
-         'reselect_anchor', 'reserve_slot', 'bind', 'write_dossiers', 'confirm')
+         'reselect_anchor', 'reserve_slot', 'bind', 'write_dossiers', 'confirm', 'sync_resources')
 
 #: Deterministic steps one advance call may perform before it returns.
 STEP_LIMIT = 32
@@ -43,7 +43,7 @@ SMOKE_DUE = {'building', 'implemented'}
 #: What a performed step reports about its command's result.
 _STEP_FIELDS = ('round', 'plan_hash', 'stage', 'campaign_status', 'ticket_id', 'node_id', 'status',
                 'anchors', 'anchor', 'already_bound', 'already_closed', 'already_applied', 'window_status',
-                'dossiers', 'locked')
+                'dossiers', 'locked', 'execution_slot_count')
 
 
 class Port(Protocol):
@@ -60,9 +60,11 @@ class Port(Protocol):
     def bindings(self, snapshot: Mapping[str, Any]) -> list[dict[str, Any]]: ...
     def bound(self, ticket_id: str, role: str, phase: str, fingerprint: str) -> bool: ...
     def selection_path(self, snapshot: Mapping[str, Any]) -> Path: ...
+    def resources_changed(self, snapshot: Mapping[str, Any]) -> bool: ...
 
     # Commands.
     def plan(self) -> Any: ...
+    def sync_resources(self) -> Any: ...
     def close_round(self) -> Any: ...
     def publish_site(self, result: dict[str, Any]) -> Any: ...
     def reselect_anchor(self) -> Any: ...
@@ -174,6 +176,8 @@ def _next_step(port: Port, snapshot, refused):
         return ('close_round', f"round-{snapshot['active_plan']['round']}",
                 lambda: port.publish_site(port.close_round()), None)
     if closed:
+        if port.resources_changed(snapshot):
+            return 'sync_resources', 'slurm', port.sync_resources, None
         held = _heldout_step(port, snapshot)
         if held is not None:
             return held

@@ -137,7 +137,7 @@ python3 scripts/graph_policy.py advance --run-tag NAME
 ```
 
 Copy `campaign_settings.example.json` and edit it before a real campaign. Every
-value marked supplied or calibrated is a launch input: the assigned GPU ids, the
+value marked supplied or calibrated is a launch input: the
 base task timeout, the prepare timeout, the node timeout grace, the Anchor
 equivalence margin, the per-task regression margins, and the minimum mean effect
 per stage. Bootstrap fails with the exact missing field name rather than
@@ -148,9 +148,24 @@ Research in Depth on the held-out Objectives (eight seeds, every slot) before
 it plans the next round. `python3 scripts/heldout_report.py --run-tag NAME`
 shows how each Anchor transfers; no agent sees these results.
 
-Adding GPUs adds Execution Slots and therefore concurrency. It does not change
-stage quotas, wave size, seed requirements, oracle budgets, or any completed
-evidence.
+Inside Slurm, `init`, `plan`, and `advance` obtain the GPU count from the live
+job's `AllocTRES` through `scontrol`. At each closed-round boundary they update
+`assigned_gpu_ids`, `execution_slot_count`, the settings hash, and the slot pool
+automatically. Two allocated GPUs give two slots and a two-position ordinary
+Research-in-Depth round; four give four. There is no need to edit the campaign
+JSON when changing allocations. `status` reports the last synchronized allocation.
+The GPU ids are logical slot labels; `srun` assigns the actual devices.
+
+An already frozen round, its recovery transactions, and completed evidence keep
+their original settings and plan. If the allocation changes during that round,
+the new width takes effect after it closes and its slots are finalized. A stale
+job id, a non-running job, or an allocation with no GPUs is rejected at resource
+synchronization. Without a Slurm job id, the saved GPU list remains the fallback
+for offline planning and replay. No allocation is requested by these commands.
+
+Adding GPUs changes execution concurrency and the next deep-research portfolio
+capacity. It does not change Discovery quotas, Development wave size, per-slot
+CPU/memory requirements, seed requirements, oracle budgets, or completed evidence.
 
 ## Viewing a campaign
 

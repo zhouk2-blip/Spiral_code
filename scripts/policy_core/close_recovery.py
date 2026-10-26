@@ -62,7 +62,7 @@ def _correction(policy, original):
 
 def _unchanged_sources(policy, report):
     for relative, expected in report['catalog_review']['source_hashes'].items():
-        path = (Path(policy).parent / relative).resolve()
+        path = (Path(policy).parent / relative.split('#', 1)[0]).resolve()
         if (not path.is_relative_to(Path(policy).parent.resolve()) or not path.is_file()
                 or sha256(path) != expected):
             raise ProtocolError('non-pointer evidence changed; source-pin repair is forbidden: ' + relative)

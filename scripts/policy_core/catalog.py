@@ -229,7 +229,7 @@ class CatalogStore:
                     replica['environment_lock_hash'] = digest
         manifest = {str(p.relative_to(self.policy.parent)): sha256(p) for p in sorted(set(source_paths))}
         for relative, expected in review.get('source_hashes', {}).items():
-            path = (self.policy.parent / relative).resolve()
+            path = (self.policy.parent / relative.split('#', 1)[0]).resolve()
             if (not path.is_relative_to(self.policy.parent) or not path.is_file()
                 or sha256(path) != expected):
                 raise ProtocolError('review source changed; reinterpret before applying the saved review: ' + relative)
