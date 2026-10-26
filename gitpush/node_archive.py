@@ -16,7 +16,6 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 from src.protocol import graph_policy
 from src.protocol.policy_core import ProtocolError, file_sha256, read_json, write_json
-from src.protocol.policy_core.evidence import compute_code_hash
 from src.protocol.policy_core import publication_queue
 from src.evaluator import candidate_bundle
 

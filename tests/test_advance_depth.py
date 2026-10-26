@@ -11,7 +11,7 @@ from src.protocol import graph_policy as gp
 from src.protocol.policy_core import campaign, exploration, heldout, read_json, write_json
 from tests import fixtures
 from tests import test_campaign_end_to_end as campaign_fixture
-from tests.test_advance_loop import Operator, events
+from tests.test_advance_loop import Operator
 
 
 def selector(result):

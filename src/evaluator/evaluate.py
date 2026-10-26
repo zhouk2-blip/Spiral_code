@@ -43,7 +43,6 @@ from src.evaluator.prepared_artifact import (
     controlled_record,
 )
 from src.evaluator.evaluation_contract import (
-    BENCHMARK_OBJECTIVES,
     CandidateEvaluationResult,
     ObjectiveResult,
     suite_objectives,
@@ -507,39 +506,36 @@ def main() -> int:
         args.requirements_lock.resolve() if args.requirements_lock else None
     )
     package_manifests = [path.resolve() for path in args.package_manifest]
+
+    def write_audit(**extra: Any) -> dict[str, Any]:
+        audit = {**execution.audit_record(), **extra}
+        write_json(output_dir / "candidate_execution.json", audit)
+        return audit
+
+    def fail(status: str, error_kind: str, exc: Exception) -> int:
+        return write_preflight_failure(output_dir, config, status, error_kind, str(exc),
+                                       args.seed, budget, started)
+
     try:
         candidate_identity = validate_candidate_program(
             program, dependency_lock, package_manifests
         )
     except CandidatePolicyViolation as exc:
-        write_json(output_dir / "candidate_execution.json", execution.audit_record())
-        return write_preflight_failure(
-            output_dir,
-            config,
-            "buggy",
-            "candidate_policy",
-            str(exc),
-            args.seed,
-            budget,
-            started,
-        )
+        write_audit()
+        return fail("buggy", "candidate_policy", exc)
     try:
         preparation_audit = preparation_plan(candidate_identity["preparation_inputs"], args.artifact_cache.resolve())
     except PreparedArtifactError as exc:
-        write_json(output_dir / "candidate_execution.json",
-                   {**execution.audit_record(), "candidate_identity": candidate_identity})
-        return write_preflight_failure(output_dir, config, "buggy", "preparation_inputs", str(exc),
-                                       args.seed, budget, started)
+        write_audit(candidate_identity=candidate_identity)
+        return fail("buggy", "preparation_inputs", exc)
     controlled = preparation_audit["controlled"]
     upstream = preparation_audit["upstream"]
     preparation_audit = {**preparation_audit, "upstream": [
         {key: value for key, value in item.items() if key != "files"} for item in upstream]}
     program = dataclasses.replace(program, controlled=controlled)
-    execution_audit = execution.audit_record()
-    execution_audit["candidate_identity"] = candidate_identity
-    execution_audit["device"] = args.device
-    execution_audit["preparation"] = preparation_audit
-    write_json(output_dir / "candidate_execution.json", execution_audit)
+    identity = {"candidate_identity": candidate_identity, "device": args.device,
+                "preparation": preparation_audit}
+    execution_audit = write_audit(**identity)
 
     prepare_timeout = float(config["prepare_timeout_seconds"])
     artifact_store = PreparedArtifactStore(
@@ -594,45 +590,13 @@ def main() -> int:
             artifact_spec, produce_prepared_artifact
         )
     except CandidateExecutionError as exc:
-        return write_preflight_failure(
-            output_dir,
-            config,
-            "buggy",
-            "candidate",
-            str(exc),
-            args.seed,
-            budget,
-            started,
-        )
+        return fail("buggy", "candidate", exc)
     except PreparedArtifactPolicyViolation as exc:
-        return write_preflight_failure(
-            output_dir,
-            config,
-            "buggy",
-            "candidate_artifact_policy",
-            str(exc),
-            args.seed,
-            budget,
-            started,
-        )
+        return fail("buggy", "candidate_artifact_policy", exc)
     except PreparedArtifactError as exc:
-        return write_preflight_failure(
-            output_dir,
-            config,
-            "retryable",
-            "prepared_artifact_publication",
-            str(exc),
-            args.seed,
-            budget,
-            started,
-        )
+        return fail("retryable", "prepared_artifact_publication", exc)
     artifact_dir = prepared_artifact.path
-    execution_audit = execution.audit_record()
-    execution_audit["candidate_identity"] = candidate_identity
-    execution_audit["device"] = args.device
-    execution_audit["prepared_artifact"] = prepared_artifact.audit_record()
-    execution_audit["preparation"] = preparation_audit
-    write_json(output_dir / "candidate_execution.json", execution_audit)
+    write_audit(**identity, prepared_artifact=prepared_artifact.audit_record())
     common = {
         "seed": args.seed,
         "budget": budget,
@@ -661,12 +625,7 @@ def main() -> int:
     val_score = evaluation_result.val_score
     complete = status == "ok"
     write_json(output_dir / "summary.json", summary)
-    execution_audit = execution.audit_record()
-    execution_audit["candidate_identity"] = candidate_identity
-    execution_audit["device"] = args.device
-    execution_audit["prepared_artifact"] = prepared_artifact.audit_record()
-    execution_audit["preparation"] = preparation_audit
-    write_json(output_dir / "candidate_execution.json", execution_audit)
+    write_audit(**identity, prepared_artifact=prepared_artifact.audit_record())
     write_json(
         output_dir / "resource_usage.json",
         {

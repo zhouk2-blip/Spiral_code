@@ -2,9 +2,8 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
-from src.protocol.policy_core import agents, campaign, contexts, ProtocolError
+from src.protocol.policy_core import agents, campaign, ProtocolError
 from tests import fixtures
 
 class DepthAnchorTest(unittest.TestCase):

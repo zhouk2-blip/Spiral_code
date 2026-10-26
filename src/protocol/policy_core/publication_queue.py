@@ -6,7 +6,6 @@ import fcntl
 import subprocess
 import sys
 from contextlib import contextmanager
-from pathlib import Path
 
 from . import ProtocolError, file_sha256, read_json, write_json
 from .publication_branches import branch_name

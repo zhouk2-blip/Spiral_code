@@ -14,7 +14,7 @@ from gitpush import node_archive
 
 from server import slot_receipts
 from src.protocol.policy_core import ProtocolError, read_json, write_json, canonical_hash
-from src.protocol.policy_core import agents, evidence, handoffs
+from src.protocol.policy_core import agents
 from tests import fixtures
 from tests import test_campaign_end_to_end as campaign_fixture
 from tests import test_research_process as research_fixture

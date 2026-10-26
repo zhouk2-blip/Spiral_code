@@ -100,8 +100,6 @@ def main() -> None:
             bundle.read_assets(Path(temporary) / "optimize.py")
         asset["size"] = 0
         fetch(asset, cache, max_bytes=args.max_bytes)
-        if not asset["size"]:
-            asset["size"] = bundle.asset_path(cache, asset).stat().st_size
         assets = [item for item in assets if item["name"] != asset["name"]] + [asset]
         write_json(worktree / "assets.json", {"schema_version": 1, "assets": sorted(assets, key=lambda item: item["name"])})
     elif args.action == "remove":

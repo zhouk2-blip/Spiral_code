@@ -34,6 +34,9 @@ def canonical_bytes(value: object) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
 
 
+_SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+_HEX64 = re.compile(r"[a-f0-9]{64}")
+
 def file_digest(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -142,12 +145,12 @@ def read_assets(entrypoint: Path) -> list[dict]:
         if not isinstance(asset, dict) or set(asset) != required:
             raise CandidateBundleError("each model asset requires complete provenance and a content hash")
         for key in ("name", "filename"):
-            if not isinstance(asset[key], str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", asset[key]) or ".." in asset[key]:
+            if not isinstance(asset[key], str) or not _SAFE_NAME.fullmatch(asset[key]) or ".." in asset[key]:
                 raise CandidateBundleError("unsafe model asset " + key)
         if asset["name"] in names:
             raise CandidateBundleError("duplicate model asset name")
         names.add(asset["name"])
-        if not isinstance(asset["sha256"], str) or not re.fullmatch(r"[a-f0-9]{64}", asset["sha256"]):
+        if not isinstance(asset["sha256"], str) or not _HEX64.fullmatch(asset["sha256"]):
             raise CandidateBundleError("invalid model asset SHA-256")
         if isinstance(asset["size"], bool) or not isinstance(asset["size"], int) or asset["size"] < 1:
             raise CandidateBundleError("invalid model asset size")
@@ -172,8 +175,6 @@ def read_assets(entrypoint: Path) -> list[dict]:
     return payload["assets"]
 
 
-_SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-_HEX64 = re.compile(r"[a-f0-9]{64}")
 _INPUT_KEYS = {"name", "source_node_id", "artifact_id", "content_sha256", "files", "purpose"}
 #: Formats whose content trusted code can check before a Child loads it.
 INHERITABLE_SUFFIXES = {".safetensors", ".json", ".txt"}

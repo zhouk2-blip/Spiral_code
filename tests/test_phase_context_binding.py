@@ -1,5 +1,4 @@
 """Plan, apply and Analyze contexts bound to the frozen task, and structured plan obstacles."""
-import copy
 import unittest
 from pathlib import Path
 from unittest.mock import patch

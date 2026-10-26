@@ -1,7 +1,6 @@
 """Curate's two modes: incremental at every close, scoped historical review on evidence only."""
 import copy
 import unittest
-from pathlib import Path
 from unittest import mock
 
 from src.protocol.policy_core import ProtocolError, agents, campaign, catalog, read_json, reviews, write_json

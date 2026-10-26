@@ -27,6 +27,10 @@ from typing import Any, Callable, Sequence
 
 from src.evaluator import candidate_bundle
 from src.evaluator import prepared_artifact
+from src.evaluator.evaluation_contract import BENCHMARK_OBJECTIVES, HELDOUT_OBJECTIVES
+
+#: Evaluator files and task configurations a Candidate may not name.
+_EVALUATOR_INTERNALS = re.compile(r"benchmark_tasks\.json|heldout_tasks\.json|evaluate\.py|evaluation_contract\.py")
 
 
 class CandidateExecutionError(RuntimeError):
@@ -373,7 +377,7 @@ def validate_candidate_program(
                 imported.update(alias.name.split(".", 1)[0] for alias in node.names)
             elif isinstance(node, ast.ImportFrom) and node.module:
                 imported.add(node.module.split(".", 1)[0])
-        if re.search(r"benchmark_tasks\.json|heldout_tasks\.json|evaluate\.py|evaluation_contract\.py", text):
+        if _EVALUATOR_INTERNALS.search(text):
             raise CandidatePolicyViolation("Candidate source may not inspect evaluator internals")
     forbidden_source_imports = sorted(imported & forbidden_imports)
     if forbidden_source_imports:
@@ -382,15 +386,7 @@ def validate_candidate_program(
             + ", ".join(forbidden_source_imports)
         )
 
-    task_slugs = {
-        "zaleplon_mpo",
-        "deco_hop",
-        "drd2_docking",
-        "median_2",
-        "sitagliptin_mpo",
-        "osimetrinib_mpo",
-        "amlodipine_mpo",
-    }
+    task_slugs = {*BENCHMARK_OBJECTIVES, *HELDOUT_OBJECTIVES}
     texts = [text for text, _ in sources]
     if program.controlled:
         # A controlled preparation may become an inheritable checkpoint, so its
@@ -402,7 +398,7 @@ def validate_candidate_program(
                 text = path.read_text(encoding="utf-8")
             except (OSError, UnicodeDecodeError):
                 continue
-            if re.search(r"benchmark_tasks\.json|heldout_tasks\.json|evaluate\.py|evaluation_contract\.py", text):
+            if _EVALUATOR_INTERNALS.search(text):
                 raise CandidatePolicyViolation("Candidate configuration may not reference evaluator internals")
             texts.append(text)
     mentioned_tasks = sorted(slug for slug in task_slugs if any(slug in text for text in texts))

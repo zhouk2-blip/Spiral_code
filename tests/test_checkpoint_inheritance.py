@@ -4,7 +4,6 @@ from __future__ import annotations
 import errno
 import json
 import shutil
-import struct
 import sys
 import tempfile
 import threading
@@ -169,7 +168,7 @@ class Chain(unittest.TestCase):
         if record is not None:
             manifest['preparation'] = record
         (staging / prepared_artifact.MANIFEST_NAME).write_text(json.dumps(manifest))
-        prepared_artifact._make_read_only(staging, include_root=False)
+        prepared_artifact._make_read_only(staging)
         self.cache.mkdir(parents=True, exist_ok=True)
         staging.rename(self.cache / artifact_id); (self.cache / artifact_id).chmod(0o555)
         return prepared_artifact.load(self.cache, artifact_id)

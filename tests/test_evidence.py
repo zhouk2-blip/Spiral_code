@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import unittest
 
-from src.protocol.policy_core import campaign, evidence, execution, read_json
+from src.protocol.policy_core import evidence, execution, read_json
 from src.protocol.policy_core.evidence import EvidenceError
 from tests import fixtures
 

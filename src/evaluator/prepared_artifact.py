@@ -91,6 +91,12 @@ class PreparedArtifact:
         return record
 
 
+#: A publication lock whose owner stops heartbeating for this long may be taken over.
+LEASE_SECONDS = 120.0
+#: How often a waiting publisher re-checks the lock.
+POLL_INTERVAL_SECONDS = 0.1
+
+
 class PreparedArtifactStore:
     """Materialize Prepared Artifacts behind one atomic publication interface."""
 
@@ -99,19 +105,13 @@ class PreparedArtifactStore:
         cache_root: Path,
         *,
         lock_timeout_seconds: float = 3600.0,
-        lease_seconds: float = 120.0,
-        poll_interval_seconds: float = 0.1,
     ) -> None:
         if lock_timeout_seconds <= 0:
             raise ValueError("lock_timeout_seconds must be positive")
-        if lease_seconds <= 0:
-            raise ValueError("lease_seconds must be positive")
-        if poll_interval_seconds <= 0:
-            raise ValueError("poll_interval_seconds must be positive")
         self._cache_root = cache_root.resolve()
         self._lock_timeout_seconds = lock_timeout_seconds
-        self._lease_seconds = lease_seconds
-        self._poll_interval_seconds = poll_interval_seconds
+        self._lease_seconds = LEASE_SECONDS
+        self._poll_interval_seconds = POLL_INTERVAL_SECONDS
 
     def materialize(
         self,
@@ -167,7 +167,7 @@ class PreparedArtifactStore:
                 # contents are immutable before publication; the root becomes
                 # read-only immediately after the atomic rename while the
                 # per-artifact publication lock is still held.
-                _make_read_only(staging, include_root=False)
+                _make_read_only(staging)
                 _sync_tree(staging)
                 try:
                     os.rename(staging, final_path)
@@ -742,11 +742,10 @@ def _write_json(path: Path, payload: object) -> None:
     os.replace(temporary, path)
 
 
-def _make_read_only(root: Path, *, include_root: bool = True) -> None:
+def _make_read_only(root: Path) -> None:
+    """Freeze everything below ``root``; the root stays writable for its atomic rename."""
     for path in sorted(root.rglob("*"), reverse=True):
         path.chmod(0o555 if path.is_dir() else 0o444)
-    if include_root:
-        root.chmod(0o555)
 
 
 def _make_writable(root: Path) -> None:

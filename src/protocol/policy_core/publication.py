@@ -19,7 +19,6 @@ from typing import Any
 
 from . import ProtocolError, TERMINAL_TICKET_STATES, canonical_hash, file_sha256, read_json, write_json
 from .catalog import comparison
-from .evidence import compute_code_hash
 from src.evaluator import candidate_bundle
 
 FORMAT_VERSION = 1
