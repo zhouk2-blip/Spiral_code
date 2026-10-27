@@ -80,6 +80,11 @@ commitment; return a rejection to the same role under the same work id.
 - `kind: slot` with `step: heldout`: run `commands` (one held-out seed of
   `node_id`) concurrently with the other held-out items. These come only at a
   closed round in Research in Depth, as described under Held-out evaluation.
+- `background` (beside `work`): start each item's `commands` as a background
+  process from the repository root and carry on without waiting; never block the
+  campaign on it. After a round closes this republishes the research site; its
+  output goes to the item's `log`, and a failure is retried by the next close
+  and the daily schedule.
 
 ### Held-out evaluation
 

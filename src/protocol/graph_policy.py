@@ -2457,7 +2457,9 @@ class AdvancePort:
         return close_round_command(self.paths)
 
     def publish_site(self, result):
-        return _publish_site_after_close(self.paths, result)
+        # advance hands the republication back as background work instead of waiting on it.
+        work = None if result.get('already_closed') else site_publication.background_work(self.paths.repo)
+        return {**result, 'background': [work]} if work else result
 
     def reselect_anchor(self):
         return reselect_anchor_command(self.paths)

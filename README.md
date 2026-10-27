@@ -221,9 +221,11 @@ bash gitpush/publish_site.sh --dry-run       # export and show the change, no co
 scrontab gitpush/publish_site.scrontab       # log: .scratch/publish_site.log
 ```
 
-Once the `site/` checkout exists, every successful round close (through
-`advance` or `close-round`) also runs `publish_site.sh`, so the page follows the campaign round by round as
-the experiment branches do; its outcome is reported as `site_publication` and
+Once the `site/` checkout exists, every successful round close republishes the
+site, so the page follows the campaign round by round as the experiment
+branches do. `advance` does not wait for it: it returns the publication under
+`background` for the orchestrator to start while planning continues. The manual
+`close-round` command runs it directly and reports `site_publication`. Output is
 logged to `.scratch/publish_site.log`. A failed publish never fails the close.
 `SPIRAL_SITE_PUBLISH=0` disables it. An export that only restamps `generated_at`
 is discarded, so nothing commits unless the record moved; a commit whose push

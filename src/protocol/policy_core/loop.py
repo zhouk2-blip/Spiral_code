@@ -107,39 +107,47 @@ def advance(port: Port, max_steps: int = STEP_LIMIT) -> dict[str, Any]:
         if not held:
             return outcome(port.snapshot(), 'busy', reason='another advance is running for this campaign')
         performed: list[dict[str, Any]] = []
+        background: list[dict[str, Any]] = []
+
+        def finish(result: dict[str, Any]) -> dict[str, Any]:
+            # Background work (a site republication) is started, never waited on.
+            return {**result, 'background': background} if background else result
+
         refused: dict[str, dict[str, Any]] = {}
         for _ in range(max_steps):
             try:
                 decided = _next_step(port, port.snapshot(), refused)
             except ProtocolError as exc:
-                return outcome(port.snapshot(), 'blocked', performed=performed, reason=str(exc))
+                return finish(outcome(port.snapshot(), 'blocked', performed=performed, reason=str(exc)))
             if isinstance(decided, dict):
-                return {**decided, 'performed': performed}
+                return finish({**decided, 'performed': performed})
             step, target, action, refuse = decided
             if any((done['step'], done['target']) == (step, target) for done in performed):
-                return outcome(port.snapshot(), 'blocked', performed=performed,
-                               reason=f'{step} {target} made no progress')
+                return finish(outcome(port.snapshot(), 'blocked', performed=performed,
+                                      reason=f'{step} {target} made no progress'))
             try:
                 result = action()
             except agents.PendingAgentDecision as exc:
-                return outcome(port.snapshot(), 'work', work=[_campaign_agent_work(step, exc)],
-                               performed=performed)
+                return finish(outcome(port.snapshot(), 'work', work=[_campaign_agent_work(step, exc)],
+                                      performed=performed))
             except ProtocolError as exc:
                 if refuse is not None:
                     try:
                         refused[target] = refuse(exc)
                     except ProtocolError as failure:
-                        return outcome(port.snapshot(), 'blocked', performed=performed,
-                                       reason=f'{step} {target}: {exc}; {failure}')
+                        return finish(outcome(port.snapshot(), 'blocked', performed=performed,
+                                              reason=f'{step} {target}: {exc}; {failure}'))
                     continue
                 if getattr(exc, 'response_path', None):
-                    return outcome(port.snapshot(), 'work', performed=performed,
-                                   work=[_campaign_agent_work(step, exc, rejection=str(exc))])
-                return outcome(port.snapshot(), 'blocked', performed=performed,
-                               reason=f'{step} {target}: {exc}')
+                    return finish(outcome(port.snapshot(), 'work', performed=performed,
+                                          work=[_campaign_agent_work(step, exc, rejection=str(exc))]))
+                return finish(outcome(port.snapshot(), 'blocked', performed=performed,
+                                      reason=f'{step} {target}: {exc}'))
             performed.append({'step': step, 'target': target, 'result': _step_summary(result)})
-        return outcome(port.snapshot(), 'step_limit', performed=performed,
-                       reason=f'{max_steps} deterministic steps done; call advance again')
+            if isinstance(result, Mapping):
+                background.extend(result.get('background') or [])
+        return finish(outcome(port.snapshot(), 'step_limit', performed=performed,
+                              reason=f'{max_steps} deterministic steps done; call advance again'))
 
 
 def _next_step(port: Port, snapshot, refused):

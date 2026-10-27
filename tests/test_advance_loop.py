@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import unittest
 from collections import Counter
@@ -250,6 +251,19 @@ class AdvanceLoopTest(unittest.TestCase):
         snapshot = gp.load_snapshot(h.paths)
         self.assertEqual(snapshot['profile_epoch']['suggestion_batch_size'], 2, 'the Agent chose the profile')
         self.assertEqual(opened['window'], 1, 'the baselined Anchor opens the first window')
+
+    def test_a_round_close_returns_the_site_publication_as_background_work(self):
+        h = self.campaign()
+        script = h.repo / 'gitpush' / 'publish_site.sh'
+        script.parent.mkdir(parents=True, exist_ok=True)
+        script.write_text('touch "$(dirname "$0")/../published"\n')
+        (h.repo / 'site' / '.git').mkdir(parents=True)
+        with mock.patch.dict(os.environ, {'SPIRAL_SITE_PUBLISH': '1'}):
+            os.environ.pop('SPIRAL_SITE_DIR', None)
+            closed = Operator(h).drive_until(lambda r: any(p['step'] == 'close_round' for p in r['performed']))
+        self.assertEqual([item['kind'] for item in closed['background']], ['background'])
+        self.assertIn('bash gitpush/publish_site.sh', closed['background'][0]['commands'][0])
+        self.assertFalse((h.repo / 'published').exists(), 'advance hands the publication back unrun')
 
     # -- 2. a missing response waits; a failed slot still closes -----------------
 

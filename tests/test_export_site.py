@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from src.dashboard import export_site, server
+from src.protocol import graph_policy
 from src.protocol.policy_core import site_publication
 from tests import fixtures
 from tests.test_dashboard import publish_evaluator_summary
@@ -170,6 +171,19 @@ class SitePublicationTest(unittest.TestCase):
         self.assertEqual(outcome, {"launched": True, "exit_code": 3, "log": ".scratch/publish_site.log"})
         self.assertTrue((self.repo / "published").exists())
         self.assertIn("pushed", (self.repo / ".scratch" / "publish_site.log").read_text("utf-8"))
+
+    def test_advance_hands_the_publication_back_instead_of_running_it(self) -> None:
+        self._publisher("touch published\n")
+        (self.repo / "site" / ".git").mkdir(parents=True)
+        work = site_publication.background_work(self.repo)
+        self.assertEqual(work["kind"], "background")
+        self.assertIn("bash gitpush/publish_site.sh", work["commands"][0])
+        port = graph_policy.AdvancePort(graph_policy.Paths(self.repo, "view"))
+        self.assertEqual(port.publish_site({"round": 1})["background"], [work])
+        self.assertNotIn("background", port.publish_site({"round": 1, "already_closed": True}))
+        self.assertFalse((self.repo / "published").exists(), "advance never runs the publisher itself")
+        with mock.patch.dict(os.environ, {"SPIRAL_SITE_PUBLISH": "0"}):
+            self.assertIsNone(site_publication.background_work(self.repo))
 
 
 if __name__ == "__main__":
