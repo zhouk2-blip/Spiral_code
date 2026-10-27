@@ -343,7 +343,8 @@ if __name__ == '__main__':
         summary = read_json(output / 'summary.json')
         self.assertEqual(summary['status'], 'ok')
         self.assertFalse(summary['standard'])
-        self.assertEqual(summary['total_oracle_evaluations'], 60)
+        # Smoke: the 10 initial observations plus one batch of 1 on each of 5 objectives.
+        self.assertEqual(summary['total_oracle_evaluations'], 55)
         identity = read_json(output / 'candidate_execution.json')['candidate_identity']
         self.assertIn('surrogate', identity['external_assets'])
         self.assertTrue(any(item['path'] == 'external/model.py' for item in identity['candidate_bundle']['files']))

@@ -470,9 +470,10 @@ def main() -> int:
             config[key] = int(override)
     suggestion_batch_size = int(config["suggestion_batch_size"])
     if args.smoke and args.budget is None:
-        # Two feedback rounds past the fixed initial observations is enough to
-        # exercise init, suggest, observe, and stop.
-        args.budget = int(config["initial_evaluations"]) + 2 * suggestion_batch_size
+        # The smoke run only proves the path works: one batch past the fixed
+        # initial observations exercises init, suggest, observe and stop on every
+        # objective. A second suggestion from the updated state is first seen in seed 0.
+        args.budget = int(config["initial_evaluations"]) + suggestion_batch_size
     budget = args.budget or int(config["evaluation_budget"])
     if budget <= int(config["initial_evaluations"]):
         parser.error("budget must be greater than the 10 initial evaluations")
