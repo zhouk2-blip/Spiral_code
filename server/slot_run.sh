@@ -17,7 +17,8 @@ require_evaluator slot_run
 # running seed (or of the next seed) is refused instead of sharing its staging.
 mkdir -p .slots
 exec 8>".slots/slot-$N.run.lock"
-flock -n 8 || { echo "slot_run: slot $N is already running an evaluation" >&2; exit 1; }
+# Wait briefly: the previous seed's runner releases the lock just after its receipt appears.
+flock -w 30 8 || { echo "slot_run: slot $N is already running an evaluation" >&2; exit 1; }
 # A seed is finished once its exit receipt exists, success or failure.
 if [ "$mode" != --smoke ] && [ -e "$WT/runs/staging/seed-$seed/execution.json" ]; then
   echo "slot_run: slot $N seed $seed already has an exit receipt" >&2; exit 1

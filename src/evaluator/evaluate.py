@@ -152,50 +152,48 @@ def evaluate_task(
     if len(set(canonical_initial)) != len(canonical_initial):
         raise ValueError("initial_smiles.json contains duplicates")
 
-    request = ObjectiveSessionRequest(
-        objective=task,
-        program=program,
-        corpus=corpus,
-        artifact_dir=artifact_dir,
-        stderr_path=stderr_path,
-        device=device,
-    )
-    # Start the Candidate first: its interpreter starts up while the oracle is built.
-    # It receives nothing until init, and the task deadline is unchanged.
-    with execution.start_objective(request) as session:
-        oracle = None if backend == "fake" else create_oracle(task, seed, budget)
-        oracle_seconds = time.monotonic()
-        initial_scores = score_smiles(oracle, task, canonical_initial, backend)
-        oracle_seconds = time.monotonic() - oracle_seconds
+    oracle = None if backend == "fake" else create_oracle(task, seed, budget)
+    oracle_seconds = time.monotonic()
+    initial_scores = score_smiles(oracle, task, canonical_initial, backend)
+    oracle_seconds = time.monotonic() - oracle_seconds
 
-        seen = dict(zip(canonical_initial, initial_scores))
-        best = max(initial_scores)
-        initial_best = best
-        best_curve: list[float] = []
-        with trajectory_path.open("w", encoding="utf-8") as trajectory:
-            for smiles, score in zip(canonical_initial, initial_scores):
-                best = max(best, score)
-                best_curve.append(best)
-                trajectory.write(
-                    json.dumps(
-                        {
-                            "evaluation": len(best_curve),
-                            "source": "initial",
-                            "smiles": smiles,
-                            "score": score,
-                            "best_so_far": best,
-                        },
-                        separators=(",", ":"),
-                    )
-                    + "\n"
+    seen = dict(zip(canonical_initial, initial_scores))
+    best = max(initial_scores)
+    initial_best = best
+    best_curve: list[float] = []
+    with trajectory_path.open("w", encoding="utf-8") as trajectory:
+        for smiles, score in zip(canonical_initial, initial_scores):
+            best = max(best, score)
+            best_curve.append(best)
+            trajectory.write(
+                json.dumps(
+                    {
+                        "evaluation": len(best_curve),
+                        "source": "initial",
+                        "smiles": smiles,
+                        "score": score,
+                        "best_so_far": best,
+                    },
+                    separators=(",", ":"),
                 )
+                + "\n"
+            )
 
-            attempts = 0
-            accepted_attempts = 0
-            invalid_attempts = 0
-            duplicate_attempts = 0
-            budget_full_attempts = 0
-            deadline = started + float(config["task_timeout_seconds"])
+        attempts = 0
+        accepted_attempts = 0
+        invalid_attempts = 0
+        duplicate_attempts = 0
+        budget_full_attempts = 0
+        deadline = started + float(config["task_timeout_seconds"])
+        request = ObjectiveSessionRequest(
+            objective=task,
+            program=program,
+            corpus=corpus,
+            artifact_dir=artifact_dir,
+            stderr_path=stderr_path,
+            device=device,
+        )
+        with execution.start_objective(request) as session:
             session.send(
                 {
                     "type": "init",

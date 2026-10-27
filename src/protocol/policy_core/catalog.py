@@ -192,18 +192,26 @@ class CatalogStore:
         if not version.startswith('v-') or len(version) != 26 or any(c not in '0123456789abcdef' for c in version[2:]):
             raise ProtocolError('invalid catalog version')
         directory = self.root / 'versions' / version
-        release = read_json(directory / 'catalog.json')
-        marker = read_json(directory / 'COMPLETE.json')
+        files = (directory / 'catalog.json', directory / 'COMPLETE.json')
+        # A published version is immutable: verify it in full once per process, and
+        # again only if either file has been replaced or rewritten since. The
+        # signature is taken before reading and must still hold after it.
+        try:
+            signature = _file_signature(*files)
+        except OSError:
+            signature = None
+        release = read_json(files[0])
+        marker = read_json(files[1])
         if not release or not marker:
             raise ProtocolError(f'catalog {version} is missing or incomplete')
-        # A published version is immutable: verify it in full once per process, and
-        # again only if either file has been replaced or rewritten since.
-        signature = _file_signature(directory / 'catalog.json', directory / 'COMPLETE.json')
-        if _VERIFIED_RELEASES.get(str(directory)) != signature:
+        if signature is None or _file_signature(*files) != signature:
+            signature = None
+        if signature is None or _VERIFIED_RELEASES.get(str(directory)) != signature:
             if marker.get('sha256') != canonical_hash(release):
                 raise ProtocolError(f'catalog {version} is missing or incomplete')
             self.validate(release)
-            _VERIFIED_RELEASES[str(directory)] = signature
+            if signature is not None:
+                _VERIFIED_RELEASES[str(directory)] = signature
         return release
 
     def _ledger_files(self) -> list[Path]:

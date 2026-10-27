@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import zipfile
 from pathlib import Path
@@ -112,6 +113,13 @@ class CandidateBundleTest(unittest.TestCase):
         bundle._VERIFIED_ASSETS.clear()
         self.addCleanup(bundle._VERIFIED_ASSETS.clear)
         with patch.object(bundle, 'file_digest', wraps=bundle.file_digest) as digest:
+            # Changed within the last second: not yet trusted by fingerprint.
+            bundle.verify_assets(self.source, cache, allowed=True)
+            bundle.verify_assets(self.source, cache, allowed=True)
+            self.assertEqual(digest.call_count, 2, 'a just-written asset is hashed every time')
+        later = time.time_ns() + 5_000_000_000
+        with patch.object(bundle, 'file_digest', wraps=bundle.file_digest) as digest, \
+                patch.object(bundle.time, 'time_ns', return_value=later):
             bundle.verify_assets(self.source, cache, allowed=True)
             bundle.verify_assets(self.source, cache, allowed=True)
             self.assertEqual(digest.call_count, 1, 'an unchanged asset is not hashed again')

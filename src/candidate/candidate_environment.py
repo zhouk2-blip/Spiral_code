@@ -18,6 +18,12 @@ from src.candidate import wheelhouse
 from src.protocol.policy_core import read_json, write_json
 
 
+
+def _uv_env() -> dict[str, str]:
+    """Copy packages out of uv's shared cache: a Candidate editing its own
+    site-packages must never edit files other environments share."""
+    return {**os.environ, "UV_LINK_MODE": "copy"}
+
 def build_target(repo: Path, worktree: Path, run_tag: str, *, mutable: bool = True):
     repo, worktree = repo.resolve(), worktree.resolve()
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", run_tag) or ".." in run_tag:
@@ -134,7 +140,7 @@ def sync_node(repo: Path, worktree: Path, run_tag: str, *, addition: str | None 
             command += index
         for house in houses:
             command += ["--find-links", str(house / "index")]
-        subprocess.run(command, check=True)
+        subprocess.run(command, check=True, env=_uv_env())
         normalize_lock(resolved)
         if not offline and resolved.read_text().strip():
             downloads = temporary / "wheels"
@@ -145,11 +151,11 @@ def sync_node(repo: Path, worktree: Path, run_tag: str, *, addition: str | None 
             if node_house not in houses:
                 houses.append(node_house)
         wheelhouse.verify_lock(resolved, houses)
-        command = [uv, "pip", "sync", "--python", str(candidate_python), "--no-index"]
+        command = [uv, "pip", "sync", "--python", str(candidate_python), "--no-index", "--compile-bytecode"]
         for house in houses:
             command += ["--find-links", str(house / "index")]
-        subprocess.run([*command, str(resolved)], check=True)
-        subprocess.run([uv, "pip", "check", "--python", str(candidate_python)], check=True)
+        subprocess.run([*command, str(resolved)], check=True, env=_uv_env())
+        subprocess.run([uv, "pip", "check", "--python", str(candidate_python)], check=True, env=_uv_env())
         shutil.copyfile(resolved, lock)
     record_ready(worktree)
 

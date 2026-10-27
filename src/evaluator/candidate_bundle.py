@@ -16,6 +16,7 @@ import json
 import re
 import shutil
 import stat
+import time
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -250,6 +251,8 @@ def asset_path(cache: Path, asset: dict) -> Path:
 #: Assets this process already hashed in full, by path: their digest and the inode
 #: fingerprint they had then. Any write, replacement or mode change alters
 #: ctime, the inode or the mode, none of which an unprivileged process can restore.
+#: Like git's racily-clean rule, a file is trusted by fingerprint only if it was
+#: unchanged across the hash and last changed well before it.
 _VERIFIED_ASSETS: dict[str, tuple[str, tuple[int, ...]]] = {}
 
 
@@ -274,9 +277,11 @@ def verify_assets(entrypoint: Path, cache: Path | None, *, allowed: bool) -> dic
         # hash each in full once, then confirm its inode has not changed since.
         fingerprint = _asset_fingerprint(path)
         if _VERIFIED_ASSETS.get(str(path)) != (asset["sha256"], fingerprint):
+            hashed_at = time.time_ns()
             if fingerprint[2] != asset["size"] or file_digest(path) != asset["sha256"]:
                 raise CandidateBundleError("model asset content hash mismatch: " + asset["name"])
-            _VERIFIED_ASSETS[str(path)] = (asset["sha256"], fingerprint)
+            if _asset_fingerprint(path) == fingerprint and fingerprint[4] < hashed_at - 1_000_000_000:
+                _VERIFIED_ASSETS[str(path)] = (asset["sha256"], fingerprint)
         if path.stat().st_mode & 0o222:
             raise CandidateBundleError("model assets must be mounted read-only: " + asset["name"])
         resolved[asset["name"]] = str(path.resolve())
