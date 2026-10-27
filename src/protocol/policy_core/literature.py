@@ -140,7 +140,7 @@ def check_reuse(review, context, urls):
         raise ProtocolError('each adoption in a reused review must state its applicability to the current node')
 
 
-def check_bottleneck_review(payload, context, known):
+def check_bottleneck_review(payload, known):
     review = payload.get('bottleneck_review')
     if not review:
         if any(position.get('literature_basis') for position in payload['portfolio']):

@@ -34,7 +34,7 @@ class DepthAnchorTest(unittest.TestCase):
         return campaign.build_shortlist(self.snapshot, self.view, lineage_id='L01', scope_node_ids=scope)
 
     def resolve(self, decision, shortlist=None):
-        return campaign.resolve_anchor(self.snapshot, self.view, shortlist or self.shortlist(), decision)
+        return campaign.resolve_anchor(self.view, shortlist or self.shortlist(), decision)
 
     def policy(self, parents):
         return fixtures.Campaign.depth_policy(None, self.anchor, portfolio=[{

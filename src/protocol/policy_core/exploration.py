@@ -86,8 +86,13 @@ def redeemed(window, reservation):
     return [tid for tid in reservation['redeemed_ticket_ids'] if _spends(window['tickets'][tid])]
 
 
+def unredeemed(window, reservation):
+    """Positions a reservation still holds back for follow-ups not yet run."""
+    return max(0, reservation['reserved'] - len(redeemed(window, reservation)))
+
+
 def outstanding(window):
-    return sum(max(0, reservation['reserved'] - len(redeemed(window, reservation)))
+    return sum(unredeemed(window, reservation)
                for reservation in (window.get('reservations') or {}).values()
                if reservation['status'] == 'active')
 
@@ -103,24 +108,28 @@ def fresh(lineage):
     return not window or window['status'] == 'closed' or (window['status'] == 'open' and not committed(window))
 
 
+def _all_windows(lineage):
+    """Closed windows first, then the current one (an empty dict before any opens)."""
+    return [*lineage.get('exploration_history', []), lineage.get('exploration_window') or {}]
+
+
 def introduced_identities(lineage):
     """Every identity that already received a reservation, in any window of the lineage."""
-    windows = [*lineage.get('exploration_history', []), lineage.get('exploration_window') or {}]
+    windows = _all_windows(lineage)
     return {anchor: {'approach_id': approach_id, 'window_id': window.get('window_id')}
             for window in windows for approach_id, reservation in (window.get('reservations') or {}).items()
             for anchor in reservation['identity']}
 
 
 def reserved_approaches(lineage):
-    windows = [*lineage.get('exploration_history', []), lineage.get('exploration_window') or {}]
-    return {approach_id for window in windows for approach_id in (window.get('reservations') or {})}
+    return {approach_id for window in _all_windows(lineage) for approach_id in (window.get('reservations') or {})}
 
 
 def release(window, approach_id, reason, status='released'):
     reservation = (window.get('reservations') or {}).get(approach_id)
     if reservation and reservation['status'] == 'active':
         reservation.update(status=status, release_reason=reason,
-                           released_unused=max(0, reservation['reserved'] - len(redeemed(window, reservation))))
+                           released_unused=unredeemed(window, reservation))
 
 
 def context(snapshot, view, lineage_id):
@@ -136,8 +145,7 @@ def context(snapshot, view, lineage_id):
     window['used'] = used(window)
     window['outstanding'] = outstanding(window)
     window['reserved_followups'] = {approach_id: {'reserved': r['reserved'], 'redeemed': len(redeemed(window, r)),
-                                                  'outstanding': max(0, r['reserved'] - len(redeemed(window, r)))
-                                                                 if r['status'] == 'active' else 0,
+                                                  'outstanding': unredeemed(window, r) if r['status'] == 'active' else 0,
                                                   'status': r['status']}
                                     for approach_id, r in (window.get('reservations') or {}).items()}
     window['remaining'] = max(0, WINDOW_LIMIT - committed(window))
@@ -163,10 +171,9 @@ def register(snapshot, tickets, reservations=None, releases=()):
         release(window, approach_id, 'its route ended or its goal was completed')
     new = [ticket for ticket in tickets if ticket['ticket_id'] not in window['tickets']]
     for ticket in new:
-        identity_ = ticket['ticket_id']
-        window['tickets'][identity_] = copy.deepcopy(ticket)
+        window['tickets'][ticket['ticket_id']] = copy.deepcopy(ticket)
         if ticket['kind'] in COUNTED_KINDS:
-            window['registered_ticket_ids'].append(identity_)
+            window['registered_ticket_ids'].append(ticket['ticket_id'])
     known = introduced_identities(selected_lineage(snapshot))
     for approach_id, request in sorted((reservations or {}).items()):
         if approach_id in held:
@@ -473,7 +480,7 @@ def paired_comparison(snapshot, view, node_id, anchor_id):
             'task_safe': not any(task['material_regression'] for task in tasks.values()), 'tasks': tasks}
 
 
-def finish_window(snapshot, shortlist, outcome):
+def finish_window(snapshot, shortlist):
     lineage = selected_lineage(snapshot)
     window = lineage['exploration_window']
     sync_tickets(snapshot)

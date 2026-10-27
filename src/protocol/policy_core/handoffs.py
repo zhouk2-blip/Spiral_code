@@ -26,7 +26,7 @@ INTENT_ROLE = {'draft': 'draft', 'improve': 'improve', 'ablation': 'improve', 'r
 
 def reservation(paths, snapshot, slot):
     """Validate the current reservation, including legacy reservations' run hash."""
-    payload = read_json(paths.slots / f'slot-{int(slot)}.ticket.json')
+    payload = read_json(paths.slot_file(int(slot), 'ticket.json'))
     if not isinstance(payload, dict):
         raise ProtocolError(f'slot {slot} holds no reserved ticket')
     offered = payload.get('ticket') or {}
@@ -56,7 +56,7 @@ def active_ticket(paths, snapshot, ticket_id):
 
 def staging(paths, ticket):
     slot = ticket.get('slot')
-    return paths.repo / '.worktrees' / f'slot-{slot}' / 'runs/staging' if slot is not None else None
+    return paths.worktree(slot) / 'runs/staging' if slot is not None else None
 
 
 def active_seed_dirs(paths, ticket, search_seeds):
@@ -115,7 +115,7 @@ def report(paths, ticket, role):
     return value, canonical if first is not None or second is None else legacy
 
 
-def validate_result(paths, snapshot, ticket, payload, intent, frozen):
+def validate_result(paths, ticket, payload, intent, frozen):
     """Validate all frozen identities before any ledger write or slot release."""
     result = copy.deepcopy(payload)
     expected = {key: ticket.get(key) for key in

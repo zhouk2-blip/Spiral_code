@@ -14,15 +14,19 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from . import (ProtocolError, TERMINAL_TICKET_STATES, canonical_hash, file_sha256, finite_float,
-               read_json, utc_now, validate_payload, write_json)
+               read_json, run_file, utc_now, validate_payload, write_json)
 from . import catalog_maintenance as maintenance
 from .catalog_maintenance import resolve_reference  # noqa: F401  (part of the catalog API)
 from . import knowledge
+from src.evaluator import candidate_bundle
+from .evidence import Ledger
 
 LAYERS = ('execution', 'direct_behavior', 'downstream_behavior', 'score', 'contribution')
 #: The ledger files a catalog release is built from, relative to the policy directory.
 LEDGER_PATTERNS = ('nodes/n-*.json', 'replicas/*/seed-*.json', 'curate/observations/n-*.json', 'curate/clusters/c-*.json')
 STATUSES = {'not_measured', 'undetermined', 'supported', 'counterexample', 'mixed', 'not_applicable'}
+#: Claim statuses that answer a question with evidence, whichever way it fell.
+ANSWERED = frozenset({'supported', 'counterexample', 'mixed'})
 DIRECTIONS = {'add', 'modify', 'remove', 'validate', 'combination', 'root', 'unknown'}
 #: What an evidence revision covered until 2026-10-02, when candidate bundles were added.
 LEGACY_INPUTS = ('node', 'replicas', 'code', 'parent', 'parent_replicas')
@@ -175,10 +179,20 @@ def _file_signature(*paths: Path) -> tuple[tuple[int, ...], ...]:
     return tuple(signature)
 
 
+def _handoff_sources(handoff: Mapping[str, Any]) -> list[str]:
+    """The files a handoff's provenance cites."""
+    provenance = handoff.get('source') or {}
+    return [*provenance.get('files', []), *([provenance['path']] if provenance.get('path') else [])]
+
+
 class CatalogStore:
     def __init__(self, policy: Path):
         self.policy = Path(policy).resolve()
         self.root = self.policy / 'catalog'
+
+    def version_dir(self, version: str) -> Path:
+        """The directory holding one immutable catalog version."""
+        return self.root / 'versions' / version
 
     def round_path(self, round_number: int) -> Path:
         """The catalog version pinned when a round closed."""
@@ -191,7 +205,7 @@ class CatalogStore:
     def load(self, version: str) -> dict[str, Any]:
         if not version.startswith('v-') or len(version) != 26 or any(c not in '0123456789abcdef' for c in version[2:]):
             raise ProtocolError('invalid catalog version')
-        directory = self.root / 'versions' / version
+        directory = self.version_dir(version)
         files = (directory / 'catalog.json', directory / 'COMPLETE.json')
         # A published version is immutable: verify it in full once per process, and
         # again only if either file has been replaced or rewritten since. The
@@ -238,9 +252,8 @@ class CatalogStore:
         observations = {p.stem: read_json(p) for p in sorted((self.policy / 'curate/observations').glob('n-*.json'))}
         clusters = {p.stem: read_json(p) for p in sorted((self.policy / 'curate/clusters').glob('c-*.json'))}
         search = snapshot['settings']['search_seeds']
-        replicas = {nid: {str(seed): read_json(self.policy / 'replicas' / nid / f'seed-{seed}.json')
-                          for seed in search if (self.policy / 'replicas' / nid / f'seed-{seed}.json').is_file()}
-                    for nid in nodes}
+        ledger = Ledger(self.policy)
+        replicas = {nid: ledger.replicas(nid, search) for nid in nodes}
         source_paths = self._ledger_files()
         # Source manifests contain search replicas only. Confirmation data never enters a catalog.
         source_paths = [p for p in source_paths if '/replicas/' not in str(p)
@@ -248,7 +261,6 @@ class CatalogStore:
         for nid in nodes:
             p = self.policy.parent / 'nodes' / nid / 'optimize.py'
             if p.exists():
-                from src.evaluator import candidate_bundle
                 source_paths.extend(candidate_bundle.candidate_files(p))
             lock = self.policy.parent / 'nodes' / nid / 'requirements.lock'
             if lock.is_file():
@@ -258,9 +270,8 @@ class CatalogStore:
                     replica['environment_lock_hash'] = digest
         manifest = {str(p.relative_to(self.policy.parent)): file_sha256(p) for p in sorted(set(source_paths))}
         for relative, expected in review.get('source_hashes', {}).items():
-            path = (self.policy.parent / relative.split('#', 1)[0]).resolve()
-            if (not path.is_relative_to(self.policy.parent) or not path.is_file()
-                or file_sha256(path) != expected):
+            path = run_file(self.policy.parent, relative)
+            if path is None or file_sha256(path) != expected:
                 raise ProtocolError('review source changed; reinterpret before applying the saved review: ' + relative)
         mechanisms = copy.deepcopy((previous or {}).get('mechanisms', {}))
         families = copy.deepcopy((previous or {}).get('families', {}))
@@ -494,14 +505,11 @@ class CatalogStore:
                               for source in claim.get('sources', [])]
         scientific_sources.extend(maintenance.sources(release))
         for handoff in release['handoffs'].values():
-            provenance = handoff.get('source') or {}
-            scientific_sources.extend(provenance.get('files', []))
-            if provenance.get('path'):
-                scientific_sources.append(provenance['path'])
+            scientific_sources.extend(_handoff_sources(handoff))
         for source in scientific_sources:
             relative = source.split('#', 1)[0]
-            path = (self.policy.parent / relative).resolve()
-            if not path.is_relative_to(self.policy.parent) or not path.is_file():
+            path = run_file(self.policy.parent, relative)
+            if path is None:
                 raise ProtocolError(f'missing or external catalog source {source}')
             check_search_source(path, self.policy, search)
             if relative not in manifest:
@@ -551,7 +559,7 @@ class CatalogStore:
             if contribution.get('conclusion') != 'unresolved' and not entry.get('interpretation_stale'):
                 if entry['claims']['execution']['status'] != 'supported':
                     raise ProtocolError('contribution requires supported execution of the intervention')
-                if entry['claims']['contribution']['status'] not in {'supported', 'counterexample', 'mixed'}:
+                if entry['claims']['contribution']['status'] not in ANSWERED:
                     raise ProtocolError('contribution requires a sourced claim at the contribution layer')
         if release['statistics']['nodes'] != len(entries):
             raise ProtocolError('catalog coverage count mismatch')
@@ -566,11 +574,7 @@ class CatalogStore:
         for handoff in release.get('handoffs', {}).values():
             if set(handoff.get('source_node_ids', [])) - set(entries):
                 raise ProtocolError('handoff cites unknown nodes')
-            provenance = handoff.get('source') or {}
-            sources = list(provenance.get('files', []))
-            if provenance.get('path'):
-                sources.append(provenance['path'])
-            if any(source.split('#', 1)[0] not in release['source_manifest'] for source in sources):
+            if any(source.split('#', 1)[0] not in release['source_manifest'] for source in _handoff_sources(handoff)):
                 raise ProtocolError('handoff source is absent from the provenance manifest')
         for mechanism in mechanisms.values():
             if set(mechanism.get('family_ids', [])) - set(release['families']):
@@ -594,7 +598,7 @@ class CatalogStore:
     def stage(self, release: Mapping[str, Any]) -> str:
         self.validate(release)
         version = release['version']
-        directory = self.root / 'versions' / version
+        directory = self.version_dir(version)
         if (directory / 'COMPLETE.json').exists():
             self.load(version)
             return version
@@ -648,7 +652,7 @@ def contribution_status(release: Mapping[str, Any], mechanism_id: str, anchor_id
             reasons.append('Anchor composition is unreviewed; inspect retained components first')
         if entry['claims']['execution']['status'] != 'supported':
             reasons.append('execution of the registered intervention is not established')
-        if entry['claims']['contribution']['status'] not in {'supported', 'counterexample', 'mixed'}:
+        if entry['claims']['contribution']['status'] not in ANSWERED:
             reasons.append('no supported interpretation at the contribution layer')
         if claim.get('conclusion') == 'interaction' or len(claim.get('target_mechanism_ids', [])) > 1:
             reasons.append('joint intervention evidence does not isolate this component contribution')

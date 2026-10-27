@@ -103,7 +103,7 @@ class AnchorDecisionTest(WaveHarness):
 
     def resolve(self, decision):
         return campaign.resolve_anchor(
-            self.campaign.snapshot, self.campaign.view(), self.list, decision
+            self.campaign.view(), self.list, decision
         )
 
     def test_selector_may_choose_a_lower_mean_equivalent_node(self) -> None:
@@ -181,7 +181,6 @@ class AnchorDecisionTest(WaveHarness):
                 "an Anchor outside the offered list cannot be kept",
             )
             outcome = campaign.resolve_anchor(
-                self.campaign.snapshot,
                 self.campaign.view(),
                 shortlist,
                 fixtures.anchor_decision(action="keep_anchor"),
@@ -193,7 +192,6 @@ class AnchorDecisionTest(WaveHarness):
         better = self.campaign.complete(self.tickets[0], macro=0.80)
         shortlist = self.shortlist([better])
         outcome = campaign.resolve_anchor(
-            self.campaign.snapshot,
             self.campaign.view(),
             shortlist,
             fixtures.anchor_decision(
@@ -211,7 +209,6 @@ class AnchorDecisionTest(WaveHarness):
         shortlist = self.shortlist([weaker])
         self.assertTrue(shortlist["current_anchor_selectable"])
         outcome = campaign.resolve_anchor(
-            self.campaign.snapshot,
             self.campaign.view(),
             shortlist,
             fixtures.anchor_decision(
@@ -234,7 +231,7 @@ class AnchorDecisionTest(WaveHarness):
         )
         shortlist = self.shortlist([simple, complex_node])
         outcome = campaign.resolve_anchor(
-            self.campaign.snapshot, self.campaign.view(), shortlist, None
+            self.campaign.view(), shortlist, None
         )
         self.assertEqual(outcome["selected_anchor"], simple)
         self.assertLess(

@@ -105,6 +105,11 @@ def _check_views() -> None:
                 raise EvidenceError("a caller mutated a shared evidence view in place")
 
 
+def macro_mean(node: Mapping[str, Any] | None) -> float | None:
+    """A node's macro-mean score, or None when it has none."""
+    return finite_float(((node or {}).get("aggregate_score") or {}).get("macro_mean"))
+
+
 class Ledger:
     """Durable evidence store for one campaign."""
 
@@ -274,6 +279,7 @@ class Ledger:
         if isinstance(existing, dict):
             return existing
         node = self._require_node(node_id)
+        activation = node.get("activation_evidence") or {}
         observation = {
             "node_id": node_id,
             "parent_id": node.get("parent_id"),
@@ -283,10 +289,8 @@ class Ledger:
             "layer_id": node.get("layer_id"),
             "mechanism_signature": node.get("mechanism_signature") or "unspecified",
             "research_intent": node["research_intent"],
-            "implementation_receipt": (node.get("activation_evidence") or {}).get(
-                "implementation_receipt"
-            ),
-            "finding_summary": (node.get("activation_evidence") or {}).get("finding_summary"),
+            "implementation_receipt": activation.get("implementation_receipt"),
+            "finding_summary": activation.get("finding_summary"),
             "molecular_assessment": node.get("molecular_assessment"),
             "activation_evidence": node.get("activation_evidence"),
             "mechanism_result": node.get("mechanism_result") or "inconclusive",
@@ -296,15 +300,13 @@ class Ledger:
             },
             "aggregate_score": node.get("aggregate_score"),
             "anchor_eligibility": node.get("anchor_eligibility") or "inconclusive",
-            "falsifier_status": (node.get("activation_evidence") or {}).get("falsifier_status"),
+            "falsifier_status": activation.get("falsifier_status"),
             "applicability_conditions": list(
-                (node.get("activation_evidence") or {}).get("applicability_conditions")
+                activation.get("applicability_conditions")
                 or node["research_intent"].get("applicability_conditions")
                 or []
             ),
-            "possible_failure_causes": list(
-                (node.get("activation_evidence") or {}).get("possible_failure_causes") or []
-            ),
+            "possible_failure_causes": list(activation.get("possible_failure_causes") or []),
             "round_injection_disposition": dict(injection) if injection else None,
             "cluster_id": None,
             "round": int(snapshot["round"]),
@@ -386,8 +388,8 @@ class Ledger:
         observations = [
             item for item in view["observations"].values() if item["lineage_id"] == lineage_id
         ]
-        anchor_mean = finite_float((anchor.get("aggregate_score") or {}).get("macro_mean"))
-        base_mean = finite_float((representative.get("aggregate_score") or {}).get("macro_mean"))
+        anchor_mean = macro_mean(anchor)
+        base_mean = macro_mean(representative)
         dossier = {
             "lineage_id": lineage_id,
             "method_thesis": str((lineage.get("method_proposal") or {}).get("method_thesis") or ""),

@@ -84,7 +84,7 @@ def publish_local(staging: Path, node: Path, ticket_id: str):
 def finalize(repo: Path, run_tag: str, slot: int):
     paths = graph_policy.Paths(repo, run_tag)
     paths.slots.mkdir(parents=True, exist_ok=True)
-    with (paths.slots / f'slot-{slot}.archive.lock').open('a+b') as lock:
+    with paths.slot_file(slot, 'archive.lock').open('a+b') as lock:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
         outcome = _finalize(paths, slot)
     # Recording already released the execution slot. Also release the local
@@ -125,10 +125,10 @@ def _remove_finalized_worktree(repo: Path, slot: int):
 
 def _finalize(paths, slot):
     repo = paths.repo
-    worktree = repo / '.worktrees' / f'slot-{slot}'
+    worktree = paths.worktree(slot)
     staging = worktree / 'runs/staging'
-    ticket_file = paths.slots / f'slot-{slot}.ticket.json'
-    marker_path = paths.slots / f'slot-{slot}.finalized.json'
+    ticket_file = paths.slot_file(slot, 'ticket.json')
+    marker_path = paths.slot_file(slot, 'finalized.json')
     marker = read_json(marker_path)
     reservation = read_json(ticket_file, {})
     if marker:
@@ -191,7 +191,7 @@ def _finalize(paths, slot):
     job = publication_queue.enqueue(repo, paths.run_tag, marker['ticket_id'], marker['node_id'], result_path)
     _remove_finalized_worktree(repo, slot)
     ticket_file.unlink(missing_ok=True)
-    (paths.slots / f'slot-{slot}.state').unlink(missing_ok=True)
+    paths.slot_file(slot, 'state').unlink(missing_ok=True)
     marker_path.unlink(missing_ok=True)
     outcome['publication'] = {'status': job['status'], 'ticket_id': marker['ticket_id']}
     return outcome

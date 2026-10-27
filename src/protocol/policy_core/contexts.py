@@ -10,6 +10,7 @@ from .catalog import CatalogStore, contribution_status, excerpt, settings, resol
 from .research import ResearchStore
 from . import catalog_maintenance as maintenance
 from . import knowledge
+from .literature import bottleneck_due
 
 #: Goals and routes that are finished: they stay citable and combinable, so a
 #: summary names them, but their full record is read from the history revision.
@@ -184,7 +185,7 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
         'node_path_template': str(policy / 'nodes/{node_id}.json'),
         'observation_path_template': str(policy / 'curate/observations/{node_id}.json'),
         'published_path_template': str(policy.parent / 'nodes/{node_id}'),
-        'catalog_version': version, 'catalog_path': str(store.root / 'versions' / version / 'catalog.json') if version else None,
+        'catalog_version': version, 'catalog_path': str(store.version_dir(version) / 'catalog.json') if version else None,
         'when_to_read': 'Read full intent/measurements, source or logs before asserting execution, a counterexample, equivalence or contribution. Read other indexed nodes when a cited dependency or analogy needs checking.',
         'seed_scope': 'search seeds only', 'search_seeds': list(snapshot['settings']['search_seeds']),
         'cluster_path_template': str(policy / 'curate/clusters/{cluster_id}.json'),
@@ -208,7 +209,7 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
         context['catalog']['research_questions'] = {qid: excerpt(row.get('question'), 240)
             for qid, row in release.get('research_questions', {}).items()}
         context['catalog']['coverage'] = release.get('coverage_summary', {})
-        context['catalog']['detail_path'] = str(store.root / 'versions' / release['version'] / 'catalog.json')
+        context['catalog']['detail_path'] = str(store.version_dir(release['version']) / 'catalog.json')
         context['catalog']['mechanisms'] = [mechanism_summary(active_mechanisms[mid]) for mid in sorted(mechanisms) if mid in active_mechanisms]
         # Claims as status and reading per layer; sources and full text stay at detail_path.
         context['catalog']['evidence'] = [{**excerpt({k: e[k] for k in ('node_id', 'parent_id', 'mechanism_ids',
@@ -281,7 +282,7 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
             if v['status'] == 'admitted' or v.get('node_id') in selected}
         context['research_state']['recent_progress'] = excerpt(
             state['progress'][-config['context_related_nodes']:], config['context_text_limit'])
-        history = research.root / 'versions' / (canonical_hash(state) + '.json')
+        history = research.version_path(canonical_hash(state))
         context['research_state']['history_path'] = str(history) if history.is_file() else None
         context['research_state']['history_note'] = (
             'Cite this immutable revision. CURRENT.json is a mutable navigation pointer, not evidence. '
@@ -289,7 +290,6 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
             'records are in this revision, and new goals and approaches may be added without limit.')
         context['research_state']['review_due'] = research.review_due(state)
         if role == 'search_policy':
-            from .literature import bottleneck_due
             context['bottleneck_review_recommended'] = bottleneck_due(context['research_state'])
         context['research_state']['review_settings'] = {k: config[k] for k in ('progress_review_interval_actions', 'stagnation_review_actions',
             'max_goal_dependency_depth')}

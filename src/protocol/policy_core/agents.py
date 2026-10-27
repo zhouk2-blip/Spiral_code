@@ -15,11 +15,14 @@ from typing import Any, Callable, Mapping
 
 from . import literature, molecules
 from .catalog import LAYERS, check_search_source
+from .campaign import validate_anchor_decision
+from .exploration import check_end_decision
 
 from . import (
     ProtocolError,
     canonical_hash,
     read_json,
+    reraise_as,
     utc_now,
     validate_payload,
     write_json,
@@ -38,8 +41,8 @@ ROLE_PAYLOADS: dict[str, str] = {
     "anchor_selector": "anchor_decision",
 }
 
-#: Every agent payload is a closed schema, so a decision that restates a frozen
-#: evaluation rule is already rejected as an unknown field. No second guard.
+# Every agent payload is a closed schema, so a decision that restates a frozen
+# evaluation rule is already rejected as an unknown field. No second guard.
 
 
 class AgentContractError(ProtocolError):
@@ -156,15 +159,13 @@ def validate(
 
 
 def context_for(role: str, **fields: Any) -> dict[str, Any]:
-    """Assemble one agent context, stamping the values the agent cannot change.
+    """Assemble one agent context: its role and the given fields.
 
     The context carries no wall-clock time. Its content hash is the request
     identity, so re-dispatching the same unanswered question finds the same
     request and the same response file instead of opening a new one.
     """
-    context: dict[str, Any] = {"role": role}
-    context.update(dict(fields))
-    return context
+    return {"role": role, **fields}
 
 
 # --------------------------------------------------------------------------
@@ -232,10 +233,8 @@ def _check_cited_sources(kind: str, payload: Mapping[str, Any], root: Path | str
         if not path.is_relative_to(root):
             raise AgentContractError(f'cited source {source} is not a file inside the run')
         if search_seeds is not None:
-            try:
+            with reraise_as(AgentContractError):
                 check_search_source(path, root / 'policy', search_seeds)
-            except ProtocolError as exc:
-                raise AgentContractError(str(exc)) from exc
         # Only file existence is deferred for this node; its seed scope and
         # run boundary must already be valid before the response is recorded.
         if own and (relative == f'policy/nodes/{own}.json'
@@ -280,13 +279,11 @@ def _check_intent(payload: Mapping[str, Any], context: Mapping[str, Any]) -> Non
     review = payload.get('literature_review')
     if literature.review_required(payload, context) and not review:
         raise AgentContractError('Research-in-Depth improve requires a literature_review before intent binding')
-    try:
+    with reraise_as(AgentContractError):
         if review:
             literature.check_review(review, context, _known_nodes(context))
         if context.get('continuation') and payload.get('continuation') != context['continuation']:
             raise AgentContractError('intent must preserve the frozen continuation')
-    except ProtocolError as exc:
-        raise AgentContractError(str(exc)) from exc
     signature = str(payload.get("mechanism_signature") or "").strip()
     if not signature:
         raise AgentContractError(
@@ -390,10 +387,10 @@ def _check_analysis(payload: Mapping[str, Any], context: Mapping[str, Any]) -> N
         # node is given. A well-formed id this context does not name may never be
         # minted (a reuse intent mints none), so it is refused like free text.
         contribution = interpretation.get('contribution') or {}
-        intent_ = context.get('research_intent') or {}
+        research_intent = context.get('research_intent') or {}
         known = {str(item.get('mechanism_id')) for item in (context.get('catalog') or {}).get('mechanisms', [])}
-        known.update(str(mid) for mid in intent_.get('mechanism_ids') or [])
-        signature = intent_.get('mechanism_signature')
+        known.update(str(mid) for mid in research_intent.get('mechanism_ids') or [])
+        signature = research_intent.get('mechanism_signature')
         if signature:
             known.add(str(signature))
         for reference in contribution.get('target_mechanism_ids', []):
@@ -527,7 +524,8 @@ def _check_historical_review(payload: Mapping[str, Any], context: Mapping[str, A
 
 
 def _check_curate(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:
-    for source in (payload.get('catalog_review') or {}).get('source_hashes', {}):
+    review = payload.get('catalog_review') or {}
+    for source in review.get('source_hashes', {}):
         if re.search(r'(?:^|/)policy/research/[^/]+/CURRENT\.json$', Path(source).as_posix()):
             raise AgentContractError(
                 'Curate source_hashes must cite an immutable research revision, not CURRENT.json')
@@ -542,7 +540,6 @@ def _check_curate(payload: Mapping[str, Any], context: Mapping[str, Any]) -> Non
     managed = bool((context.get('catalog') or {}).get('version'))
     if not managed and 'cluster_updates' not in payload:
         raise AgentContractError('without a catalog, Mechanism Clusters remain the knowledge record; return cluster_updates')
-    review = payload.get('catalog_review') or {}
     interpreted = {str(item['node_id']) for item in (context.get('new_observations') or []) if item.get('analysis_interpreted')}
     replaced = sorted(set(review.get('interpretations') or {}) & interpreted)
     if replaced:
@@ -551,7 +548,6 @@ def _check_curate(payload: Mapping[str, Any], context: Mapping[str, Any]) -> Non
     if {revision['node_id'] for revision in review.get('revisions', [])} - (_known_nodes(context) | offered):
         raise AgentContractError('Curate revises unknown nodes')
     if offered and managed:
-        review = payload.get('catalog_review') or {}
         receipts = (review.get('coverage') or {}).get('nodes', {})
         if offered - set(receipts):
             raise AgentContractError('catalog-enabled Curate must record processing coverage for every new node')
@@ -579,16 +575,13 @@ def _check_search_policy(payload: Mapping[str, Any], context: Mapping[str, Any])
     if obstacles - set(disposed):
         raise AgentContractError(f'dispose of every returned plan obstacle first: {sorted(obstacles - set(disposed))}')
     if payload.get('window_end'):
-        from .exploration import check_end_decision
         if payload['portfolio']:
             raise AgentContractError('window_end requires an empty portfolio at a batch boundary')
         check_end_decision(payload['window_end'], {'nodes': dict.fromkeys(known, {})})
     elif context.get('exploration_window') and not payload['portfolio']:
         raise AgentContractError('empty portfolio requires window_end, not just a blocker')
-    try:
-        literature.check_bottleneck_review(payload, context, known)
-    except ProtocolError as exc:
-        raise AgentContractError(str(exc)) from exc
+    with reraise_as(AgentContractError):
+        literature.check_bottleneck_review(payload, known)
     if known:
         invented = sorted(set(payload["cited_evidence_node_ids"]) - known)
         if invented:
@@ -611,14 +604,11 @@ def _check_anchor_decision(payload: Mapping[str, Any], context: Mapping[str, Any
     shortlist = context.get("eligible_shortlist") or {}
     candidates = set(shortlist.get("candidates") or [])
     if shortlist.get('window_selection'):
-        from .campaign import validate_anchor_decision
-        try:
+        with reraise_as(AgentContractError):
             validate_anchor_decision(payload, shortlist, {
                 'nodes': dict.fromkeys(_known_nodes(context), {}),
                 'clusters': dict.fromkeys(_known_clusters(context), {}),
             })
-        except ProtocolError as exc:
-            raise AgentContractError(str(exc)) from exc
     if payload["action"] == "select_anchor" and payload["selected_anchor"] not in candidates:
         raise AgentContractError(
             f"selected node {payload['selected_anchor']} is outside the Eligible Shortlist"

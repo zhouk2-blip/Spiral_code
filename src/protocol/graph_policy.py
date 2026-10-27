@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """CLI and orchestration adapter for the Agent-Directed Research Graph Protocol.
 
-This file wires the command line to the four deep modules and owns nothing else.
-``advance`` is the normal entry: ``policy_core.loop`` decides the next step
-from saved state and runs it through ``AdvancePort``, the same command functions
-the other subcommands expose for compatibility and debugging.
+This file wires the command line to ``policy_core`` and holds the command
+implementations ``advance`` composes. ``advance`` is the normal entry:
+``policy_core.loop`` decides the next step from saved state and runs it through
+``AdvancePort``, the same command functions the other subcommands expose for
+compatibility and debugging.
 Campaign rules live in ``policy_core.campaign``, evidence in
 ``policy_core.evidence``, research-agent dispatch in ``policy_core.agents``, and
 slots and receipts in ``policy_core.execution``.
@@ -82,6 +83,14 @@ class Paths:
         self.human_actions = self.root / "human_actions.jsonl"
         self.slots = repo / ".slots"
         self.lock = self.root / ".lock"
+
+    def worktree(self, slot: Any) -> Path:
+        """The build worktree of one Execution Slot."""
+        return self.repo / ".worktrees" / f"slot-{slot}"
+
+    def slot_file(self, slot: Any, suffix: str) -> Path:
+        """One slot's file under the shared .slots directory, e.g. ``slot-0.ticket.json``."""
+        return self.slots / f"slot-{slot}.{suffix}"
 
     def ledger(self) -> evidence.Ledger:
         return evidence.Ledger(self.root)
@@ -430,16 +439,16 @@ def _ticket_mechanisms(ticket, release, view):
 def next_command(paths: Paths, slot: int) -> dict[str, Any]:
     with campaign_lock(paths):
         snapshot = load_snapshot(paths)
-        old = read_json(paths.slots / f'slot-{slot}.ticket.json', {})
+        old = read_json(paths.slot_file(slot, 'ticket.json'), {})
         if (old.get('run_tag') not in (None, paths.run_tag) or
                 (old and old.get('run_tag') is None and
                  old.get('stage_profile', {}).get('settings_hash') != snapshot['settings_hash'])):
             raise ProtocolError('slot still belongs to another run; reconcile its owner first')
-        if (paths.slots / f'slot-{slot}.blueprint.json').exists():
+        if paths.slot_file(slot, 'blueprint.json').exists():
             raise ProtocolError('slot has an interrupted Blueprint binding; repeat bind-blueprint first')
-        if (paths.slots / f'slot-{slot}.cleanup.json').exists():
+        if paths.slot_file(slot, 'cleanup.json').exists():
             raise ProtocolError('slot has an interrupted plan-obstacle binding; repeat bind-intent first')
-        if (paths.slots / f'slot-{slot}.finalized.json').exists() or (paths.repo / '.worktrees' / f'slot-{slot}').exists():
+        if paths.slot_file(slot, 'finalized.json').exists() or paths.worktree(slot).exists():
             raise ProtocolError('slot has unfinished cleanup; finalize its previous ticket first')
         snapshot, ticket = campaign.reserve_ticket(snapshot, slot)
         stage = "confirmation" if snapshot["campaign_status"] == "confirmation_pending" else ticket["stage"]
@@ -455,8 +464,8 @@ def next_command(paths: Paths, slot: int) -> dict[str, Any]:
             "gpu_id": pool.gpu_ids[slot],
             "profile_epoch": (snapshot.get("profile_epoch") or {}).get("epoch"),
         }
-        write_json(paths.slots / f"slot-{slot}.ticket.json", reservation)
-        (paths.slots / f'slot-{slot}.brief.json').unlink(missing_ok=True)
+        write_json(paths.slot_file(slot, 'ticket.json'), reservation)
+        paths.slot_file(slot, 'brief.json').unlink(missing_ok=True)
         commit(paths, snapshot, "ticket_reserved", {"ticket_id": ticket["ticket_id"], "slot": slot})
         return reservation
 
@@ -591,8 +600,8 @@ def agent_context(paths, snapshot, ticket, role, view, *, node_id=None):
         replicas = {}
         slot = ticket.get('slot')
         if slot is not None:
-            reservation = read_json(paths.slots / f'slot-{int(slot)}.ticket.json', {})
-            staging = paths.repo / '.worktrees' / f'slot-{int(slot)}' / 'runs/staging'
+            reservation = read_json(paths.slot_file(int(slot), 'ticket.json'), {})
+            staging = paths.worktree(int(slot)) / 'runs/staging'
             result['citation_trajectory_paths'] = handoffs.trajectories(
                 handoffs.active_seed_dirs(paths, ticket, snapshot['settings']['search_seeds']))
             for seed in ticket['seeds']:
@@ -634,7 +643,7 @@ def _implementation_view(paths, ticket):
 
 def _verify_implementation(paths, ticket, record):
     """Check an implementation claim against the actual Candidate and its code Parent."""
-    worktree = paths.repo / '.worktrees' / f"slot-{int(ticket['slot'])}"
+    worktree = paths.worktree(int(ticket['slot']))
     parent = paths.run / 'nodes' / str(ticket.get('parent_node_id') or '')
     files = bundle_changes.bundle_files(worktree)
     if not files:
@@ -673,7 +682,7 @@ def check_implementation_ready(paths, ticket):
         return None  # a legacy one-line acknowledgement carries no structured record
     if summary['status'] != 'implemented':
         raise ProtocolError(f"the implementation record reports {summary['status']}; resolve it before evaluation")
-    worktree = paths.repo / '.worktrees' / f"slot-{int(ticket['slot'])}"
+    worktree = paths.worktree(int(ticket['slot']))
     if canonical_hash(bundle_changes.bundle_files(worktree)) != summary['bundle_digest']:
         raise ProtocolError('the Candidate changed after its implementation record; record the implementation again')
     return summary
@@ -697,7 +706,7 @@ def _parent_changes(paths, ticket, view):
     slot = ticket.get('slot')
     if slot is None:
         return {}
-    candidate = paths.repo / '.worktrees' / f'slot-{int(slot)}'
+    candidate = paths.worktree(int(slot))
     parent = paths.run / 'nodes' / str(ticket.get('parent_node_id') or '')
     changes = bundle_changes.parent_changes(candidate, parent if ticket.get('parent_node_id') and parent.is_dir() else None)
     new_assets, new_dependencies = bundle_changes.introduced(changes)
@@ -776,7 +785,7 @@ def check_preparation_inputs(paths, snapshot, ticket):
     if slot is None:
         return []
     try:
-        declaration = candidate_bundle.read_preparation_inputs(paths.repo / '.worktrees' / f'slot-{int(slot)}' / 'optimize.py')
+        declaration = candidate_bundle.read_preparation_inputs(paths.worktree(int(slot)) / 'optimize.py')
     except candidate_bundle.CandidateBundleError as exc:
         raise ProtocolError(str(exc)) from exc
     inputs = (declaration or {}).get('inputs') or []
@@ -836,7 +845,7 @@ def _raw_agent_focus(
     lineage_id = str(ticket["lineage_id"])
     lineage = snapshot["lineages"].get(lineage_id, {})
     slot = ticket.get("slot")
-    worktree = paths.repo / ".worktrees" / f"slot-{slot}" if slot is not None else None
+    worktree = paths.worktree(slot) if slot is not None else None
     parent_id = reused_node(ticket) or ticket.get("parent_node_id")
     anchor_id = lineage.get("anchor")
     blueprint = view["blueprints"].get(lineage_id) or {}
@@ -980,7 +989,7 @@ def _slot_node_id(paths, reservation):
     """The Algorithm Node a slot's current Candidate is evaluated as."""
     from src.evaluator import candidate_bundle
     slot = int(reservation['ticket']['slot'])
-    source = paths.repo / ".worktrees" / f"slot-{slot}" / "optimize.py"
+    source = paths.worktree(slot) / "optimize.py"
     lock = source.parent / "runs" / "staging" / "requirements.lock"
     if not source.is_file():
         raise ProtocolError(f"slot {slot} has no optimize.py to analyze")
@@ -1017,7 +1026,7 @@ def _write_brief(paths, snapshot, reservation, role=None):
     brief['intent_hash'] = canonical_hash(ticket['research_intent']) if ticket.get('research_intent') else None
     request_path = handoffs.request_path(paths.root, ticket['ticket_id'], resolved, phase, brief)
     brief['request_path'] = str(request_path)
-    path = paths.slots / f"slot-{int(ticket['slot'])}.brief.json"
+    path = paths.slot_file(int(ticket['slot']), 'brief.json')
     write_json(path, brief)
     if not request_path.exists():
         write_json(request_path, brief)
@@ -1177,7 +1186,7 @@ def _sync_reservation(paths, snapshot, ticket_id):
     ticket = snapshot['tickets'][ticket_id]
     if ticket.get('slot') is None:
         return
-    path = paths.slots / f"slot-{int(ticket['slot'])}.ticket.json"
+    path = paths.slot_file(int(ticket['slot']), 'ticket.json')
     reservation = read_json(path)
     if (isinstance(reservation, dict) and reservation.get('run_tag', paths.run_tag) == paths.run_tag
             and (reservation.get('ticket') or {}).get('ticket_id') == ticket_id):
@@ -1344,7 +1353,7 @@ def _cleanup_unevaluated_slot(paths, ticket):
     slot = ticket.get('slot')
     if slot is None:
         return
-    worktree = paths.repo / '.worktrees' / f'slot-{slot}'
+    worktree = paths.worktree(slot)
     if worktree.exists():
         if any((worktree / 'runs/staging').glob('seed-*')):
             raise ProtocolError('Blueprint slot unexpectedly contains evaluation artifacts; preserve it for inspection')
@@ -1354,7 +1363,7 @@ def _cleanup_unevaluated_slot(paths, ticket):
         else:
             shutil.rmtree(worktree)
     for suffix in ('ticket.json', 'brief.json', 'state'):
-        (paths.slots / f'slot-{slot}.{suffix}').unlink(missing_ok=True)
+        paths.slot_file(slot, suffix).unlink(missing_ok=True)
 
 
 class BlueprintHandoff(Handoff):
@@ -1369,7 +1378,7 @@ class BlueprintHandoff(Handoff):
 
     @staticmethod
     def _marker(paths, ticket):
-        return paths.slots / f"slot-{ticket.get('slot')}.blueprint.json"
+        return paths.slot_file(ticket.get('slot'), 'blueprint.json')
 
     def accept(self, paths, snapshot, ticket, response, current, resume):
         ticket_id = ticket['ticket_id']
@@ -1380,9 +1389,9 @@ class BlueprintHandoff(Handoff):
             # transaction is then the authority, never the response by itself.
             if canonical_hash(ticket) != resume['ticket_hash']:
                 raise ProtocolError('interrupted Blueprint binding no longer matches its ticket')
-            if read_json(paths.slots / f"slot-{ticket['slot']}.ticket.json"):
+            if read_json(paths.slot_file(ticket['slot'], 'ticket.json')):
                 handoffs.active_ticket(paths, snapshot, ticket_id)
-            owner = read_json(paths.slots / f"slot-{ticket['slot']}.json", {})
+            owner = read_json(paths.slot_file(ticket['slot'], 'json'), {})
             if owner.get('ticket_id') not in (None, ticket_id):
                 raise ProtocolError('Blueprint slot has been reassigned; preserve its current owner')
         else:
@@ -1470,14 +1479,14 @@ class PlanObstacleHandoff(Handoff):
 
     @staticmethod
     def _marker(paths, slot):
-        return paths.slots / f'slot-{slot}.cleanup.json'
+        return paths.slot_file(slot, 'cleanup.json')
 
     def accept(self, paths, snapshot, ticket, response, current, resume):
-        if resume is None or read_json(paths.slots / f"slot-{ticket['slot']}.ticket.json"):
+        if resume is None or read_json(paths.slot_file(ticket['slot'], 'ticket.json')):
             handoffs.active_ticket(paths, snapshot, ticket['ticket_id'])
         else:
             # Cleanup ran before an interrupted commit; the journal is the authority.
-            owner = read_json(paths.slots / f"slot-{ticket['slot']}.json", {})
+            owner = read_json(paths.slot_file(ticket['slot'], 'json'), {})
             if owner.get('ticket_id') not in (None, ticket['ticket_id']):
                 raise ProtocolError('the obstacle slot has been reassigned; preserve its current owner')
         if ticket['stage'] != 'research_in_depth' or ticket['kind'] not in {'improve', 'ablation', 'recovery'}:
@@ -1573,7 +1582,7 @@ class ImplementationHandoff(Handoff):
             write_json(staging / 'implementation.json', record['envelope'])
             if not handoffs.formal_evaluation_started(paths, ticket):
                 # A smoke run validated the files before this record; the next must validate these.
-                (paths.slots / f"slot-{int(ticket['slot'])}.state").write_text('implemented\n')
+                paths.slot_file(int(ticket['slot']), 'state').write_text('implemented\n')
         _sync_reservation(paths, snapshot, ticket_id)
         return None
 
@@ -1617,7 +1626,7 @@ def _assemble(paths, slot):
     reservation = handoffs.reservation(paths, snapshot, slot)
     ticket = reservation["ticket"]
     profile = reservation["stage_profile"]
-    staging = paths.repo / ".worktrees" / f"slot-{slot}" / "runs" / "staging"
+    staging = paths.worktree(slot) / "runs" / "staging"
     source = staging.parent.parent / "optimize.py"
     lock = staging / "requirements.lock"
     if not source.is_file():
@@ -1721,7 +1730,7 @@ def record_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, 
         frozen = handoffs.active_ticket(paths, snapshot, ticket_id)
         target = read_json(paths.root / 'nodes' / f'{reused_node(ticket)}.json', {})
         intent = ticket.get('research_intent') or target.get('research_intent')
-        result = handoffs.validate_result(paths, snapshot, ticket, result, intent, frozen)
+        result = handoffs.validate_result(paths, ticket, result, intent, frozen)
         check_candidate_changes(paths, snapshot, ticket, intent)
         if result.get('role') != execution._node_role(ticket):
             raise ProtocolError('result role differs from the frozen intervention')

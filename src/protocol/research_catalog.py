@@ -112,7 +112,7 @@ def execute(args, policy, store):
         if args.command == 'build':
             store.stage(release)
             write_json(store.root / 'build_reports' / (release['version'] + '.json'), result)
-            result['path'] = str(store.root / 'versions' / release['version'] / 'catalog.json')
+            result['path'] = str(store.version_dir(release['version']) / 'catalog.json')
     elif args.command == 'validate':
         release = store.load(args.version); result = {'valid': True, 'statistics': release['statistics']}
     elif args.command in {'publish', 'rollback'}:

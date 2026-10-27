@@ -12,7 +12,7 @@ from typing import Any, Mapping
 
 from . import ProtocolError, TERMINAL_TICKET_STATES, canonical_hash, finite_float, read_json, utc_now, write_json
 from . import literature
-from .catalog import DEFAULTS, LAYERS, CatalogStore, resolve_reference
+from .catalog import ANSWERED, DEFAULTS, LAYERS, CatalogStore, resolve_reference
 
 
 def research_revision(entry: Mapping[str, Any]) -> str:
@@ -53,10 +53,14 @@ class ResearchStore:
         self.lineage_id = lineage_id
         self.config = {**DEFAULTS, **dict(config or {})}
 
+    def version_path(self, version: str) -> Path:
+        """One immutable research revision, named by its content hash."""
+        return self.root / 'versions' / (version + '.json')
+
     def load(self) -> dict[str, Any]:
         pointer = read_json(self.root / 'CURRENT.json')
         if pointer:
-            state = read_json(self.root / 'versions' / (pointer['version'] + '.json'))
+            state = read_json(self.version_path(pointer['version']))
             if not state or canonical_hash(state) != pointer['version']:
                 raise ProtocolError('research revision is incomplete or corrupted')
             return state
@@ -67,7 +71,7 @@ class ResearchStore:
 
     def save(self, state: Mapping[str, Any]) -> str:
         version = canonical_hash(state)
-        path = self.root / 'versions' / (version + '.json')
+        path = self.version_path(version)
         if not path.exists():
             write_json(path, state)
         write_json(self.root / 'CURRENT.json', {'version': version})
@@ -209,7 +213,7 @@ class ResearchStore:
                 for n in refs for c in evidence[n].get('claims', {}).values()):
                 raise ProtocolError('counterexample progress needs an interpreted counterexample')
             if progress.get('kind') in {'condition', 'measurement', 'control'} and not any(
-                c.get('status') in {'supported', 'counterexample', 'mixed'}
+                c.get('status') in ANSWERED
                 for n in refs for layer, c in evidence[n].get('claims', {}).items() if layer != 'score'):
                 raise ProtocolError('learning progress needs interpreted behavioral evidence')
             tokens = {canonical_hash({'node_id': nid, 'revision': research_revision(evidence[nid])}) for nid in refs}
@@ -311,13 +315,13 @@ class ResearchStore:
                     raise ProtocolError('completion evidence layer differs from the registered criterion')
                 if any(evidence[n].get('interpretation_stale') for n in refs):
                     raise ProtocolError('stale interpretations must be reviewed before answering a current research question')
-                acceptable = ({'supported', 'counterexample', 'mixed'} if row['conclusion'] == 'bounded_answer'
+                acceptable = (set(ANSWERED) if row['conclusion'] == 'bounded_answer'
                               else {row['conclusion'], 'mixed'})
                 if not any(evidence[n].get('claims', {}).get(layer, {}).get('status') in acceptable for n in refs):
                     raise ProtocolError('the cited evidence does not support the claimed scientific answer')
                 if layer == 'contribution':
                     targets = set(criterion.get('mechanism_ids', []))
-                    catalog_path = self.policy / 'catalog/versions' / str(catalog_version) / 'catalog.json'
+                    catalog_path = CatalogStore(self.policy).version_dir(str(catalog_version)) / 'catalog.json'
                     if catalog_path.is_file():
                         release = CatalogStore(self.policy).load(catalog_version)
                         resolved = [resolve_reference(release, ref) for ref in targets]

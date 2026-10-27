@@ -134,7 +134,7 @@ class SlotPool:
                 "seed": None,
                 "registered_at": utc_now(),
             }
-            path = self._path(index)
+            path = self.record_path(index)
             existing = read_json(path)
             if existing and existing.get('state') == 'busy' and existing.get('gpu_id') != gpu_id:
                 raise ExecutionError('cannot remap a GPU while its slot belongs to an active ticket')
@@ -151,27 +151,27 @@ class SlotPool:
         record.update(
             {"state": "busy", "ticket_id": ticket_id, "seed": int(seed), "claimed_at": utc_now()}
         )
-        write_json(self._path(slot), record)
+        write_json(self.record_path(slot), record)
         return record
 
     def release(self, slot: int) -> dict[str, Any]:
         record = self._require(slot)
         record.update({"state": "idle", "ticket_id": None, "seed": None, "released_at": utc_now()})
-        write_json(self._path(slot), record)
+        write_json(self.record_path(slot), record)
         return record
 
     def idle(self) -> list[int]:
         return [
             index
             for index in range(self.count)
-            if (read_json(self._path(index)) or {}).get("state") != "busy"
+            if (read_json(self.record_path(index)) or {}).get("state") != "busy"
         ]
 
-    def _path(self, slot: int) -> Path:
+    def record_path(self, slot: int) -> Path:
         return self.root / f"slot-{int(slot)}.json"
 
     def _require(self, slot: int) -> dict[str, Any]:
-        record = read_json(self._path(slot))
+        record = read_json(self.record_path(slot))
         if not isinstance(record, dict):
             raise ExecutionError(f"Execution Slot {slot} is not registered")
         return record
@@ -482,7 +482,7 @@ def recover(pool: SlotPool, markers_root: Path, *, run_tag=None, settings_hash=N
         if run_tag is not None and owner:
             if owner.get('run_tag', run_tag) != run_tag or (owner.get('stage_profile') or {}).get('settings_hash') != settings_hash:
                 continue
-        record = read_json(pool._path(index))
+        record = read_json(pool.record_path(index))
         if not isinstance(record, dict) or record.get("state") != "busy":
             continue
         marker = markers_root / f"slot-{index}.finalized.json"

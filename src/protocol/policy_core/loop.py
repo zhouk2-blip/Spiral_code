@@ -113,41 +113,38 @@ def advance(port: Port, max_steps: int = STEP_LIMIT) -> dict[str, Any]:
             # Background work (a site republication) is started, never waited on.
             return {**result, 'background': background} if background else result
 
+        def stop(status: str, **fields: Any) -> dict[str, Any]:
+            return finish(outcome(port.snapshot(), status, performed=performed, **fields))
+
         refused: dict[str, dict[str, Any]] = {}
         for _ in range(max_steps):
             try:
                 decided = _next_step(port, port.snapshot(), refused)
             except ProtocolError as exc:
-                return finish(outcome(port.snapshot(), 'blocked', performed=performed, reason=str(exc)))
+                return stop('blocked', reason=str(exc))
             if isinstance(decided, dict):
                 return finish({**decided, 'performed': performed})
             step, target, action, refuse = decided
             if any((done['step'], done['target']) == (step, target) for done in performed):
-                return finish(outcome(port.snapshot(), 'blocked', performed=performed,
-                                      reason=f'{step} {target} made no progress'))
+                return stop('blocked', reason=f'{step} {target} made no progress')
             try:
                 result = action()
             except agents.PendingAgentDecision as exc:
-                return finish(outcome(port.snapshot(), 'work', work=[_campaign_agent_work(step, exc)],
-                                      performed=performed))
+                return stop('work', work=[_campaign_agent_work(step, exc)])
             except ProtocolError as exc:
                 if refuse is not None:
                     try:
                         refused[target] = refuse(exc)
                     except ProtocolError as failure:
-                        return finish(outcome(port.snapshot(), 'blocked', performed=performed,
-                                              reason=f'{step} {target}: {exc}; {failure}'))
+                        return stop('blocked', reason=f'{step} {target}: {exc}; {failure}')
                     continue
                 if getattr(exc, 'response_path', None):
-                    return finish(outcome(port.snapshot(), 'work', performed=performed,
-                                          work=[_campaign_agent_work(step, exc, rejection=str(exc))]))
-                return finish(outcome(port.snapshot(), 'blocked', performed=performed,
-                                      reason=f'{step} {target}: {exc}'))
+                    return stop('work', work=[_campaign_agent_work(step, exc, rejection=str(exc))])
+                return stop('blocked', reason=f'{step} {target}: {exc}')
             performed.append({'step': step, 'target': target, 'result': _step_summary(result)})
             if isinstance(result, Mapping):
                 background.extend(result.get('background') or [])
-        return finish(outcome(port.snapshot(), 'step_limit', performed=performed,
-                              reason=f'{max_steps} deterministic steps done; call advance again'))
+        return stop('step_limit', reason=f'{max_steps} deterministic steps done; call advance again')
 
 
 def _next_step(port: Port, snapshot, refused):
@@ -274,7 +271,7 @@ def _round_step(port: Port, snapshot, refused):
     pending = any(ticket.get('status') == 'pending' for ticket in snapshot['tickets'].values())
     work, waiting = [], []
     for slot in range(pool.count):
-        marker = read_json(paths.slots / f'slot-{slot}.finalized.json') or {}
+        marker = read_json(paths.slot_file(slot, 'finalized.json')) or {}
         if marker.get('run_tag') == paths.run_tag:
             work.append(_slot_work(paths, 'finalize', marker['ticket_id'], slot))
             continue
@@ -299,17 +296,17 @@ def _round_step(port: Port, snapshot, refused):
 
 
 def _slot_unavailable(paths, pool, slot):
-    record = read_json(pool._path(slot)) or {}
-    owner = read_json(paths.slots / f'slot-{slot}.ticket.json') or {}
+    record = read_json(pool.record_path(slot)) or {}
+    owner = read_json(paths.slot_file(slot, 'ticket.json')) or {}
     if record.get('state') == 'busy' or owner:
         holder = owner.get('run_tag') or 'another run'
         return f"slot {slot} holds ticket {record.get('ticket_id') or (owner.get('ticket') or {}).get('ticket_id')} of {holder}"
     for suffix, reason in (('blueprint.json', 'an interrupted Blueprint binding'),
                            ('cleanup.json', 'an interrupted plan-obstacle cleanup'),
                            ('finalized.json', "another run's finalization")):
-        if (paths.slots / f'slot-{slot}.{suffix}').exists():
+        if paths.slot_file(slot, suffix).exists():
             return f'slot {slot} has {reason}'
-    if (paths.repo / '.worktrees' / f'slot-{slot}').exists():
+    if paths.worktree(slot).exists():
         return f'slot {slot} has a worktree with no reserved ticket; reconcile it before reuse'
     return None
 
@@ -325,7 +322,7 @@ def _ticket_step(port: Port, snapshot, ticket, refused):
                 'blocked': True, 'reason': str(exc)}
     if ticket['kind'] == 'blueprint':
         return _role_step(port, ticket, 'blueprint', refused)
-    if not (paths.repo / '.worktrees' / f'slot-{slot}').exists():
+    if not paths.worktree(slot).exists():
         return _slot_work(paths, 'setup', ticket_id, slot)
     if slot_state(paths, slot) is None:
         return {'id': f'{ticket_id}:setup', 'kind': 'wait', 'ticket_id': ticket_id, 'slot': slot,
@@ -388,7 +385,7 @@ def _agent_work(port: Port, ticket, role, *, rejection=None, note=None):
     return {'id': f"{ticket['ticket_id']}:{role}:{brief['phase']}", 'kind': 'agent', 'step': 'ticket',
             'role': role, 'phase': brief['phase'], 'ticket_id': ticket['ticket_id'], 'slot': slot,
             'request_path': brief['brief'], 'response_path': brief['response_path'],
-            'reservation': str(port.paths.slots / f'slot-{slot}.ticket.json'), 'rejection': rejection, 'note': note}
+            'reservation': str(port.paths.slot_file(slot, 'ticket.json')), 'rejection': rejection, 'note': note}
 
 
 def _campaign_agent_work(step, exc, rejection=None):
@@ -399,7 +396,7 @@ def _campaign_agent_work(step, exc, rejection=None):
 
 
 def _slot_work(paths, step, ticket_id, slot, seed=None):
-    tag, staging = paths.run_tag, paths.repo / '.worktrees' / f'slot-{slot}' / 'runs/staging'
+    tag, staging = paths.run_tag, paths.worktree(slot) / 'runs/staging'
     command, done = {
         'setup': (f'bash server/slot_setup.sh {slot} {tag}', f'.slots/slot-{slot}.state exists'),
         'smoke': (f'bash server/slot_run.sh {slot} {tag} {seed} --smoke',
@@ -409,7 +406,7 @@ def _slot_work(paths, step, ticket_id, slot, seed=None):
     }[step]
     return {'id': f'{ticket_id}:{step}' + (f'-{seed}' if step == 'seed' else ''), 'kind': 'slot', 'step': step,
             'ticket_id': ticket_id, 'slot': slot, 'seed': seed,
-            'reservation': str(paths.slots / f'slot-{slot}.ticket.json'), 'commands': [command], 'done_when': done}
+            'reservation': str(paths.slot_file(slot, 'ticket.json')), 'commands': [command], 'done_when': done}
 
 
 def _step_summary(result):
@@ -424,7 +421,7 @@ def _step_summary(result):
 
 
 def slot_state(paths, slot) -> str | None:
-    path = paths.slots / f'slot-{int(slot)}.state'
+    path = paths.slot_file(int(slot), 'state')
     return path.read_text(encoding='utf-8').strip() if path.is_file() else None
 
 

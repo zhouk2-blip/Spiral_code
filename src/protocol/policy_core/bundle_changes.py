@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from src.evaluator import candidate_bundle
+
 from . import read_json
 
 #: Asset metadata other than identity and content that can change in place.
@@ -163,7 +165,6 @@ def bundle_files(directory):
     entry = Path(directory) / 'optimize.py' if directory else None
     if entry is None or not entry.is_file():
         return {}
-    from src.evaluator import candidate_bundle
     root = entry.absolute().parent
     return {path.relative_to(root).as_posix(): candidate_bundle.file_digest(path)
             for path in candidate_bundle.candidate_files(entry)}

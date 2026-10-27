@@ -88,7 +88,7 @@ src/protocol/policy_core/evidence.py   nodes, replicas, statistics, Curate ledge
 src/protocol/policy_core/agents.py     research-agent dispatch, contracts, validation
 src/protocol/policy_core/execution.py  slots, replica queue, Slurm boundary, receipts
 src/protocol/policy_core/molecules.py  the generated SMILES behind the scalar score
-tests/                            one tree exercising those four interfaces
+tests/                            one tree exercising the protocol through these modules
 ```
 
 Research agents never guess where evidence lives. Every per-ticket role reads

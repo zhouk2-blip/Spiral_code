@@ -13,7 +13,7 @@ import json
 import re
 from pathlib import Path
 
-from . import ProtocolError, TERMINAL_TICKET_STATES, canonical_hash, file_sha256, read_json, utc_now, write_json
+from . import ProtocolError, TERMINAL_TICKET_STATES, canonical_hash, file_sha256, read_json, run_file, utc_now, write_json
 from . import agents, contexts, catalog_maintenance
 from .catalog import CatalogStore
 
@@ -44,9 +44,8 @@ def _correction(policy, original):
             pointer_bytes = (json.dumps({'version': version}, indent=2, sort_keys=True) + '\n').encode()
             if hashlib.sha256(pointer_bytes).hexdigest() != expected:
                 continue
-            path = (Path(policy).parent / source).resolve()
-            if (not path.is_relative_to(Path(policy).parent.resolve()) or not path.is_file()
-                    or file_sha256(path) != digest or canonical_hash(read_json(path)) != version):
+            path = run_file(Path(policy).parent, source)
+            if path is None or file_sha256(path) != digest or canonical_hash(read_json(path)) != version:
                 raise ProtocolError('pinned immutable research revision changed: ' + source)
             versions.append(source)
         if len(versions) != 1:
@@ -62,9 +61,8 @@ def _correction(policy, original):
 
 def _unchanged_sources(policy, report):
     for relative, expected in report['catalog_review']['source_hashes'].items():
-        path = (Path(policy).parent / relative.split('#', 1)[0]).resolve()
-        if (not path.is_relative_to(Path(policy).parent.resolve()) or not path.is_file()
-                or file_sha256(path) != expected):
+        path = run_file(Path(policy).parent, relative)
+        if path is None or file_sha256(path) != expected:
             raise ProtocolError('non-pointer evidence changed; source-pin repair is forbidden: ' + relative)
 
 

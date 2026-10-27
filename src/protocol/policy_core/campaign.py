@@ -12,11 +12,12 @@ the caller's responsibility, which keeps replay and fixture tests exact.
 from __future__ import annotations
 
 import copy
-from contextlib import contextmanager
-from typing import Any, Iterator, Mapping, Sequence
+from typing import Any, Mapping, Sequence
 
-from . import ProtocolError, TERMINAL_TICKET_STATES, canonical_hash, finite_float, utc_now, validate_payload
+from . import ProtocolError, TERMINAL_TICKET_STATES, canonical_hash, finite_float, reraise_as, utc_now, validate_payload
 from . import exploration
+from .catalog import contribution_status
+from .evidence import macro_mean
 
 SNAPSHOT_VERSION = 3
 #: A Research-in-Depth candidate may trail the formal Anchor's mean by this much.
@@ -58,15 +59,10 @@ class CampaignError(ProtocolError):
     """Raised when a campaign transition, quota, or decision is invalid."""
 
 
-@contextmanager
-def _campaign_errors() -> Iterator[None]:
-    """Report a protocol violation found inside a campaign transition as a CampaignError."""
-    try:
-        yield
-    except CampaignError:
-        raise
-    except ProtocolError as exc:
-        raise CampaignError(str(exc)) from exc
+def _charge_child(lineage: dict[str, Any], node_id: str) -> None:
+    """Spend one of the lineage's Child positions on this node."""
+    lineage["counted_children"].append(node_id)
+    lineage["children_used"] = int(lineage["children_used"]) + 1
 
 
 def _count_children(lineage: dict[str, Any], node_ids: Sequence[str], view: Mapping[str, Any]) -> list[str]:
@@ -74,14 +70,9 @@ def _count_children(lineage: dict[str, Any], node_ids: Sequence[str], view: Mapp
     counted = set(lineage.setdefault("counted_children", []))
     children = [node_id for node_id in node_ids if node_id not in counted
                 and (view["nodes"].get(node_id) or {}).get("role") in {"improve", "ablation"}]
-    lineage["counted_children"].extend(children)
-    lineage["children_used"] = int(lineage["children_used"]) + len(children)
+    for node_id in children:
+        _charge_child(lineage, node_id)
     return children
-
-
-def _macro_mean(node: Mapping[str, Any] | None) -> float | None:
-    """A node's macro-mean score, or None when it has none."""
-    return finite_float(((node or {}).get("aggregate_score") or {}).get("macro_mean"))
 
 
 def _require_unlocked(snapshot: Mapping[str, Any]) -> None:
@@ -95,7 +86,7 @@ def _checked(kind: str, payload: Mapping[str, Any], label: str) -> dict[str, Any
     Bootstrap and the CLI both surface a single error type, so a missing launch
     setting names the exact field rather than leaking a schema exception.
     """
-    with _campaign_errors():
+    with reraise_as(CampaignError):
         return validate_payload(kind, dict(payload), label=label)
 
 
@@ -623,7 +614,7 @@ def _screen_discovery(snapshot: dict[str, Any], view: Mapping[str, Any]) -> dict
     ranked = []
     for lineage_id, node_id, _screen in representatives:
         node = view["nodes"][node_id]
-        mean = _macro_mean(node)
+        mean = macro_mean(node)
         ranked.append((lineage_id, node_id, mean if mean is not None else float("-inf")))
     ranked.sort(key=lambda item: (-item[2], *_simplicity_key(view, item[1])))
     survivors = ranked[: int(settings["development_survivor_count"])]
@@ -988,7 +979,7 @@ def _depth_tickets(
     if not admitted:
         raise CampaignError("the Agent Search Policy admitted no research position")
     window = lineage['exploration_window']
-    with _campaign_errors():
+    with reraise_as(CampaignError):
         if sum(position['kind'] in exploration.COUNTED_KINDS for position in admitted) > (
                 exploration.WINDOW_LIMIT - exploration.committed(window)) and not any(
                 position.get('approach_id') in (window.get('reservations') or {}) for position in admitted):
@@ -1037,13 +1028,13 @@ def _depth_tickets(
         if policy.get('bottleneck_review'):
             ticket['search_policy_review'] = copy.deepcopy(policy['bottleneck_review'])
         if kind == 'recovery':
-            with _campaign_errors():
+            with reraise_as(CampaignError):
                 ticket['recovery_origin'], ticket['recovery_intent'] = exploration.recovery_source(parent, view)
         tickets.append(ticket)
     # Final identities first: reservations name their initial experiment.
     tickets = _order_tickets(tickets, round_number)
     reservations, releases = _reservation_changes(policy, tickets, lineage)
-    with _campaign_errors():
+    with reraise_as(CampaignError):
         # Charge a trial copy exactly as registration will.
         exploration.register(copy.deepcopy(snapshot), tickets, reservations, releases)
     return tickets, reservations, releases
@@ -1142,17 +1133,6 @@ def _confirmation_tickets(
 # --------------------------------------------------------------------------
 
 
-def _depth_comparison_reason(snapshot, node, lineage_id):
-    if node.get('lineage_id') != lineage_id:
-        return 'node belongs to another Method Lineage'
-    epoch = snapshot.get('profile_epoch') or {}
-    if node.get('profile_epoch') != epoch.get('epoch'):
-        return 'node belongs to another profile epoch'
-    if not set(snapshot['settings']['search_seeds']).issubset(node.get('evaluations', [])):
-        return 'required Search Seed panel is incomplete'
-    return None
-
-
 def research_anchor_context(snapshot, view, lineage_id):
     """Read-only exploration budget, registered results and pending work."""
     return exploration.context(snapshot, view, lineage_id)
@@ -1160,7 +1140,7 @@ def research_anchor_context(snapshot, view, lineage_id):
 
 def open_exploration_window(snapshot, view=None):
     updated = copy.deepcopy(snapshot)
-    with _campaign_errors():
+    with reraise_as(CampaignError):
         window = exploration.open_window(updated)
         exploration.sync_tickets(updated)
         if view:
@@ -1182,7 +1162,6 @@ def _stale_contributions(view, lineage):
     release = view.get('catalog')
     anchor = lineage.get('anchor')
     if release:
-        from .catalog import contribution_status
         return [identity for identity in release.get('retained_compositions', {}).get(anchor, [])
                 if contribution_status(release, identity, anchor)['needs_evidence']]
     retained = (view['nodes'].get(anchor) or {}).get('retained_mechanisms', [])
@@ -1193,7 +1172,7 @@ def end_exploration_window(snapshot, view, decision=None, research_state=None):
     if not round_complete(snapshot) or (snapshot.get('active_plan') or {}).get('round', 0) > snapshot['round']:
         raise CampaignError('end the window only at a closed batch boundary')
     updated = open_exploration_window(snapshot, view)
-    with _campaign_errors():
+    with reraise_as(CampaignError):
         exploration.end_window(updated, view, decision, research_state)
     return advance(updated)
 
@@ -1201,7 +1180,7 @@ def end_exploration_window(snapshot, view, decision=None, research_state=None):
 def _build_window_shortlist(snapshot, view, lineage_id):
     window = exploration.context(snapshot, view, lineage_id)
     anchor = snapshot['lineages'][lineage_id]['anchor']
-    reference = _macro_mean(view['nodes'].get(anchor))
+    reference = macro_mean(view['nodes'].get(anchor))
     floor = None if reference is None else reference - DEPTH_SCORE_TOLERANCE
     candidates, excluded, comparisons = [], [], {}
     for identity in sorted(set(window['node_ids']) | {anchor}):
@@ -1235,14 +1214,17 @@ def _build_window_shortlist(snapshot, view, lineage_id):
 
 
 def _depth_basic_reason(snapshot, node, lineage_id):
-    reason = _depth_comparison_reason(snapshot, node, lineage_id)
-    if reason:
-        return reason
+    if node.get('lineage_id') != lineage_id:
+        return 'node belongs to another Method Lineage'
+    if node.get('profile_epoch') != (snapshot.get('profile_epoch') or {}).get('epoch'):
+        return 'node belongs to another profile epoch'
+    if not set(snapshot['settings']['search_seeds']).issubset(node.get('evaluations', [])):
+        return 'required Search Seed panel is incomplete'
     if not (node.get('aggregate_score') or {}).get('complete'):
         return 'required Evaluation Replicas are incomplete'
     if not node.get('receipts_valid'):
         return 'oracle or resource receipt does not prove budget compliance'
-    if _macro_mean(node) is None:
+    if macro_mean(node) is None:
         return 'no finite three-seed mean'
     return None
 
@@ -1276,7 +1258,7 @@ def build_shortlist(
         if reason:
             excluded.append({"node_id": node_id, "reason": reason})
             continue
-        mean = _macro_mean(node)
+        mean = macro_mean(node)
         if mean is None:
             excluded.append({"node_id": node_id, "reason": "no finite three-seed mean"})
             continue
@@ -1362,24 +1344,21 @@ def _simplicity_key(view: Mapping[str, Any], node_id: str) -> tuple[int, int, st
 
 
 def resolve_anchor(
-    snapshot: Mapping[str, Any],
     view: Mapping[str, Any],
     shortlist: Mapping[str, Any],
     decision: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
     """Validate an Anchor Selector result, or apply the deterministic fallback."""
     fallback = _fallback_anchor(view, shortlist)
-    rejection: str | None = None
-
-    if decision is None:
-        rejection = "no Anchor Selector decision was supplied"
-    else:
+    payload: dict[str, Any] | None = None
+    rejection = "no Anchor Selector decision was supplied"
+    if decision is not None:
         try:
             payload = validate_anchor_decision(decision, shortlist, view)
         except ProtocolError as exc:
-            payload, rejection = None, str(exc)
+            rejection = str(exc)
 
-    if rejection is None and payload is not None:
+    if payload is not None:
         action = payload["action"]
         if action == "abstain":
             return _anchor_outcome(fallback, "fallback", "selector abstained", payload, shortlist)
@@ -1391,7 +1370,7 @@ def resolve_anchor(
 def validate_anchor_decision(decision, shortlist, view):
     """Validate the same frozen selection contract at dispatch and at closure."""
     payload = validate_payload('anchor_decision', dict(decision), label='anchor decision')
-    reason = _anchor_rejection(payload, shortlist, view, shortlist['candidates'])
+    reason = _anchor_rejection(payload, shortlist, view)
     if reason:
         raise CampaignError(reason)
     return payload
@@ -1401,8 +1380,8 @@ def _anchor_rejection(
     payload: Mapping[str, Any],
     shortlist: Mapping[str, Any],
     view: Mapping[str, Any],
-    candidates: Sequence[str],
 ) -> str | None:
+    candidates = shortlist["candidates"]
     action = payload["action"]
     selected = payload["selected_anchor"]
     if action == "select_anchor":
@@ -1443,10 +1422,10 @@ def _window_basis_rejection(payload, shortlist, view):
     if set(basis.get('evidence_node_ids', [])) - set(view['nodes']):
         return 'selection_evidence cites unknown evidence nodes'
     target = shortlist['current_anchor'] if payload['action'] == 'keep_anchor' else payload['selected_anchor']
-    means = [_macro_mean(view['nodes'].get(identity))
+    means = [macro_mean(view['nodes'].get(identity))
              for identity in [*shortlist['candidates'], shortlist['current_anchor']]]
     best = max((mean for mean in means if mean is not None), default=None)
-    mean = _macro_mean(view['nodes'].get(target))
+    mean = macro_mean(view['nodes'].get(target))
     if best is not None and mean is not None and mean < best - 1e-12 and not (
             basis.get('score_tradeoff') and basis.get('follow_up_test')):
         return ('choosing a node below the formal Anchor or the highest-scoring candidate requires '
@@ -1530,7 +1509,7 @@ def close_round(
         updated = _advance_stage(_close_tickets(updated), view)
         window = exploration.selected_lineage(updated)['exploration_window']
         if exploration.used(window) >= exploration.WINDOW_LIMIT:
-            with _campaign_errors():
+            with reraise_as(CampaignError):
                 exploration.end_window(updated, view)
         return updated
 
@@ -1560,7 +1539,7 @@ def close_round(
     )
 
     for lineage_id, shortlist in sorted(pending.items()):
-        outcome = resolve_anchor(updated, view, shortlist, decisions.get(lineage_id))
+        outcome = resolve_anchor(view, shortlist, decisions.get(lineage_id))
         _apply_anchor(updated, view, lineage_id, outcome, scope.get(lineage_id, []))
 
     return _advance_stage(_close_tickets(updated), view)
@@ -1757,7 +1736,7 @@ def require_anchor_reselection(snapshot, view, *, require_ended=True):
     if require_ended and (not window or window['status'] != 'awaiting_selection'):
         raise CampaignError('reselect-anchor requires an ended exploration window')
     if window:
-        with _campaign_errors():
+        with reraise_as(CampaignError):
             exploration.require_settled(copy.deepcopy(snapshot), view)
     return lineage_id
 
@@ -1770,13 +1749,13 @@ def reselect_anchor(snapshot, view, shortlist, decision):
         raise CampaignError('no eligible window candidate; use human select_anchor or stop_research_in_depth')
     if shortlist['current_anchor'] != snapshot['lineages'][lineage_id]['anchor']:
         raise CampaignError('frozen reselection shortlist belongs to a different Anchor')
-    outcome = resolve_anchor(snapshot, view, shortlist, decision)
+    outcome = resolve_anchor(view, shortlist, decision)
     updated = advance(snapshot)
     _apply_anchor(updated, view, lineage_id, outcome, [])
     entry = updated['lineages'][lineage_id]['anchor_history'][-1]
     entry.update(source='selector', boundary_reselection=True, resolution_source=outcome['source'],
                  window_id=shortlist['window_selection']['window_id'])
-    exploration.finish_window(updated, shortlist, outcome)
+    exploration.finish_window(updated, shortlist)
     return updated
 
 
@@ -1801,7 +1780,7 @@ def _human_select_anchor(snapshot, action, view):
     comparison = exploration.paired_comparison(snapshot, view, selected, previous)
     if not comparison['paired_complete'] or not comparison['task_safe']:
         raise CampaignError('human selected_anchor must pass paired task safety against the formal Anchor')
-    reference = _macro_mean(view['nodes'].get(previous))
+    reference = macro_mean(view['nodes'].get(previous))
     if reference is None or node['aggregate_score']['macro_mean'] < reference - DEPTH_SCORE_TOLERANCE - 1e-12:
         raise CampaignError(f'human selected_anchor is more than the {DEPTH_SCORE_TOLERANCE} score tolerance below the formal Anchor')
     shortlist = _build_window_shortlist(snapshot, view, lineage_id)
@@ -1810,7 +1789,7 @@ def _human_select_anchor(snapshot, action, view):
         'promoted': selected != previous, 'source': 'human', 'reason': action.get('selection_rationale'),
         'selector_action': 'select_anchor', 'boundary_reselection': True,
         'window_id': lineage['exploration_window']['window_id']})
-    exploration.finish_window(snapshot, shortlist, {})
+    exploration.finish_window(snapshot, shortlist)
 
 
 def _human_select_lineage(snapshot: dict[str, Any], action: Mapping[str, Any]) -> None:
@@ -1927,7 +1906,7 @@ def register_plan(snapshot: Mapping[str, Any], work_plan: Mapping[str, Any]) -> 
     if updated.get("pending_anchor_selection"):
         raise CampaignError("close the open Anchor decision before starting a new round")
     if updated['campaign_status'] == 'research_in_depth' and (updated.get('profile_epoch') or {}).get('baselined'):
-        with _campaign_errors():
+        with reraise_as(CampaignError):
             window = exploration.open_window(updated)
             if work_plan.get('exploration_window_id') not in (None, window['window_id']):
                 raise CampaignError('plan targets a different exploration window')
@@ -2029,8 +2008,7 @@ def complete_ticket(
     if ticket["kind"] in {"improve", "ablation"} and node_id not in lineage["counted_children"]:
         # A Child that crashed still spent an experiment slot, so the lineage
         # cap remains a real bound rather than something failures can evade.
-        lineage["counted_children"].append(node_id)
-        lineage["children_used"] = int(lineage["children_used"]) + 1
+        _charge_child(lineage, node_id)
     return updated
 
 

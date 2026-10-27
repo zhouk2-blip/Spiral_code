@@ -1,4 +1,4 @@
-"""Shared primitives for the four deep modules behind the ``graph_policy`` CLI.
+"""Shared primitives for the ``policy_core`` modules behind the ``graph_policy`` CLI.
 
 This package file holds only cross-module infrastructure: the protocol error,
 durable JSON writes, content hashing, and the subset JSON-Schema validator that
@@ -8,6 +8,7 @@ execution in ``execution``.
 """
 from __future__ import annotations
 
+import contextlib
 import copy
 import datetime as dt
 import hashlib
@@ -30,6 +31,7 @@ __all__ = [
     "append_jsonl",
     "canonical_hash",
     "file_sha256",
+    "run_file",
     "finite_float",
     "read_json",
     "read_jsonl",
@@ -47,6 +49,17 @@ class ProtocolError(ValueError):
     """Raised when a protocol value, payload, or transition is invalid."""
 
 
+@contextlib.contextmanager
+def reraise_as(error: type[ProtocolError]) -> Iterator[None]:
+    """Report a protocol violation found inside a block as ``error``."""
+    try:
+        yield
+    except error:
+        raise
+    except ProtocolError as exc:
+        raise error(str(exc)) from exc
+
+
 def utc_now() -> str:
     return dt.datetime.now(dt.timezone.utc).isoformat()
 
@@ -56,6 +69,14 @@ def canonical_hash(value: Any) -> str:
         value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     ).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
+
+
+def run_file(run: Path, source: str) -> Path | None:
+    """The file a run-relative source names (any ``#fragment`` dropped), or None
+    when it resolves outside the run or is not a file."""
+    run = Path(run).resolve()
+    path = (run / source.split("#", 1)[0]).resolve()
+    return path if path.is_relative_to(run) and path.is_file() else None
 
 
 def file_sha256(path: Path) -> str:

@@ -11,6 +11,11 @@ from .catalog import CatalogStore, LedgerChanged, settings
 from .research import SCIENTIFIC_LAYERS
 
 
+
+def _reviews(policy) -> Path:
+    """Where historical review requests, responses and their journal live."""
+    return Path(policy) / 'catalog' / 'reviews'
+
 def enabled(policy: Path) -> bool:
     return settings(policy)['enabled'] and (Path(policy) / 'catalog/CURRENT.json').is_file()
 
@@ -44,7 +49,6 @@ def _anchors_to_check(snapshot: Mapping[str, Any], config: Mapping[str, Any]) ->
     return []
 
 
-#: Layers on which supporting and counterexample evidence across experiments conflict.
 #: Most nodes one historical review reads; the rest of the due scope waits for later requests.
 REVIEW_NODE_LIMIT = 24
 REASONS = {'compositions': 'Anchor component attribution needs review',
@@ -78,7 +82,7 @@ def _fingerprints(release: Mapping[str, Any], scope: Mapping[str, list]) -> dict
 def _already_reviewed(policy: Path) -> dict[str, set[tuple[str, str]]]:
     """Objects, with their evidence, that a completed historical review already had in scope."""
     seen = {kind: set() for kind in SCOPE_KINDS}
-    for path in sorted((Path(policy) / 'catalog/reviews/completed').glob('*.json')):
+    for path in sorted((_reviews(policy) / 'completed').glob('*.json')):
         for kind, rows in (read_json(path, {}).get('fingerprints') or {}).items():
             seen.setdefault(kind, set()).update(rows.items())
     return seen
@@ -149,7 +153,7 @@ def review_due(policy: Path, snapshot: Mapping[str, Any], *, manual: bool = Fals
 def request_review(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str, Any],
                    *, manual: bool = False) -> dict[str, Any] | None:
     policy = Path(policy)
-    pending_path = policy / 'catalog/reviews/PENDING.json'
+    pending_path = _reviews(policy) / 'PENDING.json'
     pending = read_json(pending_path)
     reasons, scope = review_due(policy, snapshot, manual=manual)
     if not pending and not reasons:
@@ -158,7 +162,7 @@ def request_review(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str,
     current = store.current()
     if current is None:
         raise ProtocolError('build and publish an initial catalog before requesting review')
-    last = read_json(policy / 'catalog/reviews/LAST.json', {})
+    last = read_json(_reviews(policy) / 'LAST.json', {})
     if manual and not pending and last.get('version') == current['version'] and last.get('full_history_processed'):
         return {'status': 'already_reviewed', 'version': current['version'], 'reasons': reasons}
     # Publishing CURRENT and recording review completion are separate durable
@@ -167,7 +171,7 @@ def request_review(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str,
     if publication and publication['version'] == current['version']:
         return _complete_review(policy, pending, publication)
     if pending and pending['context'].get('catalog_version') != current['version']:
-        write_json(policy / 'catalog/reviews/superseded' / (canonical_hash(pending) + '.json'), pending)
+        write_json(_reviews(policy) / 'superseded' / (canonical_hash(pending) + '.json'), pending)
         pending = None
         if not reasons:
             return None
@@ -185,14 +189,14 @@ def request_review(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str,
                                 'carryover': current.get('coverage_summary', {}), 'full_reclassification': manual},
                'open_questions': {kind: {ident: coverage.get(kind, {}).get(ident, {}).get('gaps', [])
                                          for ident in scope[kind]} for kind in SCOPE_KINDS},
-               'review_iteration': len(list((policy / 'catalog/reviews/completed').glob('*.json')))}
+               'review_iteration': len(list((_reviews(policy) / 'completed').glob('*.json')))}
         context = contexts.compact_context('curate', raw, policy, snapshot, view=view)
         # Save request before attempting dispatch so retries resolve the same version.
         pending = {'context': context, 'round': snapshot['round'], 'reasons': reasons,
                    'fingerprints': _fingerprints(current, scope),
                    'boundary': f"{snapshot['stage']}:{snapshot['campaign_status']}"}
         write_json(pending_path, pending)
-    adapter = agents.FileAdapter(policy / 'catalog/reviews')
+    adapter = agents.FileAdapter(_reviews(policy))
     response = agents.request('curate', pending['context'], adapter, sources_root=policy.parent)
     try:
         if response.get('base_version') not in (None, pending['context']['catalog_version']):
@@ -228,13 +232,13 @@ def resolve_due(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str, An
 def _complete_review(policy: Path, pending: Mapping[str, Any], publication: Mapping[str, Any]) -> dict[str, Any]:
     version = publication['version']
     coverage = CatalogStore(policy).load(version).get('coverage_summary', {})
-    write_json(policy / 'catalog/reviews/LAST.json', {'round': pending['round'],
+    write_json(_reviews(policy) / 'LAST.json', {'round': pending['round'],
         'boundary': pending['boundary'], 'version': version, 'response_hash': publication['response_hash'],
         'workflow_completed': True, 'full_history_processed': coverage.get('full_history_processed', False),
         'coverage': coverage})
     # Keep the answered pending record as history; an absent/empty pointer marks completion.
-    write_json(policy / 'catalog/reviews/completed' / (canonical_hash(pending) + '.json'), pending)
-    write_json(policy / 'catalog/reviews/PENDING.json', None)
+    write_json(_reviews(policy) / 'completed' / (canonical_hash(pending) + '.json'), pending)
+    write_json(_reviews(policy) / 'PENDING.json', None)
     return {'version': version, 'reasons': pending['reasons'], 'workflow_completed': True,
             'full_history_processed': coverage.get('full_history_processed', False), 'coverage': coverage}
 
