@@ -20,6 +20,32 @@ CLOSED_SUMMARY = {
                    'counterexample_node_ids', 'combines_approach_ids', 'reuses_approach_ids', 'depends_on'),
 }
 CLOSED_TEXT_LIMIT = 300
+#: Related nodes, findings and catalog evidence a single-phase implement brief inlines;
+#: everything else stays one indexed read away.
+FOCUSED_RELATED = 8
+
+
+def focused_finding(finding: Mapping[str, Any]) -> dict[str, Any]:
+    """A campaign finding in a single-phase brief, its long condition lists cut to a few."""
+    return {**excerpt({k: finding[k] for k in ('finding_id', 'kind', 'content', 'status') if k in finding}, 600),
+            'source_node_ids': list(finding.get('source_node_ids') or [])[:8],
+            'conditions': excerpt(list(finding.get('conditions') or [])[:3], 200)}
+
+
+def focused_node(node: Mapping[str, Any]) -> dict[str, Any]:
+    """A related node in a single-phase brief: what it tried and what it found."""
+    intent = node.get('research_intent') or {}
+    activation = node.get('activation_evidence') or {}
+    score = node.get('aggregate_score') or {}
+    return {**{k: node[k] for k in ('node_id', 'parent_id', 'mechanism_result', 'anchor_eligibility',
+                                    'execution_status') if k in node},
+            'aggregate_score': {k: score[k] for k in ('complete', 'macro_mean', 'macro_std',
+                                                      'paired_delta_versus_anchor') if k in score},
+            'mechanism': excerpt(intent.get('mechanism'), 400),
+            'finding': excerpt((activation.get('finding_summary') or {}).get('headline')
+                               if isinstance(activation.get('finding_summary'), Mapping)
+                               else activation.get('finding_summary'), 400),
+            'detail_note': 'Compact: read the indexed node for intent, measurements and chemistry.'}
 
 
 def node_summary(node: Mapping[str, Any], limit: int = 800) -> dict[str, Any]:
@@ -95,6 +121,10 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
                     snapshot: Mapping[str, Any], ticket: Mapping[str, Any] | None = None,
                     view: Mapping[str, Any] | None = None) -> dict[str, Any]:
     ticket = ticket or {}; config = settings(policy)
+    focused = bool(ticket.get('single_phase'))
+    related_limit = FOCUSED_RELATED if focused else config['context_related_nodes']
+    # Planning keeps its breadth but reads history compactly; full records stay indexed.
+    planning = role == 'search_policy' and config['compact_planning_context']
     context = copy.deepcopy({k: v for k, v in raw.items()
                              if k not in {'evidence_view', 'node_dossiers', 'curate_view'}})
     for field in ('blueprint', 'molecular_assessment'):
@@ -157,7 +187,7 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
                                                                e['contribution'].get('target_mechanism_ids', [])))]
         related.sort(key=lambda e: (not any(c['status'] in {'counterexample', 'mixed'} for c in e['claims'].values()),
                                     -(e.get('original_round') or 0), e['node_id']))
-        selected += [e['node_id'] for e in related[:config['context_related_nodes']]]
+        selected += [e['node_id'] for e in related[:related_limit]]
     if role == 'curate':
         selected += [o['node_id'] for o in raw.get('new_observations', [])]
         context['new_observations'] = [excerpt({k: o[k] for k in ('node_id', 'parent_id',
@@ -172,8 +202,17 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
             brief['analysis_interpreted'] = bool((original.get('activation_evidence') or {}).get('evidence_interpretation'))
     selected = [nid for nid in dict.fromkeys(selected) if nid in nodes]
     cluster_ids = {(view.get('observations', {}).get(nid) or {}).get('cluster_id') for nid in selected}
+    # A single-phase brief keeps the Parent and Anchor whole and the rest compact.
+    anchor = snapshot.get('lineages', {}).get(lineage_id, {}).get('anchor')
+    if focused:
+        whole = {parent, ticket.get('follow_up_of'), raw.get('current_anchor'), anchor}
+    elif planning:
+        whole = {raw.get('current_anchor'), anchor, *raw.get('exploration_window', {}).get('node_ids', [])}
+    else:
+        whole = set(selected)
     context['evidence_view'] = {
-        'scope': 'task', 'nodes': {nid: node_summary(nodes[nid]) for nid in selected},
+        'scope': 'task', 'nodes': {nid: node_summary(nodes[nid]) if nid in whole else focused_node(nodes[nid])
+                                   for nid in selected},
         'clusters': {cid: cluster_summary(c) for cid, c in view.get('clusters', {}).items() if cid in cluster_ids},
         'observations': {}, 'blueprints': {}, 'blueprint_history': {},
         'by_lineage': {lid: [nid for nid in selected if nodes[nid].get('lineage_id') == lid]
@@ -207,7 +246,8 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
             for fid, family in sorted(active_families.items())]
         context['catalog']['research_questions'] = {qid: excerpt(row.get('question'), 240)
             for qid, row in release.get('research_questions', {}).items()}
-        context['catalog']['coverage'] = release.get('coverage_summary', {})
+        if not focused:
+            context['catalog']['coverage'] = release.get('coverage_summary', {})
         context['catalog']['detail_path'] = str(store.root / 'versions' / release['version'] / 'catalog.json')
         context['catalog']['mechanisms'] = [mechanism_summary(active_mechanisms[mid]) for mid in sorted(mechanisms) if mid in active_mechanisms]
         # Claims as status and reading per layer; sources and full text stay at detail_path.
@@ -215,7 +255,7 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
             'direction', 'score', 'conditions', 'gaps', 'original_round', 'interpretation_status', 'interpretation_stale') if k in e}, 500),
             'claims': {layer: excerpt({k: claim[k] for k in ('status', 'baseline_type', 'observed', 'reason')
                                        if k in claim and (k != 'observed' or isinstance(claim[k], str))}, 300)
-                       for layer, claim in e.get('claims', {}).items()}} for e in related[:config['context_related_nodes']]]
+                       for layer, claim in e.get('claims', {}).items()}} for e in related[:related_limit]]
         context['catalog']['contribution_gaps'] = [contribution_status(release, mid, parent)
             for mid in release['retained_compositions'].get(parent, [])] if parent else []
         if parent and parent not in release.get('retained_compositions', {}):
@@ -228,7 +268,9 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
         not bool(set(pair[1].get('source_node_ids', [])) & set(selected)),
         -(pair[1].get('source', {}).get('round') or 0), pair[0]))
     # Planning reads one finding record per ID, whatever shape history stored it in.
-    context['handoff'] = {k: excerpt(knowledge.as_finding(k, v), 1200) for k, v in ordered_handoffs[:config['context_related_nodes']]}
+    context['handoff'] = {k: focused_finding(knowledge.as_finding(k, v)) if focused or planning
+                          else excerpt(knowledge.as_finding(k, v), 1200)
+                          for k, v in ordered_handoffs[:related_limit]}
     context['evidence_index']['handoff_ids'] = sorted(handoffs)
     if parent in nodes:
         context['parent_intent'] = nodes[parent].get('research_intent')
@@ -274,13 +316,23 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
         context['research_state'] = {k: excerpt(state[k], config['context_text_limit']) for k in ('account', 'blocker')}
         # Live goals and routes in full; a closed one as its summary, the full
         # record staying in the immutable revision at history_path.
+        # A single-phase brief keeps only its own goal and approach whole.
+        own = {ticket.get('goal_id'), ticket.get('approach_id')}
         for kind, fields in CLOSED_SUMMARY.items():
             context['research_state'][kind] = {
-                ident: excerpt(obj, config['context_text_limit']) if obj['status'] not in CLOSED
+                ident: excerpt(obj, config['context_text_limit'])
+                if obj['status'] not in CLOSED and (not focused or ident in own)
                 else excerpt({f: obj[f] for f in fields if f in obj}, CLOSED_TEXT_LIMIT)
-                for ident, obj in state[kind].items()}
-        context['research_state']['experiments'] = {k: v for k, v in state['experiments'].items()
-            if v['status'] == 'admitted' or v.get('node_id') in selected}
+                for ident, obj in state[kind].items()
+                # Another goal's routes are planning context, not this ticket's.
+                if not focused or kind == 'goals' or obj.get('goal_id') == ticket.get('goal_id')}
+        context['research_state']['experiments'] = {
+            k: (v if not (focused or planning) else {f: v.get(f) for f in ('status', 'node_id', 'goal_revision')} |
+                {f: (v.get('ticket') or {}).get(f) for f in ('goal_id', 'approach_id', 'parent_node_id')} |
+                {'question': excerpt((v.get('ticket') or {}).get('question'), 300)})
+            for k, v in state['experiments'].items()
+            if (v['status'] == 'admitted' and (not focused or k == ticket.get('ticket_id')))
+            or v.get('node_id') in selected}
         context['research_state']['recent_progress'] = excerpt(
             state['progress'][-config['context_related_nodes']:], config['context_text_limit'])
         history = research.root / 'versions' / (canonical_hash(state) + '.json')

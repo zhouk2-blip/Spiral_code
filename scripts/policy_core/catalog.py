@@ -35,6 +35,8 @@ DEFAULTS = {
     'anonymize_objectives': False,
     # A Research-in-Depth improve or ablation is planned and implemented in one request.
     'single_phase_implement': False,
+    # Search Policy reads experiments as status rows and only window nodes whole.
+    'compact_planning_context': False,
 }
 
 

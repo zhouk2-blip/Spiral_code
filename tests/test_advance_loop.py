@@ -533,18 +533,34 @@ class AdvanceLoopTest(unittest.TestCase):
         self.assertFalse(views.is_dir() and any(names.search(p.name) for p in views.rglob('*')))
 
     def test_a_single_phase_depth_ticket_is_planned_and_implemented_in_one_request(self):
-        h = self.campaign()
+        h = self.campaign(managed=True)
         operator = Operator(h)
         gate = operator.drive({'human'})
         action = h.repo / 'human.json'
         write_json(action, {'action': 'select_lineage', 'selected_lineage': Path(gate['human']['dossiers'][0]).stem,
                             'selection_rationale': 'fixture choice'})
         gp.human_command(h.paths, action)
-        write_json(h.paths.root / 'catalog/settings.json', {'single_phase_implement': True})
+        write_json(h.paths.root / 'catalog/settings.json', {'single_phase_implement': True,
+                                                            'compact_planning_context': True})
         first = operator.drive_until(lambda result: any(i.get('phase') == 'implement' for i in result['work']))
+        # Planning read every experiment as a status row.
+        planned = [read_json(p)['context'] for p in (h.paths.root / 'requests').glob('search_policy-*.json')]
+        rows = [row for context in planned for row in (context.get('research_state') or {}).get('experiments', {}).values()]
+        self.assertTrue(rows)
+        self.assertTrue(all(set(row) <= {'status', 'node_id', 'goal_revision', 'goal_id', 'approach_id',
+                                         'parent_node_id', 'question'} for row in rows))
         item = next(i for i in first['work'] if i.get('phase') == 'implement')
-        self.assertEqual(read_json(Path(item['request_path']))['payload_kind'], 'implement_response')
+        brief = read_json(Path(item['request_path']))
+        self.assertEqual(brief['payload_kind'], 'implement_response')
         self.assertTrue(item['response_path'].endswith('-improve-implement.json'))
+        # A focused brief: no pending intents to reconcile, the Parent whole, other nodes compact.
+        context, ticket = brief['context'], brief['ticket']
+        self.assertEqual(context['pending_intents'], [])
+        for node_id, summary in context['evidence_view']['nodes'].items():
+            compact = summary.get('detail_note', '').startswith('Compact:')
+            self.assertEqual(compact, node_id not in {ticket['parent_node_id'],
+                                                      gp.load_snapshot(h.paths)['lineages'][ticket['lineage_id']]['anchor']})
+        self.assertLessEqual(len(context['handoff']), 8)
         ticket_id = item['ticket_id']
         operator.drive_until(lambda result: any(e['detail']['ticket_id'] == ticket_id
                                                 for e in events(h.paths, 'ticket_recorded')))
