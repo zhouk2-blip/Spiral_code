@@ -303,6 +303,17 @@ class LiteratureContractTest(unittest.TestCase):
         with self.assertRaisesRegex(ProtocolError, 'frozen continuation'):
             agents.validate('improve', payload, self.context)
 
+    def test_a_continuation_copied_through_objective_labels_is_the_frozen_one(self):
+        from tests.test_exploration_windows import ExplorationWindowTest
+        continuation = ExplorationWindowTest.continuation(self, self.parent)
+        continuation['interpretation'] = 'The mechanism activated but deco_hop proposals remained correlated.'
+        self.context.update(continuation=continuation, evaluation_conditions={'task_ids': list(fixtures.TASKS)})
+        copied = dict(continuation, interpretation='The mechanism activated but objective-B proposals remained correlated.')
+        agents.validate('improve', fixtures.intent(used_evidence_node_ids=[self.parent], continuation=copied), self.context)
+        swapped = dict(continuation, interpretation='The mechanism activated but objective-A proposals remained correlated.')
+        with self.assertRaisesRegex(ProtocolError, 'frozen continuation'):
+            agents.validate('improve', fixtures.intent(used_evidence_node_ids=[self.parent], continuation=swapped), self.context)
+
     def test_a_registered_different_mechanism_is_not_the_parents_renamed(self):
         from tests.test_exploration_windows import ExplorationWindowTest
         continuation = ExplorationWindowTest.continuation(self, self.parent, 'different_mechanism')

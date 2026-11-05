@@ -16,9 +16,10 @@ seed panel, or any evaluator internal.
 
 ## Protocol (hard constraints — never violate)
 
-- The benchmark contains five independent maximization objectives, in this fixed
-  order: `zaleplon_mpo`, `deco_hop`, `drd2_docking`, `median_2`, and
-  `sitagliptin_mpo`. It is not a joint multi-objective problem.
+- The benchmark contains five independent maximization objectives, in the fixed
+  order `benchmark_tasks.json` gives. It is not a joint multi-objective problem.
+  The roles that design the optimizer never learn which objectives these are:
+  their requests name them `objective-A` to `objective-E` in that order.
 - The same task-agnostic implementation is restarted as a new process with clean
   state for every objective. Labeled observations never cross tasks.
 - Each task has exactly 300 valid unique oracle calls: 10 fixed initial
@@ -377,7 +378,7 @@ log with exactly this stable block:
 ```text
 ---
 status: ok
-task_scores: zaleplon_mpo=<float> deco_hop=<float> drd2_docking=<float> median_2=<float> sitagliptin_mpo=<float>
+task_scores: <objective>=<float> (one entry per objective, in benchmark order)
 oracle_calls: 1500
 val_score: <float>
 seed: <int>

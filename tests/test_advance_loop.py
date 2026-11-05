@@ -503,6 +503,25 @@ class AdvanceLoopTest(unittest.TestCase):
         self.assertTrue(any(item.get('content') == 'Which paradigm transfers best?' for item in handoffs.values()))
         self.assertTrue(closed)
 
+    def test_design_roles_read_labelled_objectives_and_the_round_still_closes(self):
+        import re
+        from scripts.policy_core import anonymity
+        h = self.campaign(managed=True)
+        write_json(h.paths.root / 'catalog/settings.json', {'anonymize_objectives': True})
+        operator = Operator(h)
+        operator.drive_until(lambda result: events(h.paths, 'round_evidence_closed') or events(h.paths, 'round_closed'))
+        names = re.compile('|'.join(fixtures.TASKS))
+        design = [p for p in (h.paths.root / 'requests').glob('r0001-*.json')
+                  if read_json(p).get('role') in anonymity.DESIGN_ROLES]
+        analysis = [p for p in (h.paths.root / 'requests').glob('r0001-*.json') if read_json(p).get('role') == 'analyze']
+        self.assertTrue(design and analysis)
+        for path in design:
+            self.assertIsNone(names.search(path.read_text()), f'{path.name} names an Objective')
+        self.assertTrue(any(names.search(path.read_text()) for path in analysis), 'Analyze keeps the real names')
+        # Discovery roots have no Parent artifacts; any view written carries labels only.
+        views = h.paths.root / 'views'
+        self.assertFalse(views.is_dir() and any(names.search(p.name) for p in views.rglob('*')))
+
     def test_a_refused_node_curation_returns_to_curate_under_the_same_id(self):
         from scripts.policy_core import knowledge_campaign
         from tests.test_knowledge_tree import SCENARIO

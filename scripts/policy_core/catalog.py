@@ -31,6 +31,8 @@ DEFAULTS = {
     'stagnation_review_actions': 4, 'max_goal_dependency_depth': 4,
     'context_related_nodes': 24,
     'context_text_limit': 1200,
+    # Design roles read requests with Objectives labelled; see anonymity.py.
+    'anonymize_objectives': False,
 }
 
 

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from . import ProtocolError, canonical_hash, finite_float, read_json, utc_now, write_json
+from . import anonymity
 from .catalog import DEFAULTS, CatalogStore, resolve_reference
 
 
@@ -82,7 +83,8 @@ class ResearchStore:
         return reasons
 
     def update(self, changes: Mapping[str, Any], evidence: Mapping[str, Any], catalog_version: str,
-               *, persist: bool = True, findings: Mapping[str, Any] | None = None) -> dict[str, Any]:
+               *, persist: bool = True, findings: Mapping[str, Any] | None = None,
+               labels: Mapping[str, str] | None = None) -> dict[str, Any]:
         state = self.load()
         change_id = canonical_hash({'changes': changes, 'catalog': catalog_version})
         if any(event.get('change_id') == change_id for event in state['history']):
@@ -122,6 +124,9 @@ class ResearchStore:
             if gid in routes:
                 raise ProtocolError('goal and approach IDs must be distinct')
             revision = old['revision'] if old else 1
+            if old and labels and all(anonymity.same(g[k], old[k], labels) for k in ('criteria', 'scope', 'question', 'kind')):
+                # Search Policy restated the goal from its labelled request: keep the frozen text.
+                g = {**g, **{k: old[k] for k in ('criteria', 'scope', 'question', 'kind')}}
             if old and any(g[k] != old[k] for k in ('criteria', 'scope', 'question', 'kind')):
                 if not changes.get('reason'):
                     raise ProtocolError('goal criteria revision requires a reason')

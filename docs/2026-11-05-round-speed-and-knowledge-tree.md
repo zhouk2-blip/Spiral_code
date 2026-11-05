@@ -315,10 +315,13 @@ runs/<tag>/policy/knowledge/
 
 ## 6. 任务匿名化
 
-- 给设计类 agent（idea、draft、improve、Search Policy）的 brief 中，任务一律换成本 campaign 内固定的匿名标签（“目标 A–E”）。它们仍能看到“某个目标停滞了”这类诊断，但不知道目标具体是什么。
-- 轨迹和日志通过匿名视图目录提供（例如 `policy/views/<node>/objective-A.jsonl`），引用校验也接受这些路径。
-- Analyze 和 Molecular 给人看的报告可以保留真名，但凡是会流向设计类 agent 的内容（包括 Curate 的输入）都要匿名化。
-- 这不是沙箱：agent 仍有 shell 读权限，可以直接读原始目录。防护靠的是 brief、匿名视图和合约中禁止读取原始路径的规定。需要更强的隔离，要另外做沙箱。
+- 给设计类 agent（idea、draft、improve、debug、Search Policy）的请求中，任务一律换成本 campaign 内固定的匿名标签（按 benchmark 顺序为 `objective-A` 到 `objective-E`）。它们仍能看到“某个目标停滞了”这类诊断，但不知道目标具体是什么。
+- 请求中凡是 `nodes/<node>/…` 下的评估产物，都改为指向 `policy/views/<node>/…` 下的匿名视图：小的文本文件复制一份并替换名字，大文件或二进制文件用硬链接。引用校验接受这些路径。
+- 只有请求是匿名的；校验和 ledger 仍用真名。agent 从请求里照抄的冻结字段（continuation、ticket 的 question、conditions 等），以及 Search Policy 重新提交的 goal，在比较时两边都先经过同一套标签（`anonymity.same`）；比较一致时保留原始文本。
+- Analyze、Molecular、Curate 和 Anchor Selector 读真名；Curate 的输入在写入知识树之前另外去掉名字（批次 30）。
+- `contract.md` 不再列出任务名，改为指向 `benchmark_tasks.json`。设计类角色的合约禁止打开这个文件、`heldout_tasks.json`、evaluator 和节点的原始目录。
+- 这一项由研究设置 `anonymize_objectives` 控制，默认关闭，在切换时（C1）的边界上打开，避免运行中途改变正在进行的请求。
+- 这不是沙箱：agent 仍有 shell 读权限，可以直接读原始目录。防护靠请求、匿名视图和合约中禁止读取原始路径的规定。需要更强的隔离，要另外做沙箱。
 
 ## 7. SPIRAL2 迁移与切换
 

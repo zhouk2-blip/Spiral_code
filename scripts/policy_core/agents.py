@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from . import literature
+from . import anonymity, literature
 from .catalog import check_search_source
 
 from . import (
@@ -312,7 +312,8 @@ def _check_intent(payload: Mapping[str, Any], context: Mapping[str, Any]) -> Non
     try:
         if review:
             literature.check_review(review, context, _known_nodes(context))
-        if context.get('continuation') and payload.get('continuation') != context['continuation']:
+        labels = anonymity.labels((context.get('evaluation_conditions') or {}).get('task_ids') or [])
+        if context.get('continuation') and not anonymity.same(payload.get('continuation'), context['continuation'], labels):
             raise AgentContractError('intent must preserve the frozen continuation')
     except ProtocolError as exc:
         raise AgentContractError(str(exc)) from exc

@@ -49,6 +49,7 @@ from scripts.policy_core import (  # noqa: E402
     reviews,
     handoffs,
     catalog_maintenance,
+    anonymity,
     knowledge_campaign,
     literature,
     loop,
@@ -320,6 +321,8 @@ def _plan_locked(paths, answered):
                 ]["research_in_depth"]["agent_choice"],
             ), paths.root, snapshot,
                 ticket={'catalog_version': release['version']} if managed else None, view=view)
+            if anonymity.enabled(paths.root):
+                context = anonymity.present(context, paths.run, anonymity.for_campaign(paths.root, snapshot))
             adapter = paths.adapter()
             decision = agents.request("search_policy", context, adapter)
             answered.append((adapter, context))
@@ -348,7 +351,8 @@ def _plan_locked(paths, answered):
                             f'on this Parent already answers ({", ".join(answered)}); an ablation needs a question '
                             'existing evidence does not answer, and a missing answer stays undetermined')
                 research_state = research_store.update(decision.get('research_updates', {}),
-                    release['entries'], release['version'], persist=False, findings=release.get('handoffs', {}))
+                    release['entries'], release['version'], persist=False, findings=release.get('handoffs', {}),
+                    labels=anonymity.for_campaign(paths.root, snapshot) if anonymity.enabled(paths.root) else None)
             if not decision['portfolio'] and epoch.get('baselined'):
                 snapshot = campaign.end_exploration_window(snapshot, view, decision.get('window_end'), research_state)
                 if research_store and research_state:
@@ -1028,6 +1032,10 @@ def _write_brief(paths, snapshot, reservation, role=None):
         "response_path": str(handoffs.response_path(paths.root, ticket['ticket_id'], resolved, phase)),
         "requested_at": utc_now(),
     }
+    if resolved in anonymity.DESIGN_ROLES and anonymity.enabled(paths.root):
+        labels = anonymity.for_campaign(paths.root, snapshot)
+        for key in ('ticket', 'focus', 'context'):
+            brief[key] = anonymity.present(brief[key], paths.run, labels)
     brief['phase'] = phase
     brief['run_tag'] = paths.run_tag
     brief['intent_hash'] = canonical_hash(ticket['research_intent']) if ticket.get('research_intent') else None
@@ -1345,9 +1353,12 @@ def _catalog_intent(paths, ticket, intent):
             raise ProtocolError('intent changed the frozen combination validation plan')
         intent['combination'] = ticket['combination']
     intent['mechanism_ids'] = mids
+    # A design role read its request with Objectives labelled; its copy of a frozen
+    # field matches when the two agree through the same labels.
+    labels = anonymity.labels(ticket.get('task_ids') or read_json(paths.snapshot)['settings']['task_ids'])
     for key in ('goal_id', 'approach_id', 'question', 'catalog_version', 'source_node_ids', 'conditions', 'rationale'):
         if key in ticket:
-            if key in intent and intent[key] != ticket[key]:
+            if key in intent and not anonymity.same(intent[key], ticket[key], labels):
                 raise ProtocolError(f'bound intent changed the frozen ticket {key}')
             intent[key] = ticket[key]
     if ticket.get('intervention_direction'):
