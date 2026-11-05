@@ -52,19 +52,31 @@ with result citations, interpretation, obstacle, concrete change, expected
 observable and falsifier, a `constraint_basis` explaining why the hard
 constraints can be met, true `testable_adjustment` and
 `hard_constraints_satisfied`, and a `mechanism_change`: its `relation` to what
-the Parent tested (`different_mechanism`, `obstacle_intervention`,
-`extends_parent_mechanism` or `parameter_adjustment`), the `parent_mechanism`
+the Parent tested (`different_mechanism`, `obstacle_intervention` or
+`extends_parent_mechanism`), the `parent_mechanism`
 and `child_mechanism`, the `distinction` showing it is not the Parent's mechanism
 renamed or retuned, and the `inherited_capabilities` the Child relies on, each
 citing the Parent or a code ancestor where it was implemented and measured.
 A refuted Parent continues only through a different mechanism, under mechanism
 identities other than the ones it tested, or through a substantive intervention
 on the obstacle its result showed; extending or retuning the refuted mechanism
-is refused. A Parent gets one numeric retune, and a retune never follows a
-retune. The Child keeps its Parent, the Parent's recorded result and the
+is refused. A numeric retune (`parameter_adjustment`) is not a research position
+and is refused on any Parent. The Child keeps its Parent, the Parent's recorded result and the
 declared change. A `recovery` position applies only to a technical failure that
 left the mechanism untested. Read `docs/exploration-windows.md` for exact fields,
 counting and boundary handshakes.
+
+You decide what the next round explores and improves. Every position is an
+algorithmic or structural change: a new or replaced proposal operator; a different
+selection, acquisition or budget-allocation rule; a different surrogate model or
+molecular representation; a changed feedback, memory or replay structure; a changed
+search control flow; a whole-method replacement or a fusion of mechanisms; or an
+ablation of a structural component. Never plan local tuning: changing only numeric
+settings, hard-coding constants or molecule or substructure lists, adding a filter
+or gate so candidates contain or avoid a particular element or substructure, or a
+rule tailored to how one Objective has behaved. Positions in one round take
+different directions; deliberate overlap on one Parent and mechanism needs
+`parallel_rationale`.
 
 There is no persistent human brief. Derive your direction from `global_objective`
 and the lineage's accumulated evidence, and never invent placeholder human guidance.

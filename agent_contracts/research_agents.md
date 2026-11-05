@@ -147,6 +147,10 @@ its approach and not the scored code; a new method that has not yet worked is a
 development question. Approaches, Parents and ablations are Search Policy's
 decisions.
 
+Research in Depth plans and implements algorithmic or structural changes only. Local tuning is not a research experiment: changing only numeric settings, hard-coding constants or molecule or substructure lists, adding a filter or gate so candidates contain or avoid a particular element or substructure, or a rule tailored to how one Objective has behaved. A numeric retune (`parameter_adjustment`) is refused on any Parent. A new
+mechanism's own settings are chosen once, with a reason, before evaluation. A frozen
+ticket that is in substance a retune returns a `requires_scope_change` plan obstacle.
+
 Improve carries out the frozen ticket: its Parent, goal, approach, question,
 mechanism targets, `intervention_direction`, `continuation` and `ablation_basis`.
 It adds no ablation arm, control, condition or second intervention. An improve
@@ -480,13 +484,12 @@ with result citations, interpretation, obstacle, concrete change, expected
 observable and falsifier, a `constraint_basis` explaining why the hard
 constraints can be met, true `testable_adjustment` and
 `hard_constraints_satisfied`, and a `mechanism_change`: `relation`
-(`different_mechanism`, `obstacle_intervention`, `extends_parent_mechanism`,
-`parameter_adjustment`), `parent_mechanism`, `child_mechanism`, `distinction` and
+(`different_mechanism`, `obstacle_intervention`, `extends_parent_mechanism`;
+`parameter_adjustment` survives only in historical records), `parent_mechanism`, `child_mechanism`, `distinction` and
 `inherited_capabilities`, each capability citing the Parent or a code ancestor
 where it was implemented and measured, never a technical failure. A refuted
 Parent admits only a different mechanism, under identities other than the ones it
-tested, or a substantive obstacle intervention. A Parent gets one
-`parameter_adjustment`, and a retune never follows a retune. The ticket keeps the
+tested, or a substantive obstacle intervention. Research in Depth plans and implements algorithmic or structural changes only. Local tuning is not a research experiment: changing only numeric settings, hard-coding constants or molecule or substructure lists, adding a filter or gate so candidates contain or avoid a particular element or substructure, or a rule tailored to how one Objective has behaved. A numeric retune (`parameter_adjustment`) is refused on any Parent. The ticket keeps the
 Parent's result as `continuation_parent`. A `recovery`
 position applies only to a technical failure that left the mechanism untested.
 A first external method or pretrained model records `external_introduction`

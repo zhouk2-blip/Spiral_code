@@ -4857,7 +4857,8 @@
           "description": "How the Child relates to what its Parent tested; required for new plans. A refuted Parent admits only a different mechanism or an obstacle intervention.",
           "required": ["relation", "parent_mechanism", "child_mechanism", "distinction", "inherited_capabilities"],
           "properties": {
-            "relation": {"enum": ["different_mechanism", "obstacle_intervention", "extends_parent_mechanism", "parameter_adjustment"]},
+            "relation": {"enum": ["different_mechanism", "obstacle_intervention", "extends_parent_mechanism", "parameter_adjustment"],
+              "description": "parameter_adjustment is kept for historical records; a new portfolio position declaring it is refused."},
             "parent_mechanism": {"type": "string", "minLength": 20},
             "child_mechanism": {"type": "string", "minLength": 20},
             "distinction": {"type": "string", "minLength": 20,

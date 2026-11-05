@@ -171,7 +171,11 @@ observable and falsifier, true `testable_adjustment` and
 the Parent tested. A refuted mechanism ends that intervention's prediction, not
 its approach and not the scored code: its node may still be a Parent through a
 different mechanism or an intervention on the obstacle it showed, never the same
-mechanism extended, retuned or renamed. Each Child tests one frozen intervention;
+mechanism extended, retuned or renamed. Every Research in Depth position is an
+algorithmic or structural change; changing only numeric settings, hard-coding
+constants or molecule or substructure lists, a filter or gate so candidates contain
+or avoid a particular element or substructure, or a rule tailored to one Objective
+is local tuning, not a research experiment. Each Child tests one frozen intervention;
 technical failure, insufficient evidence, no score improvement and a refuted
 mechanism are recorded separately. Ending an approach or goal needs a `stop_basis`
 whose evidence covers the direction, not one Child's falsifier. An ablation

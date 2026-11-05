@@ -82,6 +82,28 @@ the Parent's recorded result. Write the falsifier about this intervention: what
 would show this mechanism did not happen or did not move its observables. It is
 not a clause that ends the approach.
 
+### Algorithmic and structural changes only
+
+A Research in Depth experiment changes how the algorithm works. These are local
+tuning, not research, and must not be what you implement:
+
+- changing only numeric settings: pool sizes, thresholds, temperatures, step
+  counts, weights or schedules;
+- hard-coding constants, molecule lists or substructure lists;
+- adding a filter or gate so candidates contain or avoid a particular element or
+  substructure;
+- a rule tailored to how one Objective has behaved.
+
+Implement an algorithmic or structural change instead: a new or replaced proposal
+operator; a different selection, acquisition or budget-allocation rule; a different
+surrogate model or molecular representation; a changed feedback, memory or replay
+structure; a changed search control flow (stages, restarts, switching); a
+whole-method replacement or a fusion of mechanisms; or an ablation of a structural
+component. A new mechanism's own settings are chosen once, with a reason, before
+evaluation, and never retuned after a result. If the frozen ticket is in substance
+a retune, do not implement it: return a `requires_scope_change` plan obstacle that
+says so.
+
 Research in Depth starts from the selected lineage's current Parent. Its original
 paradigm is a starting point. A bottleneck may justify replacing the complete
 method: declare `method_change` with `scope: method_replacement`, previous and
