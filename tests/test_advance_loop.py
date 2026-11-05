@@ -117,13 +117,23 @@ class Operator:
                 intent['catalog_selection'] = self.catalog_selection(ticket)
             intent['parallel_rationale'] = 'Each lineage tests its own bound method in parallel.'
             return intent
+        if phase == 'implement':
+            # One request: the plan's intent, implemented at once; trusted code fills the record's identity.
+            intent = self.ticket_answer({**item, 'phase': 'plan'}, brief)
+            record = self.implementation(item, ticket, intent)
+            for key in ('ticket_id', 'intent_hash'):
+                record.pop(key)
+            return {'research_intent': intent, 'implementation_record': record}
+        return self.implementation(item, ticket, ticket['research_intent'])
+
+    def implementation(self, item, ticket, intent):
         # apply: change the Candidate, then describe exactly that change.
         worktree = self.paths.repo / '.worktrees' / f"slot-{item['slot']}"
         self.serial += 1
-        observables = [o['name'] for o in ticket['research_intent']['activation_observables']]
+        observables = [o['name'] for o in intent['activation_observables']]
         with (worktree / 'optimize.py').open('a') as handle:
             handle.write(f'\ndef intervention_{self.serial}(batch):\n    return entropy(batch)\n')
-        return {'ticket_id': ticket['ticket_id'], 'intent_hash': canonical_hash(ticket['research_intent']),
+        return {'ticket_id': ticket['ticket_id'], 'intent_hash': canonical_hash(ticket.get('research_intent')),
                 'status': 'implemented',
                 'changes': [{'path': 'optimize.py', 'locator': f'def intervention_{self.serial}',
                              'summary': 'Adds the batch signal the bound intent registered.'}],
@@ -521,6 +531,31 @@ class AdvanceLoopTest(unittest.TestCase):
         # Discovery roots have no Parent artifacts; any view written carries labels only.
         views = h.paths.root / 'views'
         self.assertFalse(views.is_dir() and any(names.search(p.name) for p in views.rglob('*')))
+
+    def test_a_single_phase_depth_ticket_is_planned_and_implemented_in_one_request(self):
+        h = self.campaign()
+        operator = Operator(h)
+        gate = operator.drive({'human'})
+        action = h.repo / 'human.json'
+        write_json(action, {'action': 'select_lineage', 'selected_lineage': Path(gate['human']['dossiers'][0]).stem,
+                            'selection_rationale': 'fixture choice'})
+        gp.human_command(h.paths, action)
+        write_json(h.paths.root / 'catalog/settings.json', {'single_phase_implement': True})
+        first = operator.drive_until(lambda result: any(i.get('phase') == 'implement' for i in result['work']))
+        item = next(i for i in first['work'] if i.get('phase') == 'implement')
+        self.assertEqual(read_json(Path(item['request_path']))['payload_kind'], 'implement_response')
+        self.assertTrue(item['response_path'].endswith('-improve-implement.json'))
+        ticket_id = item['ticket_id']
+        operator.drive_until(lambda result: any(e['detail']['ticket_id'] == ticket_id
+                                                for e in events(h.paths, 'ticket_recorded')))
+        requests = h.paths.root / 'requests'
+        self.assertFalse(list(requests.glob(f'{ticket_id}-improve-plan-*.json')), 'no separate plan request')
+        self.assertFalse(list(requests.glob(f'{ticket_id}-improve-apply-*.json')), 'no separate apply request')
+        for name in ('intent_bound', 'implementation_recorded'):
+            self.assertEqual(sum(e['detail']['ticket_id'] == ticket_id for e in events(h.paths, name)), 1, name)
+        self.assertTrue((h.paths.root / 'implement_bindings' / f'{ticket_id}.json').is_file())
+        performed = [(step['step'], step['target']) for result in operator.history for step in result['performed']]
+        self.assertIn(('bind', f'{ticket_id}:improve:implement'), performed)
 
     def test_smoke_waits_for_a_background_environment_install_and_reports_a_failed_one(self):
         import os

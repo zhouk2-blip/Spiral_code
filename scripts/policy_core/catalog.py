@@ -33,6 +33,8 @@ DEFAULTS = {
     'context_text_limit': 1200,
     # Design roles read requests with Objectives labelled; see anonymity.py.
     'anonymize_objectives': False,
+    # A Research-in-Depth improve or ablation is planned and implemented in one request.
+    'single_phase_implement': False,
 }
 
 

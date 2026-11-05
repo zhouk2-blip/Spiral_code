@@ -391,6 +391,10 @@ def _plan_locked(paths, answered):
             commit(paths, snapshot, "profile_epoch_opened", snapshot["profile_epoch"])
             decision = None
     work_plan = campaign.plan(snapshot, view, decision)
+    if catalog.settings(paths.root)['single_phase_implement']:
+        for ticket in work_plan['tickets']:
+            if ticket['stage'] == 'research_in_depth' and ticket['kind'] in {'improve', 'ablation'}:
+                ticket['single_phase'] = True
     if knowledge_campaign.enabled(paths.root):
         work_plan['knowledge_seq'] = knowledge_campaign.pin_round(paths.root, work_plan['round'])
     if managed:
@@ -1023,7 +1027,8 @@ def _write_brief(paths, snapshot, reservation, role=None):
     phase = handoffs.request_phase(ticket, resolved)
     brief = {
         "role": resolved,
-        "payload_kind": 'implementation_record' if phase == 'apply' else agents.ROLE_PAYLOADS[resolved],
+        "payload_kind": {'apply': 'implementation_record', 'implement': 'implement_response'}.get(
+            phase, agents.ROLE_PAYLOADS[resolved]),
         "ticket": {k: v for k, v in ticket.items() if k != 'research_intent'},
         "stage_profile": reservation["stage_profile"],
         # The one compaction of this request's focus.
@@ -1635,6 +1640,31 @@ def bind_intent_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[
 
 def bind_implementation_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, Any]:
     return bind_handoff(paths, 'implementation_record', ticket_id, input_path)
+
+
+def bind_implement_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, Any]:
+    """Bind a single-phase implement response: its Research Intent, then its implementation record.
+
+    A plan obstacle binds as in plan. Otherwise the intent binds first (or is
+    already bound, or becomes a revision before formal evaluation), and the
+    record binds to the intent hash trusted code computes from that binding.
+    """
+    response, fingerprint = handoffs.read_response(input_path)
+    journal = paths.root / 'implement_bindings' / f'{ticket_id}.json'
+    if 'obstacle' in response:
+        result = bind_intent_command(paths, ticket_id, input_path)
+    else:
+        payload = validate_payload('implement_response', dict(response), label='implement response')
+        intent_part = paths.root / 'responses' / f'{ticket_id}-implement-intent.json'
+        write_json(intent_part, payload['research_intent'])
+        intent = bind_intent_command(paths, ticket_id, intent_part)
+        ticket = require_ticket(load_snapshot(paths), ticket_id)
+        record_part = paths.root / 'responses' / f'{ticket_id}-implement-record.json'
+        write_json(record_part, {**payload['implementation_record'], 'ticket_id': ticket_id,
+                                 'intent_hash': canonical_hash(ticket['research_intent'])})
+        result = {**bind_implementation_command(paths, ticket_id, record_part), 'intent': intent}
+    write_json(journal, {'ticket_id': ticket_id, 'fingerprint': fingerprint, 'bound_at': utc_now()})
+    return result
 
 
 def bind_blueprint_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, Any]:
@@ -2471,7 +2501,8 @@ def advance_command(paths: Paths, max_steps: int = loop.STEP_LIMIT) -> dict[str,
 
 
 #: The bind command for each per-ticket role and phase.
-_BIND = {('idea', 'assess'): bind_idea_command, ('blueprint', 'assess'): bind_blueprint_command}
+_BIND = {('idea', 'assess'): bind_idea_command, ('blueprint', 'assess'): bind_blueprint_command,
+         **{(role, 'implement'): bind_implement_command for role in set(INTENT_ROLE.values())}}
 
 
 class AdvancePort:
@@ -2502,6 +2533,9 @@ class AdvancePort:
         return pending_bindings(self.paths, snapshot)
 
     def bound(self, ticket_id, role, phase, fingerprint):
+        if phase == 'implement':
+            journal = read_json(self.paths.root / 'implement_bindings' / f'{ticket_id}.json') or {}
+            return journal.get('fingerprint') == fingerprint
         names = {'idea': ['method_proposal'], 'blueprint': ['layer_blueprint']}.get(role) or (
             ['implementation_record'] if phase == 'apply' else ['research_intent', 'plan_obstacle'])
         for name in names:
@@ -2725,6 +2759,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("bind-intent", "attach a pre-registered Research Intent to a ticket"),
         ("bind-blueprint", "attach a Layer Blueprint to a Development lineage"),
         ("bind-implementation", "attach a verified implementation record after apply"),
+        ("bind-implement", "attach a single-phase implement response: intent, then implementation record"),
         ("record", "record one completed ticket, its replicas, and its analysis"),
     ):
         sub = command(name, help=help_text)
@@ -2771,6 +2806,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "bind-intent": lambda: bind_intent_command(paths, args.ticket, args.input),
             "bind-blueprint": lambda: bind_blueprint_command(paths, args.ticket, args.input),
             "bind-implementation": lambda: bind_implementation_command(paths, args.ticket, args.input),
+            "bind-implement": lambda: bind_implement_command(paths, args.ticket, args.input),
             "record": lambda: record_command(paths, args.ticket, args.input),
             "close-round": lambda: _publish_site_after_close(paths, close_round_command(paths)),
             'repair-close-review': lambda: repair_close_review_command(paths, args.round, args.reason),

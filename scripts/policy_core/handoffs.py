@@ -190,15 +190,18 @@ def due_role(snapshot, ticket):
 
 
 def request_phase(ticket, role):
-    """Intent roles plan, then apply the bound intent; other roles assess."""
+    """Intent roles plan, then apply the bound intent; a single-phase ticket implements both
+    at once; other roles assess."""
     if role in set(INTENT_ROLE.values()):
+        if ticket.get('single_phase'):
+            return 'implement'
         return 'apply' if ticket.get('research_intent') else 'plan'
     return 'assess'
 
 
 def response_path(root, ticket_id, role, phase=None):
-    """The canonical response location of a per-ticket role; apply answers separately."""
-    suffix = '-implementation' if phase == 'apply' else ''
+    """The canonical response location of a per-ticket role; apply and implement answer separately."""
+    suffix = {'apply': '-implementation', 'implement': '-implement'}.get(phase, '')
     return Path(root) / 'responses' / f'{ticket_id}-{role}{suffix}.json'
 
 

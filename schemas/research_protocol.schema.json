@@ -2458,6 +2458,7 @@
       "properties": {
         "literature_basis": {"$ref": "#/$defs/literature_basis"},
         "knowledge_basis": {"$ref": "#/$defs/knowledge_basis"},
+        "single_phase": {"type": "boolean", "description": "Planned and implemented in one implement request."},
         "search_policy_review": {"$ref": "#/$defs/bottleneck_review"},
         "require_literature_review": {"type": "boolean"},
         "continuation": {"$ref": "#/$defs/continuation"},
@@ -4993,6 +4994,15 @@
       "properties": {
         "review_ref": {"type": "string", "minLength": 1},
         "method": {"type": "string", "minLength": 1}
+      }
+    },
+    "implement_response": {
+      "type": "object", "additionalProperties": false,
+      "description": "A single-phase Research-in-Depth improve answer: the intent and its implementation, together. A plan_obstacle is answered as in plan. Trusted code fills the record's ticket_id and intent_hash.",
+      "required": ["research_intent", "implementation_record"],
+      "properties": {
+        "research_intent": {"type": "object"},
+        "implementation_record": {"type": "object"}
       }
     },
     "knowledge_basis": {

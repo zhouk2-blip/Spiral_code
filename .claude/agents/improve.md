@@ -168,6 +168,13 @@ A predicted score increase is not a hypothesis. The claim is: this change
 implements this mechanism, that mechanism moves this observable, and that may
 move the score.
 
+## `implement`
+
+A Research-in-Depth ticket marked `single_phase` asks for plan and apply at once
+(see `agent_contracts/ticket_roles.md`, "Implement"). Do the `plan` work below,
+then the `apply` work, and return `{"research_intent": ..., "implementation_record": ...}`;
+leave `ticket_id` and `intent_hash` out of the record, trusted code fills them.
+
 ## `apply`
 
 Edit the Candidate bundle in `focus.artifacts.candidate_directory`: the entrypoint,

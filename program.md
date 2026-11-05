@@ -217,6 +217,7 @@ Dispatch by ticket kind.
 | --- | --- | --- |
 | `draft` | `idea`, then `draft plan`, then `draft apply` | `bind-idea`, then `bind-intent`, then `bind-implementation` |
 | `improve` | `improve plan`, then `improve apply` | `bind-intent`, then `bind-implementation` |
+| `improve` or `ablation` with `single_phase` (Research in Depth) | `improve implement` | `bind-implement` |
 | `ablation` | `improve plan` scoped to removal, then `improve apply` | `bind-intent`, then `bind-implementation` |
 | `recovery` | `debug plan`, then `debug apply` | `bind-intent`, then `bind-implementation` |
 | `blueprint` | `blueprint` | `bind-blueprint` |

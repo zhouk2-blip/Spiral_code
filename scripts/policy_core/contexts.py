@@ -234,7 +234,9 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
         context['parent_intent'] = nodes[parent].get('research_intent')
     if ticket.get('research_intent') and role != 'analyze':
         context['bound_intent'] = ticket['research_intent']
-    context['pending_intents'] = pending_intents(snapshot, ticket)
+    # A single-phase ticket's direction was checked against the round's other
+    # positions when the portfolio was admitted; its request never changes as they bind.
+    context['pending_intents'] = [] if ticket.get('single_phase') else pending_intents(snapshot, ticket)
     context['task_research'] = {k: ticket.get(k) for k in ('goal_id', 'approach_id', 'question',
         'mechanism_ids', 'source_node_ids', 'conditions', 'rationale', 'catalog_version', 'combination')}
     context['evaluation_conditions'] = {

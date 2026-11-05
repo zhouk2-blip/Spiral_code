@@ -95,6 +95,27 @@ for the unchanged files lets evaluation start. A legacy one-line
 `implemented_intent:` acknowledgement still works and is shown to Analyze as a
 missing record, not as a failure.
 
+## Implement: plan and apply in one request
+
+A Research-in-Depth improve or ablation ticket marked `single_phase` has one phase,
+`implement`. The Search Policy position already froze its Parent, goal, direction,
+continuation and the round's distinct directions, so there is no separate plan
+request and no `pending_intents` to reconcile. Read the brief once, design the
+experiment as plan would, implement it in the worktree as apply would, and write
+one object to the brief's `response_path` (`...-implement.json`):
+
+```json
+{"research_intent": {...}, "implementation_record": {...}}
+```
+
+The intent follows every plan rule; the implementation record follows every apply
+rule, except that trusted code fills its `ticket_id` and `intent_hash` from the
+intent it binds. If the direction cannot be designed, return a `plan_obstacle`
+object instead, exactly as in plan. The intent still binds before any smoke or
+formal replica and freezes at the Candidate seal, so pre-registration is
+unchanged. A refused part, a failed smoke or a `blocked` record comes back to the
+same phase; answer with a corrected response at the same path.
+
 ## Candidate package and dependencies
 
 The worktree owns `optimize.py`, `external/`, its model-asset manifest and
