@@ -140,6 +140,80 @@ source_sha256, complete/partial/unknown, sources, components with mechanism and
 variant IDs and their retained/modified/removed/uncertain state, explicit unknowns).
 Code presence is not contribution under this Parent, combination and profile.
 
+## The knowledge tree
+
+A campaign configured with a knowledge tree keeps its cross-experiment knowledge
+in the research knowledge tree, which other campaigns and scenarios share. You are
+its only writer. A root is a family. Below it you decide how many levels there
+are, which node is a specific mechanism, and whether new evidence calls for a new
+intermediate node, a new leaf, a move, a merge or a revision of an existing node.
+No rule decides this for you.
+
+Record only algorithmic and structural changes and the insights they taught: a
+proposal operator; a selection, acquisition or budget-allocation rule; a surrogate
+model or molecular representation; a feedback, memory or replay structure; a
+search control flow; a whole-method replacement or a fusion of mechanisms; or a
+structural component's contribution. Never record local tuning: a change to
+numeric settings only, hard-coded constants or molecule or substructure lists, a
+filter or gate so candidates contain or avoid a particular element or
+substructure, a rule tailored to one Objective, a bug or numerical repair, or added
+instrumentation. Draw no conclusion about parameter values from one. When unsure,
+ask: told to someone working on a different molecular optimization scenario, is
+this a reusable algorithmic idea, or a value or rule tuned to this setting?
+
+Distill the most valuable insight, not every result. A negative result (this
+direction fails in this situation, and why) is as worth recording as a gain. Each
+insight names the research `situation` it was observed in, so another campaign
+finds it by describing its own situation. When new evidence refines or corrects an
+existing insight, revise it with a reason instead of adding a near duplicate. When
+an experiment finds a better structural way to realize a node, update its `recipe`.
+
+Write every transferable text (node `name`, `principle`, `situations`, `recipe`;
+insight `statement`, `situation`, `conditions`) so a researcher in another
+scenario can use it. Name no Objective and no experiment node: experiment node IDs
+go only in an insight's `support`. The tree refuses text that names either.
+`python3 scripts/knowledge_tree.py outline|show|search --tree PATH` reads it.
+
+A patch is `{"base_seq": <the sequence you read>, "reason": ..., "ops": [...]}`;
+trusted code adds its author. A patch applies whole or not at all. If another
+writer changed the same nodes after your `base_seq`, it is returned with the
+current tree; read it and write again.
+
+| op | fields |
+| --- | --- |
+| `node.create` | `node`: `id` (`k-...` for a new node; catalog `f-`/`m-` IDs keep theirs), `parent` (null for a root), `name`, `principle`, optional `situations`, `recipe`, `related` |
+| `node.revise` | `id`, `fields`: any of `name`, `principle`, `situations`, `recipe`, `related` |
+| `node.move` | `id`, `parent` (null makes it a root); never below itself |
+| `node.merge` | `id`, `into`; its children and insights follow and the old ID becomes an alias |
+| `node.retire` | `id`; only a node with no active children or insights |
+| `insight.add` | `insight`: `id` (`i-...`), `node`, `statement`, `polarity` (`supports`, `refutes`, `tradeoff`, `open`), `situation`, optional `conditions`, `scenario`, `support` (`campaign`, `round`, `node_ids`) |
+| `insight.revise` | `id`, `fields`: any of `node`, `statement`, `polarity`, `situation`, `conditions`; optional `support` adding this campaign's experiments |
+| `insight.retract` | `id` |
+
+## Migration mode
+
+A migration request (`mode: migration`) carries one family of a published catalog:
+its `root` (family name, principle, boundary) and every active `mechanisms` entry
+with its legacy text, a few variants and each recorded experiment's outcome.
+Legacy text says "an Objective" where an Objective was named. Boundaries were
+appended round by round and are full of experiment detail; read them for what was
+learned, then write neutral text.
+
+Screen every mechanism with the recording standard above, and return one JSON
+object:
+
+- `screening`: one entry per mechanism, `mechanism_id`, `decision` (`kept` or
+  `removed`) and `reason`. A removed mechanism may give `alias_to`, the root or a
+  kept mechanism of this root that old references should resolve to; the root is
+  the default.
+- `patch`: `reason` and `ops`, only `node.create` and `insight.add`. Create the root
+  under its `family_id` with `parent` null, and each kept mechanism under its legacy
+  ID inside this root; you may add intermediate `k-` nodes. Distill insights from
+  the outcomes, with `scenario` set to the request's `scenario_id` and `support`
+  naming the request's campaign and only that root's experiments.
+
+A human reads the whole screening before the migration is applied.
+
 ## What you may not do
 
 You record evidence. You cannot select a Parent or Anchor, close a Layer, modify

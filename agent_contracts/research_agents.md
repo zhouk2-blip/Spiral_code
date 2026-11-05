@@ -689,6 +689,19 @@ Knowledge review revises classification and synthesis; goal review chooses the
 next research action. Neither fabricates results, edits the experiment ledger,
 changes an Anchor, consumes oracle budget or advances a campaign stage.
 
+## Curate and the research knowledge tree
+
+A campaign configured with a knowledge tree keeps cross-experiment knowledge in a
+tree shared across campaigns and scenarios, maintained only by Curate: roots are
+families, and Curate decides the levels below them. It records algorithmic and
+structural changes and the insights they taught, never local tuning, in text that
+names no Objective and no experiment node (experiment IDs go in an insight's
+`support`). Changes are append-only patches with a sequence number; nothing hashes
+source files. A migration request screens one catalog family: every mechanism is
+kept (rewritten in transferable language) or removed with a reason, and a human
+reviews the screening before it is applied. `.claude/agents/curate.md` holds the
+op table and the migration response.
+
 ## Catalog identity and coverage maintenance
 
 Bootstrap initializes a resumable source catalog. Each catalog-enabled round
