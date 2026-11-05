@@ -194,6 +194,8 @@ def _finalize(paths, slot):
     _remove_finalized_worktree(repo, slot)
     ticket_file.unlink(missing_ok=True)
     (paths.slots / f'slot-{slot}.state').unlink(missing_ok=True)
+    for suffix in ('env', 'env.log'):
+        (paths.slots / f'slot-{slot}.{suffix}').unlink(missing_ok=True)
     marker_path.unlink(missing_ok=True)
     outcome['publication'] = {'status': job['status'], 'ticket_id': marker['ticket_id']}
     return outcome

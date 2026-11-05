@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Create one build worktree and node venv for a reserved Research Ticket.
+# Create one build worktree for a reserved Research Ticket and start its node venv.
 # Usage: slot_setup.sh N run_tag
 #
 # A build worktree owns no execution hardware. The Execution Slot is claimed by
@@ -31,10 +31,6 @@ if [ "$kind" = blueprint ]; then
   exit 0
 fi
 
-UV_BIN="$(command -v uv || true)"
-if [ -z "$UV_BIN" ] && [ -x "${HOME}/.local/bin/uv" ]; then UV_BIN="${HOME}/.local/bin/uv"; fi
-[ -n "$UV_BIN" ] || { echo "slot_setup: uv is required" >&2; exit 1; }
-
 framework_ref="agent/root"
 lock="runs/$run_tag/base.lock"
 node_wheelhouse_source=""
@@ -60,37 +56,23 @@ chmod 444 "$WT/evaluate.py" "$WT/prepare.py" "$WT/benchmark_tasks.json" \
   "$WT/program.md" "$WT/contract.md" \
   "$WT/requirements.txt" "$WT/requirements-candidate.txt" "$WT/requirements-evaluator.txt"
 
-base_wheelhouse="runs/$run_tag/wheelhouse"
-node_wheelhouse="$WT/runs/staging/wheelhouse"
-if [ -n "$node_wheelhouse_source" ]; then
-  mkdir -p "$node_wheelhouse"
-  cp -a "$node_wheelhouse_source/." "$node_wheelhouse/"
-  "$evaluator_py" scripts/wheelhouse.py verify "$node_wheelhouse" >/dev/null
-fi
 [ -s "$lock" ] || { echo "slot_setup: missing environment lock $lock" >&2; exit 1; }
-"$evaluator_py" scripts/wheelhouse.py verify "$base_wheelhouse" >/dev/null
-
-"$UV_BIN" venv --python 3.10 "$WT/runs/staging/.venv"
-install_args=(--quiet --no-index --find-links "$base_wheelhouse/index")
-wheelhouse_args=("$base_wheelhouse")
-if [ -s "$node_wheelhouse/manifest.json" ]; then
-  install_args+=(--find-links "$node_wheelhouse/index")
-  wheelhouse_args+=("$node_wheelhouse")
-fi
-"$evaluator_py" scripts/wheelhouse.py verify-lock "$lock" "${wheelhouse_args[@]}" >/dev/null
-VIRTUAL_ENV="$WT/runs/staging/.venv" "$UV_BIN" pip install "${install_args[@]}" -r "$lock"
+# The declaration a research agent may edit exists before it starts.
 cp "$lock" "$WT/runs/staging/requirements.lock"
-"$evaluator_py" - "$WT" "$lock" "$parent_node" <<'PY'
+if [ -z "$parent_node" ]; then
+  "$evaluator_py" - "$WT" "$lock" <<'PY'
 import pathlib, sys
-from scripts.candidate_environment import initial_requirements, record_ready
-worktree, lock, parent = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3]
-if not parent:
-    (worktree / 'requirements.in').write_text('\n'.join(initial_requirements(pathlib.Path('requirements-candidate.txt'), lock)) + '\n')
-record_ready(worktree)
+from scripts.candidate_environment import initial_requirements
+worktree, lock = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+(worktree / 'requirements.in').write_text('\n'.join(initial_requirements(pathlib.Path('requirements-candidate.txt'), lock)) + '\n')
 PY
-if [ -s "$WT/assets.json" ]; then
-  "$evaluator_py" scripts/candidate_asset.py hydrate "$WT" "$run_tag"
 fi
 
+# The source is in place: research agents may start now. The Candidate
+# environment installs in the background; only smoke waits for it.
 printf '%s\n' building > ".slots/slot-$N.state"
-echo "slot_setup ok: slot=$N ticket=$ticket_id kind=$kind lineage=$lineage parent=${parent_node:-none}"
+printf '{"status": "installing", "pid": null}\n' > ".slots/slot-$N.env"
+nohup bash scripts/slot_environment.sh "$N" "$run_tag" "$lock" "$node_wheelhouse_source" "$parent_node" \
+  > ".slots/slot-$N.env.log" 2>&1 </dev/null &
+printf '{"status": "installing", "pid": %s}\n' "$!" > ".slots/slot-$N.env"
+echo "slot_setup ok: slot=$N ticket=$ticket_id kind=$kind lineage=$lineage parent=${parent_node:-none}; environment installing"

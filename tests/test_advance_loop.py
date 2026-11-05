@@ -522,6 +522,27 @@ class AdvanceLoopTest(unittest.TestCase):
         views = h.paths.root / 'views'
         self.assertFalse(views.is_dir() and any(names.search(p.name) for p in views.rglob('*')))
 
+    def test_smoke_waits_for_a_background_environment_install_and_reports_a_failed_one(self):
+        import os
+        h = self.campaign()
+        operator = Operator(h)
+        due = operator.drive_until(lambda result: any(i.get('step') == 'smoke' for i in result['work']))
+        smoke = next(i for i in due['work'] if i.get('step') == 'smoke')
+        marker = h.paths.slots / f"slot-{smoke['slot']}.env"
+        write_json(marker, {'status': 'installing', 'pid': os.getpid()})
+        installing = operator.advance()
+        self.assertNotIn(smoke['id'], [i['id'] for i in installing['work']])
+        [waiting] = [i for i in installing['waiting'] if i['id'] == f"{smoke['ticket_id']}:environment"]
+        self.assertIn('still installing', waiting['reason'])
+        self.assertFalse(waiting.get('blocked'))
+        for status in ({'status': 'failed'}, {'status': 'installing', 'pid': 2 ** 22 + 12345}):
+            write_json(marker, status)
+            stopped = operator.advance()
+            [item] = [i for i in stopped['waiting'] if i['id'] == f"{smoke['ticket_id']}:environment"]
+            self.assertTrue(item['blocked'], status)
+        write_json(marker, {'status': 'ready'})
+        self.assertIn(smoke['id'], [i['id'] for i in operator.advance()['work']])
+
     def test_a_refused_node_curation_returns_to_curate_under_the_same_id(self):
         from scripts.policy_core import knowledge_campaign
         from tests.test_knowledge_tree import SCENARIO

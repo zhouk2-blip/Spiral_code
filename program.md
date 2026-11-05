@@ -181,11 +181,16 @@ file, and none of those values may be recomputed.
 
 `bash scripts/slot_setup.sh N RUN_TAG`
 
-This creates a detached worktree from the current framework, copies the ticket's
-Parent source from its finalized server archive, and installs that node's
-environment lock. It reserves no hardware and does not require the historical
-Parent GitHub branch. A Blueprint ticket reads the archived Parent directly;
-setup creates no worktree or environment for it.
+This creates a detached worktree from the current framework and copies the
+ticket's Parent source from its finalized server archive, then returns: the slot
+state exists and research agents may start on the source. The node's environment
+lock installs in the background (`scripts/slot_environment.sh`), recording its
+progress in `.slots/slot-N.env` and each timed step in `.slots/slot-N.env.log`.
+Only smoke waits for it; advance reports a failed or vanished install as blocked.
+Change dependencies only after the install reads `ready`. Setup reserves no
+hardware and does not require the historical Parent GitHub branch. A Blueprint
+ticket reads the archived Parent directly; setup creates no worktree or
+environment for it.
 
 ### 4. Write the brief, then run the research subagent
 

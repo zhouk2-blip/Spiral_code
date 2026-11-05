@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import os
 from pathlib import Path
 from typing import Any, Iterator, Mapping, Protocol
 
@@ -369,7 +370,9 @@ def _ticket_step(port: Port, snapshot, ticket, refused):
         return _role_step(port, ticket, role, refused)
     progress, detail = evaluation(paths, ticket)
     if progress == 'smoke':
-        return _slot_work(paths, 'smoke', ticket_id, slot, seed=ticket['seeds'][0])
+        # Research agents start on the source; smoke needs the installed environment.
+        return environment_wait(paths, ticket_id, slot) or _slot_work(paths, 'smoke', ticket_id, slot,
+                                                                        seed=ticket['seeds'][0])
     if progress == 'seed':
         return _slot_work(paths, 'seed', ticket_id, slot, seed=detail)
     if progress in {'smoke_running', 'seed_running'}:
@@ -454,6 +457,26 @@ def _step_summary(result):
     if isinstance(result.get('ticket'), Mapping):
         summary['ticket_id'] = result['ticket']['ticket_id']
     return summary
+
+
+def environment_wait(paths, ticket_id, slot):
+    """A wait while the slot's Candidate environment installs; blocked when the install failed or died."""
+    marker = read_json(paths.slots / f'slot-{int(slot)}.env') or {'status': 'ready'}
+    if marker.get('status') == 'ready':
+        return None
+    log = f'.slots/slot-{int(slot)}.env.log'
+    retry = 'remove the slot worktree and run its setup again'
+    if marker.get('status') == 'installing':
+        pid = marker.get('pid')
+        try:
+            if pid:
+                os.kill(int(pid), 0)
+            return {'id': f'{ticket_id}:environment', 'kind': 'wait', 'ticket_id': ticket_id, 'slot': slot,
+                    'reason': f'the node environment is still installing ({log})'}
+        except (OSError, ValueError):
+            pass
+    return {'id': f'{ticket_id}:environment', 'kind': 'wait', 'ticket_id': ticket_id, 'slot': slot, 'blocked': True,
+            'reason': f'the node environment install did not finish; inspect {log} and rerun it', 'hint': retry}
 
 
 def slot_state(paths, slot) -> str | None:
