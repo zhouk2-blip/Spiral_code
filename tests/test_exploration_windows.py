@@ -184,6 +184,12 @@ class ExplorationWindowTest(unittest.TestCase):
         position['continuation']['mechanism_change'] = fixtures.mechanism_change('obstacle_intervention', parent)
         campaign.plan(self.snapshot, self.view, policy)
 
+    def test_a_knowledge_basis_travels_from_the_position_to_its_ticket(self):
+        policy = self.policy([self.anchor])
+        basis = {'node_ids': ['m-one'], 'how_used': 'Fuses the tree batch rule with the Anchor proposal step.'}
+        policy['portfolio'][0]['knowledge_basis'] = basis
+        self.assertEqual(campaign.plan(self.snapshot, self.view, policy)['tickets'][0]['knowledge_basis'], basis)
+
     def test_a_numeric_retune_is_not_a_research_position(self):
         parent = self.batch()[0]['node_id']
         # Refused on any Parent, the Anchor included, even as the first retune.

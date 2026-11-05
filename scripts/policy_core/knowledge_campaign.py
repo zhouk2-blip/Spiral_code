@@ -72,6 +72,22 @@ def aliases(policy: Path) -> dict[str, str]:
     return (read_json(_directory(policy) / 'aliases.json') or {}).get('aliases', {})
 
 
+def check_basis(policy: Path, basis: Mapping[str, Any], *, label: str = 'knowledge_basis') -> None:
+    """A knowledge_basis names live tree nodes or insights, and only a tree campaign cites one."""
+    if not enabled(policy):
+        raise ProtocolError(f'{label} cites the knowledge tree, but this campaign has none')
+    if not basis.get('node_ids') and not basis.get('insight_ids'):
+        raise ProtocolError(f'{label} names at least one knowledge node or insight it drew on')
+    state = tree(policy).view()
+    legacy = aliases(policy)
+    for ident in basis.get('node_ids', []):
+        if state['nodes'].get(kt.resolve(state, legacy.get(ident, ident)), {}).get('status') != 'active':
+            raise ProtocolError(f'{label} names {ident}, which is no active knowledge node')
+    for ident in basis.get('insight_ids', []):
+        if state['insights'].get(ident, {}).get('status') != 'active':
+            raise ProtocolError(f'{label} names {ident}, which is no active insight')
+
+
 def _record_path(policy, ticket_id):
     return _directory(policy) / 'curate' / f'{ticket_id}.json'
 
@@ -162,6 +178,73 @@ def context(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str, Any],
               'cards': {ident: kt.card(state, ident) for ident in _related(state, policy, ticket)},
               'read': f'python3 scripts/knowledge_tree.py show|search --tree {store.root}'},
         known_experiment_node_ids=sorted(view['nodes']))
+
+
+#: Roles that may read the tree, and whether they get the whole outline or the cards
+#: of the nodes their ticket targets.
+READERS = {'search_policy': 'outline', 'idea': 'outline', 'draft': 'cards', 'improve': 'cards', 'debug': 'cards'}
+
+
+def coverage(policy: Path, state: Mapping[str, Any], entries: Mapping[str, Any]) -> dict[str, list[str]]:
+    """This campaign's experiments at each tree node: their mechanism identities through the
+    migration aliases, and the nodes each accepted curation wrote."""
+    legacy, found = aliases(policy), {}
+
+    def add(ident, node_id):
+        live = kt.resolve(state, legacy.get(ident, ident))
+        if state['nodes'].get(live, {}).get('status') == 'active':
+            found.setdefault(live, set()).add(node_id)
+
+    for node_id, entry in entries.items():
+        for mechanism in entry.get('mechanism_ids', []):
+            add(mechanism, node_id)
+    store = tree(policy)
+    for path in sorted((_directory(policy) / 'curate').glob('*.json')):
+        current = read_json(path) or {}
+        if current.get('status') == 'accepted' and current.get('seq'):
+            for patch in store.patches(current['seq']):
+                if patch['patch_id'] == current['patch_id']:
+                    for ident in kt.touched(patch):
+                        add(ident, current['node_id'])
+    return {ident: sorted(nodes) for ident, nodes in sorted(found.items())}
+
+
+def _own(state, campaign):
+    """The tree with only this campaign's insights, for a campaign that reads no foreign ones."""
+    state = copy.deepcopy(dict(state))
+    state['insights'] = {ident: insight for ident, insight in state['insights'].items()
+                         if insight['support']['campaign'] == campaign}
+    return state
+
+
+def reader_context(policy: Path, snapshot: Mapping[str, Any], ticket: Mapping[str, Any], role: str,
+                   entries: Mapping[str, Any]) -> dict[str, Any] | None:
+    """What a research role may read of the tree: optional, beside web search, at a pinned sequence.
+
+    Planning reads the sequence the last close pinned for the round it plans, so
+    a writer in another campaign never changes its request; a ticket reads its
+    round's pin. Without a pin (the first plan) it reads the latest tree.
+    """
+    if not enabled(policy) or role not in READERS:
+        return None
+    store = tree(policy)
+    planning = ticket.get('round') if ticket.get('round') is not None else int(snapshot.get('round', 0)) + 1
+    state = store.view(pinned(policy, planning))
+    campaign = Path(policy).parent.name
+    if not settings(policy)['read_foreign']:
+        state = _own(state, campaign)
+    result = {'path': str(store.root), 'seq': state['seq'], 'campaign': campaign,
+              'read': (f'python3 scripts/knowledge_tree.py search|show|outline --tree {store.root} '
+                       f"--seq {state['seq']}"),
+              'note': ('Optional, beside web search. A position or intent that draws on the tree names what it used '
+                       "in knowledge_basis. An insight from another campaign or scenario is a prior to adapt, never "
+                       "this campaign's evidence.")}
+    if READERS[role] == 'outline':
+        result['outline'] = kt.outline(state)
+        result['tried_here'] = coverage(policy, state, entries)
+    else:
+        result['cards'] = {ident: kt.card(state, ident) for ident in _related(state, policy, ticket)}
+    return result
 
 
 def _attempt_paths(policy, ticket_id, attempt):

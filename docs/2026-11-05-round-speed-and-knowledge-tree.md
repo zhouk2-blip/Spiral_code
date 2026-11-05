@@ -271,13 +271,13 @@ knowledge/<tree>/              agent/root 不跟踪；在单独的 knowledge 分
   - **Search Policy：** 拿树的大纲和本 campaign 的覆盖情况，可以用当前情况去搜索，找出没试过的机制，用来继续改进或融合。
   - **idea：** 同上。
   - **improve：** 拿到被引用节点的卡片，也可以自己搜索。
-  - **Anchor Selector：** 保留的机制改为引用知识节点 id。
+  - **Anchor Selector：** 不变，仍引用 catalog 的机制 id（见 5.8a）。
 - **用了树就要注明出处：** 在组合位置或 intent 里填写 `knowledge_basis: {insight_ids, node_ids, how_used}`。Analyze 会核对实现时是否照着做了，就像现在核对文献的采纳情况；Curate 会把新结果挂回被借鉴的节点。
 - **literature review 规则的调整：** 停滞、阻塞、更换方法这三种情况，上网搜或搜知识树都算数；引入外部模型或依赖，仍然必须有网上来源（代码和权重的出处 URL）。
-- **ticket 字段的变化：**
-  - `catalog_version` 改为 `knowledge_seq`。
-  - `mechanism_ids` 改为存知识节点 id，现有的 `m-` / `f-` id 继续有效。
-  - 全新的机制先引用最接近的节点，并写清楚这次的新做法；出了结果之后，由 Curate 决定放在树的什么位置。
+- **ticket 字段的变化（实施时按 5.8a 调整）：**
+  - catalog 保留为内部索引，所以 `catalog_version` 和 `mechanism_ids` 仍是 catalog 的版本和机制 id；迁移时保留下来的 mechanism 在树中沿用同样的 `m-` id。
+  - 每轮另外钉住一个 `knowledge_seq`；对树节点的引用写在 `knowledge_basis` 里。
+  - 全新的机制不需要 `catalog_selection`，在内部 catalog 中先作为临时 id；出了结果之后，由 Curate 决定放在树的什么位置。
 
 ### 5.7 跨 campaign
 

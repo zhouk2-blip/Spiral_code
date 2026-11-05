@@ -293,6 +293,10 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
             context['bottleneck_review_recommended'] = bottleneck_due(context['research_state'])
         context['research_state']['review_settings'] = {k: config[k] for k in ('progress_review_interval_actions', 'stagnation_review_actions',
             'max_goal_dependency_depth')}
+    from . import knowledge_campaign
+    tree_view = knowledge_campaign.reader_context(policy, snapshot, ticket, role, (release or {}).get('entries', {}))
+    if tree_view is not None:
+        context['knowledge'] = tree_view
     return context
 
 
@@ -303,7 +307,7 @@ APPLY_KEYS = ('role', 'bound_intent', 'parent_intent', 'evidence_index', 'evalua
               'comparison_parent_id', 'continuation', 'literature_basis', 'search_policy_review',
               'recovery_intent', 'recovery_repair', 'inherited_literature', 'parent_changes', 'new_assets',
               'new_dependencies', 'lineage_asset_uses', 'cached_assets', 'require_literature_review',
-              'allow_method_replacement')
+              'allow_method_replacement', 'knowledge', 'knowledge_basis')
 
 
 def apply_context(context: Mapping[str, Any]) -> dict[str, Any]:

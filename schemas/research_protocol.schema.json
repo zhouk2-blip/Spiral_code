@@ -489,6 +489,7 @@
             "rationale": {"type": "string", "minLength": 30}
           }
         },
+        "knowledge_basis": {"$ref": "#/$defs/knowledge_basis"},
         "new_assets": {"type": "array", "items": {"type": "string", "minLength": 1}},
         "new_dependencies": {"type": "array", "items": {"type": "string", "minLength": 1}},
         "preparation_inputs": {
@@ -2327,6 +2328,7 @@
                 ]
               },
               "literature_basis": {"$ref": "#/$defs/literature_basis"},
+              "knowledge_basis": {"$ref": "#/$defs/knowledge_basis"},
               "continuation": {"$ref": "#/$defs/continuation"},
               "goal_id": {
                 "type": "string",
@@ -2455,6 +2457,7 @@
       ],
       "properties": {
         "literature_basis": {"$ref": "#/$defs/literature_basis"},
+        "knowledge_basis": {"$ref": "#/$defs/knowledge_basis"},
         "search_policy_review": {"$ref": "#/$defs/bottleneck_review"},
         "require_literature_review": {"type": "boolean"},
         "continuation": {"$ref": "#/$defs/continuation"},
@@ -4990,6 +4993,17 @@
       "properties": {
         "review_ref": {"type": "string", "minLength": 1},
         "method": {"type": "string", "minLength": 1}
+      }
+    },
+    "knowledge_basis": {
+      "type": "object", "additionalProperties": false,
+      "description": "Knowledge-tree nodes and insights a position or intent drew on, read at the round's pinned tree sequence; optional, beside web search.",
+      "required": ["how_used"],
+      "properties": {
+        "node_ids": {"type": "array", "items": {"type": "string", "pattern": "^[fkm]-[0-9a-z][0-9a-z-]{0,63}$"}},
+        "insight_ids": {"type": "array", "items": {"type": "string", "pattern": "^i-[0-9a-z][0-9a-z-]{0,63}$"}},
+        "how_used": {"type": "string", "minLength": 20,
+          "description": "Which mechanism or insight is reused, adapted or fused, and how it differs here."}
       }
     },
     "bottleneck_review": {

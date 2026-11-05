@@ -23,13 +23,21 @@ def bottleneck_due(state):
 
 
 def review_required(intent, context):
-    if context.get('require_literature_review'):
+    """Whether an intent needs a literature_review before binding.
+
+    An introduced model or package needs its web source, and a position planned
+    from a literature review carries its adoptions. A recorded requirement
+    (stagnation or a blocker) or a method change may instead draw on the
+    knowledge tree, through a knowledge_basis.
+    """
+    depth_improve = (context.get('stage') == 'research_in_depth' and context.get('role') == 'improve'
+                     and context.get('allow_method_replacement', True))
+    if depth_improve and (context.get('literature_basis') or intent.get('new_assets') or intent.get('new_dependencies')
+                          or context.get('new_assets') or context.get('new_dependencies')):
         return True
-    return bool(context.get('stage') == 'research_in_depth' and context.get('role') == 'improve'
-                and context.get('allow_method_replacement', True) and (
-                    context.get('literature_basis') or intent.get('method_change')
-                    or intent.get('new_assets') or intent.get('new_dependencies')
-                    or context.get('new_assets') or context.get('new_dependencies')))
+    if not (context.get('require_literature_review') or (depth_improve and intent.get('method_change'))):
+        return False
+    return not (intent.get('knowledge_basis') or context.get('knowledge_basis'))
 
 
 def node_review(node):

@@ -59,6 +59,20 @@ Recovery is different: it repairs a technical failure that left the mechanism
 untested, never a refuted mechanism. Trusted code binds the original intent and
 signature, with at most two recovery registrations per failed original node.
 
+### The research knowledge tree (optional)
+
+In a campaign with a knowledge tree, `context.knowledge.cards` shows the tree nodes
+your ticket targets or its position drew on, and `context.knowledge.read` the
+command that searches or shows any other node at the round's pinned sequence. Use
+it beside web search when it helps; it is never required. An intent that draws on
+the tree names what it used in `knowledge_basis` (`node_ids` and/or `insight_ids`,
+and `how_used`). Under stagnation, a recorded blocker or a method change, a
+`knowledge_basis` may stand in for the `literature_review`; an introduced model or
+package still needs its web source in a review. An insight from another campaign or
+scenario is a prior to adapt, not evidence about this Parent. In such a campaign a
+new mechanism needs no `catalog_selection`; Curate places it in the tree after its
+result.
+
 ### The frozen task
 
 Carry out the ticket you were given. Its Parent, goal, approach, question,

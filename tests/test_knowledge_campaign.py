@@ -172,6 +172,60 @@ class KnowledgeCampaignTest(unittest.TestCase):
         with self.assertRaisesRegex(ProtocolError, 'exactly the fields'):
             kc.settings(self.policy)
 
+    def test_a_knowledge_basis_names_live_tree_objects(self):
+        self.answer('r0003-00-improve-L01', curation())
+        self.accept('r0003-00-improve-L01')
+        kc.check_basis(self.policy, {'node_ids': ['m-legacy'], 'insight_ids': ['i-one-diverse'],
+                                     'how_used': 'Adapts the joint batch selection to a new pool.'})
+        for basis, message in (({'how_used': 'Names nothing it drew on at all.'}, 'at least one'),
+                               ({'node_ids': ['k-missing'], 'how_used': 'Names a node that is absent.'}, 'no active knowledge node'),
+                               ({'insight_ids': ['i-missing'], 'how_used': 'Names an insight that is absent.'}, 'no active insight')):
+            with self.subTest(message=message), self.assertRaisesRegex(ProtocolError, message):
+                kc.check_basis(self.policy, basis)
+        (self.policy / 'knowledge/settings.json').unlink()
+        with self.assertRaisesRegex(ProtocolError, 'has none'):
+            kc.check_basis(self.policy, {'node_ids': ['m-one'], 'how_used': 'A campaign without a tree.'})
+
+    def test_readers_see_the_pinned_tree_their_role_needs(self):
+        self.answer('r0003-00-improve-L01', curation())
+        self.accept('r0003-00-improve-L01')
+        entries = {B: {'mechanism_ids': ['m-legacy']}}
+        planning = kc.reader_context(self.policy, {'round': 3}, {}, 'search_policy', entries)
+        self.assertIn('`m-one` Diverse batches', planning['outline'])
+        # The legacy experiment reaches its tree node through the alias, the curated one through its patch.
+        self.assertEqual(planning['tried_here'], {'m-one': [A, B]})
+        self.assertEqual(planning['seq'], 2, 'no pin yet: the latest tree')
+        kc.pin_round(self.policy, 4)
+        self.tree.append({'base_seq': 2, 'reason': 'A later writer.', 'author': {'role': 'curate', 'campaign': 'OTHER'},
+                          'ops': [{'op': 'node.create', 'node': {'id': 'k-later', 'parent': None, 'name': 'Later',
+                                                                 'principle': 'Written after the pin.'}}]})
+        self.assertNotIn('k-later', kc.reader_context(self.policy, {'round': 3}, {}, 'search_policy', {})['outline'])
+        cards = kc.reader_context(self.policy, {}, self.snapshot['tickets']['r0003-01-improve-L01'], 'improve', {})
+        self.assertEqual(list(cards['cards']), ['m-one'])
+        self.assertIsNone(kc.reader_context(self.policy, {}, {}, 'analyze', {}))
+
+    def test_a_campaign_that_reads_no_foreign_insights_sees_only_its_own(self):
+        foreign = curation(target='m-one')
+        foreign['patch']['ops'][0]['insight'].update(id='i-foreign', support={'campaign': 'OTHER', 'node_ids': []})
+        self.tree.append({'base_seq': 1, 'reason': 'Another campaign learned this.', 'author': {'role': 'curate', 'campaign': 'OTHER'},
+                          'ops': foreign['patch']['ops']})
+        ticket = self.snapshot['tickets']['r0003-00-improve-L01']
+        self.assertIn('i-foreign', kc.reader_context(self.policy, {}, ticket, 'improve', {})['cards']['m-one'])
+        write_json(self.policy / 'knowledge/settings.json', {'tree': 'knowledge/shared', 'scenario_id': 'mol-denovo-300',
+                                                            'read_foreign': False, 'write': True})
+        self.assertNotIn('i-foreign', kc.reader_context(self.policy, {}, ticket, 'improve', {})['cards']['m-one'])
+
+    def test_the_tree_may_stand_in_for_a_review_but_never_for_an_external_source(self):
+        from scripts.policy_core import literature
+        depth = {'stage': 'research_in_depth', 'role': 'improve'}
+        basis = {'knowledge_basis': {'node_ids': ['m-one'], 'how_used': 'Adapts the tree mechanism here.'}}
+        self.assertTrue(literature.review_required({'method_change': {'scope': 'component'}}, depth))
+        self.assertFalse(literature.review_required({'method_change': {'scope': 'component'}, **basis}, depth))
+        self.assertFalse(literature.review_required({}, {**depth, 'require_literature_review': True, **basis}))
+        self.assertTrue(literature.review_required({'new_assets': ['model'], **basis}, depth))
+        self.assertTrue(literature.review_required(basis, {**depth, 'literature_basis': {'review_ref': 'r', 'method': 'm'}}))
+        self.assertFalse(literature.review_required({}, depth))
+
     def test_node_mode_answers_with_a_knowledge_curation(self):
         self.assertEqual(agents.payload_kind('curate', {'mode': 'node'}), 'knowledge_curation')
         self.assertEqual(agents.payload_kind('curate', {}), 'curate_report')

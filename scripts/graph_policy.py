@@ -323,6 +323,10 @@ def _plan_locked(paths, answered):
             adapter = paths.adapter()
             decision = agents.request("search_policy", context, adapter)
             answered.append((adapter, context))
+            for index, position in enumerate(decision['portfolio'], 1):
+                if position.get('knowledge_basis'):
+                    knowledge_campaign.check_basis(paths.root, position['knowledge_basis'],
+                                                   label=f'portfolio position {index} knowledge_basis')
             if managed:
                 for position in decision['portfolio']:
                     mids = []
@@ -576,7 +580,8 @@ def agent_context(paths, snapshot, ticket, role, ledger, view, *, node_id=None):
     result['require_literature_review'] = bool(ticket.get('require_literature_review'))
     result['allow_method_replacement'] = (role == 'improve' and ticket['kind'] == 'improve'
                                           and ticket['stage'] == 'research_in_depth')
-    for key in ('literature_basis', 'search_policy_review', 'continuation', 'recovery_intent', 'recovery_repair'):
+    for key in ('literature_basis', 'knowledge_basis', 'search_policy_review', 'continuation',
+                'recovery_intent', 'recovery_repair'):
         if ticket.get(key):
             result[key] = ticket[key]
     if result['allow_method_replacement']:
@@ -1262,6 +1267,8 @@ class IntentHandoff(Handoff):
             intent = agents.validate(role, copy.deepcopy(ticket['recovery_intent']), context)
         else:
             intent = agents.validate(role, response, context)
+        if intent.get('knowledge_basis'):
+            knowledge_campaign.check_basis(paths.root, intent['knowledge_basis'], label='intent knowledge_basis')
         if intent.get('revisited_cluster') and not reviews.enabled(paths.root):
             ledger.may_reopen(str(intent['revisited_cluster']), intent)
         mechanism_ids = None
@@ -1322,7 +1329,10 @@ def _catalog_intent(paths, ticket, intent):
     if not mids:
         mids = ['m-' + canonical_hash({'ticket': ticket['ticket_id']})[:16]]
     selection = intent.get('catalog_selection')
-    if selection or any(not catalog.resolve_reference(release, mid) for mid in mids):
+    # In a knowledge-tree campaign the catalog is an internal index: a new identity
+    # becomes a provisional one there, and the tree records where it belongs.
+    if selection or (any(not catalog.resolve_reference(release, mid) for mid in mids)
+                     and not knowledge_campaign.enabled(paths.root)):
         catalog_maintenance.validate_selection(release, selection, mids)
     planned = {mid for ref in ticket.get('mechanism_ids', [])
                for mid in (catalog.resolve_reference(release, ref) or [ref])}
@@ -1891,6 +1901,8 @@ def close_round_command(paths: Paths) -> dict[str, Any]:
                                         + ', '.join(ticket['ticket_id'] for ticket in owed))
                 # Each node was curated into the knowledge tree; no round-level Curate runs.
                 curate = knowledge_campaign.round_report(paths.root, snapshot)
+                # The next plan reads the tree as it stands now, whoever writes it later.
+                knowledge_campaign.pin_round(paths.root, int(snapshot['active_plan']['round']) + 1)
             else:
                 curate = agents.request(
                     "curate",

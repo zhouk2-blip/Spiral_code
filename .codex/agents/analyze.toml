@@ -80,7 +80,9 @@ Return one `analysis_report` JSON object.
 When the intent's literature review has `basis: literature` or `mixed`, inspect
 every adoption separately: cite implementation and measured evidence showing
 whether its borrowed element actually operated, and explain how recorded
-deviations limit the inference. Put this audit in `implementation_receipt` and
+deviations limit the inference. When the intent has a `knowledge_basis`, audit the
+tree mechanism or insight it adapted the same way: did the reused or fused element
+actually operate in this code? Put this audit in `implementation_receipt` and
 the outcome in `finding_summary`. Audit the registered continuation's change,
 observable and falsifier, and its `mechanism_change`: is the Child's mechanism
 actually different from what the Parent tested, or a substantive intervention on

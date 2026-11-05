@@ -151,6 +151,16 @@ Research in Depth plans and implements algorithmic or structural changes only. L
 mechanism's own settings are chosen once, with a reason, before evaluation. A frozen
 ticket that is in substance a retune returns a `requires_scope_change` plan obstacle.
 
+In a campaign with a knowledge tree, search policy, idea and improve may read it
+beside web search (`context.knowledge`); it is never required. A position or intent
+that draws on it records `knowledge_basis` (`node_ids` and/or `insight_ids`, and
+`how_used`), which must name live tree objects. Under stagnation, a recorded
+blocker or a method change a `knowledge_basis` may stand in for the improve
+`literature_review`; introduced models and dependencies still need a web-sourced
+review. An insight from another campaign or scenario is a prior, never this
+campaign's evidence. Such a campaign needs no `catalog_selection` for a new
+mechanism.
+
 Improve carries out the frozen ticket: its Parent, goal, approach, question,
 mechanism targets, `intervention_direction`, `continuation` and `ablation_basis`.
 It adds no ablation arm, control, condition or second intervention. An improve

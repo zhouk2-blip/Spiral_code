@@ -58,7 +58,12 @@ Also mine `smiles_method.md` for anchor methods and
 3. Check `context.evidence_view.clusters`. Check the specific mechanism and conditions, then explain in
    `differentiation` what this proposal changes about any relevant earlier failure.
 4. Find at least one external source describing the anchor, located after you
-   fixed the anchor rather than chosen to justify it.
+   fixed the anchor rather than chosen to justify it. In a campaign with a
+   knowledge tree, `context.knowledge.outline` also shows families and mechanisms
+   other campaigns and scenarios learned about, and `tried_here` what this
+   campaign already ran; a family with supporting insights elsewhere and nothing
+   tried here is a candidate. It is optional and never replaces the external
+   source.
 5. State the first improvement direction you would take once the root succeeds.
 
 ## Constraints

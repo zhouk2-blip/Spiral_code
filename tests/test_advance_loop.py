@@ -468,6 +468,16 @@ class AdvanceLoopTest(unittest.TestCase):
             Operator.answer(operator, item)
 
         operator.answer = answer
+        # A tree campaign's internal catalog needs no identity selection from improve or draft.
+        real_ticket_answer = operator.ticket_answer
+
+        def without_selection(item, brief):
+            answer = real_ticket_answer(item, brief)
+            if isinstance(answer, dict):
+                answer.pop('catalog_selection', None)
+            return answer
+
+        operator.ticket_answer = without_selection
         closed = operator.drive_until(lambda result: events(h.paths, 'round_evidence_closed')
                                       or events(h.paths, 'round_closed'))
         snapshot = gp.load_snapshot(h.paths)
