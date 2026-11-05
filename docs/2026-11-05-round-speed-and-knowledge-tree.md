@@ -401,3 +401,19 @@ S1 和 P1 互不依赖，可以先做。T1 和 I1 都要改 `contexts.py`，所�
 | 任务信息 | 树中不出现；设计类 agent 的 brief 中做匿名化 |
 | 存放位置 | `knowledge/` 目录，在单独的 `knowledge` 分支上发布 |
 | literature review | 停滞、阻塞、更换方法时，上网搜或搜树都算；引入外部模型或依赖时，必须有网上来源 |
+
+## 13. 实施状态（2026-11-05）
+
+| 批次 | 验收记录 | 状态与偏差 |
+|---|---|---|
+| S1 | [27](refactor/27-smoke-one-batch.md) | 完成；超时预估按数据取消 |
+| P1 | [28](refactor/28-no-local-tuning.md) | 完成 |
+| K1 + K2 | [29](refactor/29-knowledge-tree-store-and-migration.md) | 完成；split 用 create + move 表达 |
+| K3 | [30](refactor/30-curate-node-mode.md) | 完成 |
+| K4 | [31](refactor/31-catalog-without-rehashing.md)、[32](refactor/32-knowledge-tree-in-advance.md) | 完成；catalog 保留为内部索引，不再重读来源（见 5.8a） |
+| K5 | [33](refactor/33-knowledge-tree-readers.md) | 完成；`mechanism_ids` 仍是 catalog id，对树的引用写在 `knowledge_basis` |
+| K6 | [34](refactor/34-knowledge-tree-across-campaigns.md) | 完成；树目录的发布暂为手动 |
+| T1 | [35](refactor/35-objective-anonymity.md) | 完成；由 `anonymize_objectives` 控制，不是沙箱 |
+| I1 | [36](refactor/36-setup-no-longer-blocks-agents.md)、[37](refactor/37-single-phase-implement.md)、[38](refactor/38-focused-briefs.md) | 完成；精简后 implement brief 约 0.37 MB，Search Policy 约 1.4 MB，都高于原定目标 |
+| C1 | [SPIRAL2 切换操作手册](SPIRAL2-cutover-runbook.md) | 手册已写；由操作者执行 |
+| K7 | — | 未做（可选） |
