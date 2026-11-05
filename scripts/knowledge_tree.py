@@ -17,6 +17,7 @@ REPO = Path(__file__).resolve().parent.parent
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 from scripts.policy_core import ProtocolError, read_json
+from scripts.policy_core import knowledge_campaign
 from scripts.policy_core import knowledge_migration as migration
 from scripts.policy_core import knowledge_tree as kt
 from scripts.policy_core.catalog import CatalogStore
@@ -61,6 +62,13 @@ def main() -> int:
     for reader in readers:
         reader.add_argument('--tree', type=Path, required=True, help='knowledge tree directory')
         reader.add_argument('--seq', type=int, help='read the tree as it stood after this patch (default: latest)')
+    join = commands.add_parser('enable', help='join a campaign to a knowledge tree and register its scenario')
+    join.add_argument('--run-tag', required=True)
+    join.add_argument('--tree', required=True, help='tree directory, relative to the repository or absolute')
+    join.add_argument('--scenario', type=Path, required=True,
+                      help='JSON with scenario_id, domain, summary, objective and prior_data')
+    join.add_argument('--no-read-foreign', action='store_true', help="read only this campaign's insights")
+    join.add_argument('--read-only', action='store_true', help='read the tree but never write it')
     scenario = commands.add_parser('register-scenario', help='record a scenario description once')
     scenario.add_argument('--tree', type=Path, required=True)
     scenario.add_argument('--file', type=Path, required=True)
@@ -79,7 +87,16 @@ def main() -> int:
     try:
         if args.command in {'outline', 'show', 'search'}:
             return _read(args)
-        if args.command == 'register-scenario':
+        if args.command == 'enable':
+            policy = _policy(args.run_tag)
+            snapshot = read_json(policy / 'snapshot.json')
+            if not snapshot:
+                raise ProtocolError(f'{args.run_tag} has no campaign snapshot')
+            print(json.dumps(knowledge_campaign.enable(policy, snapshot, tree_path=args.tree,
+                                                       authored=read_json(args.scenario),
+                                                       read_foreign=not args.no_read_foreign,
+                                                       write=not args.read_only), indent=2))
+        elif args.command == 'register-scenario':
             print(json.dumps(kt.KnowledgeTree(args.tree).register_scenario(read_json(args.file), forbidden_terms=terms)))
         elif args.command == 'migrate-prepare':
             written = migration.prepare(_release(args.run_tag), args.out, campaign=args.run_tag,

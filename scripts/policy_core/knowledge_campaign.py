@@ -54,6 +54,49 @@ def enabled(policy: Path) -> bool:
     return settings(policy) is not None
 
 
+#: Scenario fields a person writes; the rest come from the frozen campaign settings.
+AUTHORED_SCENARIO_FIELDS = ('scenario_id', 'domain', 'summary', 'objective', 'prior_data')
+
+
+def scenario_for(policy: Path, snapshot: Mapping[str, Any], authored: Mapping[str, Any]) -> dict[str, Any]:
+    """A scenario description: the authored fields, and budget, resources and metric from the campaign.
+
+    It names no Objective: the optimizer never learns which one it optimizes.
+    """
+    if set(authored) != set(AUTHORED_SCENARIO_FIELDS):
+        raise ProtocolError(f'a scenario file has exactly the fields {", ".join(AUTHORED_SCENARIO_FIELDS)}')
+    config = snapshot['settings']
+    suite = read_json(Path(policy).resolve().parents[2] / 'benchmark_tasks.json') or {}
+    return {**dict(authored),
+            'budget': {'oracle_calls_per_objective': config['oracle_budget_per_task'],
+                       'initial_evaluations': suite.get('initial_evaluations')},
+            'resources': {'timeout_seconds_per_objective': (config.get('task_timeout_seconds_by_stage') or {}).get(
+                              'research_in_depth'),
+                          'gpus': config.get('slot_gpu_count')},
+            'metric': 'final Top-1 per independent Objective, averaged over Objectives and Search seeds'}
+
+
+def enable(policy: Path, snapshot: Mapping[str, Any], *, tree_path: str, authored: Mapping[str, Any],
+           read_foreign: bool = True, write: bool = True) -> dict[str, Any]:
+    """Join a campaign to a knowledge tree: register its scenario there, then write its settings.
+
+    Several campaigns may share one tree; each reads the others' insights unless
+    ``read_foreign`` is false, and writes its own unless ``write`` is false.
+    """
+    current = settings(policy)
+    config = {'tree': str(tree_path), 'scenario_id': authored.get('scenario_id'),
+              'read_foreign': bool(read_foreign), 'write': bool(write)}
+    if current and current != config:
+        raise ProtocolError('this campaign already uses a knowledge tree with other settings')
+    repo = Path(policy).resolve().parents[2]
+    path = Path(tree_path)
+    store = kt.KnowledgeTree(path if path.is_absolute() else repo / path)
+    scenario = store.register_scenario(scenario_for(policy, snapshot, authored),
+                                       forbidden_terms=objective_terms(policy, snapshot))
+    write_json(_directory(policy) / 'settings.json', config)
+    return {'settings': config, 'scenario': scenario, 'tree_seq': store.latest()}
+
+
 def tree(policy: Path) -> kt.KnowledgeTree:
     path = Path(settings(policy)['tree'])
     repo = Path(policy).resolve().parents[2]

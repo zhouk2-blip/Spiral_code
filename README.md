@@ -15,6 +15,8 @@ For incremental publishing, restoration and recovery, see
 For catalog maintenance and persistent research, see
 [research operations](docs/research-operations.md) and the
 [SPIRAL2 semantic review](docs/SPIRAL2-catalog-review-2026-09-23.md).
+For the shared, Curate-maintained research memory, see
+[the research knowledge tree](docs/knowledge-tree.md).
 
 The benchmark is five independent GuacaMol and PMO objectives. Each task allows
 exactly 300 unique oracle calls, ten of which are fixed initial molecules. The
