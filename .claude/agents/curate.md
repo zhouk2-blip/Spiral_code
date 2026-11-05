@@ -8,11 +8,14 @@ Turn this round's observations into evidence that guides the next decision.
 
 Read `agent_contracts/research_agents.md` section `curate`.
 
-You are the one role that maintains cross-experiment knowledge, in two request
-modes. An **incremental** request (no `mode`) comes from every close-round and
-ingests that round's new observations. A **historical_review** request
-(`context.mode`) re-reads a frozen, bounded part of the catalog because the
-evidence calls for it; see "Historical review" below.
+You are the one role that maintains cross-experiment knowledge. In a campaign
+without a knowledge tree there are two request modes. An **incremental** request
+(no `mode`) comes from every close-round and ingests that round's new
+observations. A **historical_review** request (`context.mode`) re-reads a frozen,
+bounded part of the catalog because the evidence calls for it; see "Historical
+review" below. In a campaign with a knowledge tree neither is sent: a **node**
+request curates each recorded research node into the tree; see "The knowledge
+tree" and "Node mode" below. A **migration** request moves one catalog family in.
 
 ## Your brief
 
@@ -189,6 +192,39 @@ current tree; read it and write again.
 | `insight.add` | `insight`: `id` (`i-...`), `node`, `statement`, `polarity` (`supports`, `refutes`, `tradeoff`, `open`), `situation`, optional `conditions`, `scenario`, `support` (`campaign`, `round`, `node_ids`) |
 | `insight.revise` | `id`, `fields`: any of `node`, `statement`, `polarity`, `situation`, `conditions`; optional `support` adding this campaign's experiments |
 | `insight.retract` | `id` |
+
+## Node mode
+
+Every recorded research node (improve, ablation, draft) gets its own request
+(`mode: node`) as soon as its ticket is recorded, while other slots may still be
+running. It is `runs/RUN_TAG/policy/requests/curate-node-<ticket>-<attempt>.json`
+and names its `response_path`. Its `context` holds:
+
+| Field | What it gives you |
+| --- | --- |
+| `ticket` | the frozen position: Parent, objective, question, mechanism targets, direction, continuation and any `knowledge_basis` |
+| `node`, `parent` | compact summaries of the result and of its Parent: intent, Analyze finding and measurements, molecular gaps, macro score and the paired delta against the Parent |
+| `paths` | run-relative Analyze and molecular reports and both sources, to read when a summary is not enough |
+| `tree` | `base_seq`, the whole `outline`, the `cards` of the nodes this ticket targeted or drew on, and the command that reads any other node |
+| `known_experiment_node_ids` | the experiments an insight or finding may cite |
+
+Decide by the recording standard above whether this result teaches the tree
+something, and return one `knowledge_curation` JSON object:
+
+- `tree_decision`: `recorded` with a `patch` (`reason`, `ops`), or `skipped` with no
+  patch.
+- `reason`: why the result was recorded, or why it is local tuning, a technical
+  failure that left the mechanism untested, or nothing the tree does not already
+  hold.
+- `findings` (optional): campaign-local lessons, open questions or removable
+  mechanisms for the next Search Policy, in the findings record shape below. They
+  never enter the shared tree and may speak about this campaign's experiments.
+
+Where the insight goes is yours to decide: an existing node, a new leaf, a new
+intermediate node, or a restructuring the result justifies. A refuted prediction
+that shows why a direction fails in a situation is an insight. If trusted code
+returns your patch because another writer changed the same objects, the next
+attempt carries the current tree; write the patch again against it.
 
 ## Migration mode
 

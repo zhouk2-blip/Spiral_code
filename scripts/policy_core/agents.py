@@ -92,10 +92,15 @@ class FileAdapter:
         return decision
 
 
+#: Curate request modes that answer with another payload than ``curate_report``.
+CURATE_MODES = {'historical_review': 'catalog_review', 'node': 'knowledge_curation'}
+
+
 def payload_kind(role: str, context: Mapping[str, Any]) -> str:
-    """Curate's historical_review mode answers with a catalog review; every other request with its role's payload."""
-    if role == 'curate' and context.get('mode') == 'historical_review':
-        return 'catalog_review'
+    """Curate's historical_review mode answers with a catalog review and its node mode with a
+    knowledge curation; every other request with its role's payload."""
+    if role == 'curate' and context.get('mode') in CURATE_MODES:
+        return CURATE_MODES[context['mode']]
     return ROLE_PAYLOADS[role]
 
 
@@ -157,6 +162,9 @@ def validate(
     payload = validate_payload(kind, dict(decision), label=f"{role} decision")
     if sources_root is not None:
         _check_cited_sources(kind, payload, sources_root)
+    if kind == 'knowledge_curation':
+        _check_knowledge_curation(payload, context)
+        return payload
     if kind != ROLE_PAYLOADS[role]:
         _check_historical_review(payload, context)
         return payload
@@ -557,6 +565,20 @@ def _check_historical_review(payload: Mapping[str, Any], context: Mapping[str, A
     known = _known_nodes(context)
     if known and {revision['node_id'] for revision in payload.get('revisions', [])} - known:
         raise AgentContractError('historical review revises unknown nodes')
+
+
+def _check_knowledge_curation(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:
+    """A recorded node carries its tree patch, a skipped one none; findings cite this campaign's nodes.
+
+    The patch's structure is checked when trusted code appends it to the tree.
+    """
+    if payload['tree_decision'] == 'recorded' and not payload.get('patch'):
+        raise AgentContractError('a recorded node carries the tree patch that records it')
+    if payload['tree_decision'] == 'skipped' and payload.get('patch'):
+        raise AgentContractError('a skipped node writes nothing to the tree; drop the patch or record it')
+    known = set(context.get('known_experiment_node_ids') or [])
+    if any(set(finding['source_node_ids']) - known for finding in payload.get('findings', [])):
+        raise AgentContractError('a Curate finding cites an unknown experiment node')
 
 
 def _check_curate(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:

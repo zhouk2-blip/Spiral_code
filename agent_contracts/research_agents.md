@@ -699,8 +699,13 @@ names no Objective and no experiment node (experiment IDs go in an insight's
 `support`). Changes are append-only patches with a sequence number; nothing hashes
 source files. A migration request screens one catalog family: every mechanism is
 kept (rewritten in transferable language) or removed with a reason, and a human
-reviews the screening before it is applied. `.claude/agents/curate.md` holds the
-op table and the migration response.
+reviews the screening before it is applied. In such a campaign there is no
+round-level Curate request and no historical review: every recorded research node
+(improve, ablation, draft) gets one node-mode request when its ticket is recorded,
+and Curate returns a `knowledge_curation` (`recorded` with a tree patch, or
+`skipped` with a reason, plus optional campaign-local `findings`). The round closes
+after every recorded research node of it was curated. `.claude/agents/curate.md`
+holds the op table, the node request and the migration response.
 
 ## Catalog identity and coverage maintenance
 
