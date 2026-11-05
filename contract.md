@@ -90,7 +90,8 @@ seed panel, or any evaluator internal.
   inheritable checkpoint, continued read-only by a Child of the same code
   ancestry. A hash still proves which bytes were used, not that they never saw
   benchmark answers. Oracle-fitted state stays in its Objective Session.
-- Smoke uses the deterministic fake oracle and a minimal derived budget, and is
+- Smoke uses the deterministic fake oracle and one suggestion batch per
+  Objective (the ten initial observations plus one batch), and is
   never a research score. A failed smoke is an execution failure, not an
   isolation certificate.
 - The oracle budget an evaluation runs under is the campaign's frozen

@@ -81,13 +81,17 @@ command=(
   "${package_manifest_args[@]}"
   --device cuda
   --seed "$seed"
-  --budget "$budget"
   --suggestion-batch-size "$batch"
   --task-timeout-seconds "$task_timeout"
   --prepare-timeout-seconds "$prepare_timeout"
 )
 if [ "$stage" = research_in_depth ] || [ "$stage" = confirmation ]; then
   command+=(--allow-external-models)
+fi
+# A smoke run derives its own one-batch budget; only a formal replica uses the
+# frozen per-task oracle budget.
+if [ "$mode" != --smoke ]; then
+  command+=(--budget "$budget")
 fi
 
 "$evaluator_py" -B scripts/graph_policy.py execution-started --run-tag "$run_tag" --ticket "$ticket_id" >/dev/null

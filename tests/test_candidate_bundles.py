@@ -312,6 +312,9 @@ if __name__ == '__main__':
             '--candidate-python', str(environment / 'bin/python'), '--asset-cache', str(cache),
             '--allow-external-models', '--config', str(repo / 'benchmark_tasks.json'),
             '--data-dir', str(data), '--output-dir', str(output), '--device', 'cpu', '--smoke',
+            # The stage profile's formal budget, as a caller may still pass it,
+            # never reaches a smoke run.
+            '--budget', '300',
             '--suggestion-batch-size', '1', '--task-timeout-seconds', '15', '--prepare-timeout-seconds', '15',
             '--session-root', str(self.root / 'sessions'), '--artifact-cache', str(self.root / 'prepared'),
         ], text=True, capture_output=True, timeout=90)
@@ -319,7 +322,8 @@ if __name__ == '__main__':
         summary = read_json(output / 'summary.json')
         self.assertEqual(summary['status'], 'ok')
         self.assertFalse(summary['standard'])
-        self.assertEqual(summary['total_oracle_evaluations'], 60)
+        # Ten initial observations plus one suggestion batch of one, on each of five Objectives.
+        self.assertEqual(summary['total_oracle_evaluations'], 55)
         identity = read_json(output / 'candidate_execution.json')['candidate_identity']
         self.assertIn('surrogate', identity['external_assets'])
         self.assertTrue(any(item['path'] == 'external/model.py' for item in identity['candidate_bundle']['files']))
