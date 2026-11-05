@@ -7,6 +7,8 @@ haco-assets/
 data/
 runs/
 catalog_reviews/
+# the shared research knowledge tree; published on its own knowledge branch
+knowledge/
 
 .evaluator-venv/
 .candidate-base-venv/

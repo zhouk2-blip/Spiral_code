@@ -49,6 +49,7 @@ from scripts.policy_core import (  # noqa: E402
     reviews,
     handoffs,
     catalog_maintenance,
+    knowledge_campaign,
     literature,
     loop,
     close_recovery,
@@ -382,6 +383,8 @@ def _plan_locked(paths, answered):
             commit(paths, snapshot, "profile_epoch_opened", snapshot["profile_epoch"])
             decision = None
     work_plan = campaign.plan(snapshot, view, decision)
+    if knowledge_campaign.enabled(paths.root):
+        work_plan['knowledge_seq'] = knowledge_campaign.pin_round(paths.root, work_plan['round'])
     if managed:
         version = reviews.pin_round(paths.root, work_plan['round'])
         work_plan['catalog_version'] = version
@@ -1880,18 +1883,27 @@ def close_round_command(paths: Paths) -> dict[str, Any]:
             view = ledger.view("campaign", snapshot)
             results = _round_results(snapshot, view)
             observations = [ledger.observe(str(item["node_id"]), snapshot) for item in results]
-            curate = agents.request(
-                "curate",
-                contexts.compact_context('curate', agents.context_for(
+            tree_mode = knowledge_campaign.enabled(paths.root)
+            if tree_mode:
+                owed = knowledge_campaign.due(paths.root, snapshot)
+                if owed:
+                    raise ProtocolError('the round still owes node curations: '
+                                        + ', '.join(ticket['ticket_id'] for ticket in owed))
+                # Each node was curated into the knowledge tree; no round-level Curate runs.
+                curate = knowledge_campaign.round_report(paths.root, snapshot)
+            else:
+                curate = agents.request(
                     "curate",
-                    round=int(snapshot["round"]),
-                    new_observations=observations,
-                    evidence_view=view,
-                ), paths.root, snapshot, view=view),
-                paths.adapter(),
-                sources_root=paths.run,
-            )
-            if not reviews.enabled(paths.root):
+                    contexts.compact_context('curate', agents.context_for(
+                        "curate",
+                        round=int(snapshot["round"]),
+                        new_observations=observations,
+                        evidence_view=view,
+                    ), paths.root, snapshot, view=view),
+                    paths.adapter(),
+                    sources_root=paths.run,
+                )
+            if not reviews.enabled(paths.root) and not tree_mode:
                 ledger.apply_curate_report(curate, observations, int(snapshot["round"]))
             base_sequence = snapshot['sequence']
             snapshot = campaign.note_saturation(snapshot, curate["saturation"])
@@ -2514,6 +2526,25 @@ class AdvancePort:
 
     def brief(self, slot, role):
         return brief_command(self.paths, slot, role)
+
+    def curations(self, snapshot):
+        """Each recorded research node's node-mode Curate attempt, written on first need."""
+        found, view = [], None
+        for ticket in knowledge_campaign.due(self.paths.root, snapshot):
+            current = knowledge_campaign.open_attempt(self.paths.root, ticket['ticket_id'])
+            if current is None:
+                view = view or self.paths.ledger().view('campaign', snapshot)
+                current = knowledge_campaign.open_request(self.paths.root, snapshot, view, ticket)
+            found.append({'ticket_id': ticket['ticket_id'], 'request_path': current['request_path'],
+                          'response_path': current['response_path'], 'note': current.get('note'),
+                          'answered': Path(current['response_path']).is_file()})
+        return found
+
+    def curate(self, ticket_id):
+        with campaign_lock(self.paths):
+            snapshot = load_snapshot(self.paths)
+            view = self.paths.ledger().view('campaign', snapshot)
+            return knowledge_campaign.accept(self.paths.root, snapshot, view, snapshot['tickets'][ticket_id])
 
     def check_report(self, snapshot, ticket, role, report):
         reservation = handoffs.reservation(self.paths, snapshot, int(ticket['slot']))

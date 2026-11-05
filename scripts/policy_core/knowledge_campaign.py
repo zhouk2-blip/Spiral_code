@@ -169,6 +169,14 @@ def _attempt_paths(policy, ticket_id, attempt):
     return Path(policy) / 'requests' / name, Path(policy) / 'responses' / name
 
 
+def open_attempt(policy: Path, ticket_id: str) -> dict[str, Any] | None:
+    """The ticket's written, unanswered or answered-but-unaccepted attempt, if any."""
+    current = record(policy, ticket_id)
+    if current and current.get('status') == 'pending' and Path(current['request_path']).is_file():
+        return current
+    return None
+
+
 def open_request(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str, Any],
                  ticket: Mapping[str, Any], *, note: str | None = None, fresh: bool = False) -> dict[str, Any]:
     """The ticket's current attempt, written once and then reused until it is answered.
@@ -176,8 +184,7 @@ def open_request(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str, A
     ``fresh`` opens the next attempt on the current tree, after a conflict.
     """
     current = record(policy, ticket['ticket_id'])
-    if (not fresh and current and current.get('status') == 'pending'
-            and Path(current['request_path']).is_file()):
+    if not fresh and open_attempt(policy, ticket['ticket_id']):
         return current
     attempt = (current or {}).get('attempt', 0) + 1
     request_path, response_path = _attempt_paths(policy, ticket['ticket_id'], attempt)

@@ -77,6 +77,12 @@ commitment; return a rejection to the same role under the same work id.
 - `kind: slot`: run `commands` for `slot` (`setup`, `smoke`, one `seed`, or
   `finalize`) and wait until `done_when`. A seed run continues in the background;
   until its receipt exists advance reports it under `waiting`.
+- `kind: agent` with `step: knowledge` (`role: curate`, `mode: node`): in a
+  campaign with a knowledge tree, curate one recorded research node into the
+  shared tree. It is issued as soon as the node's ticket is recorded, while other
+  slots still run, and holds no slot. Write the `knowledge_curation` to
+  `response_path`; a refusal comes back under the same `id` with `rejection`, and
+  a conflict with another writer names a fresh attempt in its paths.
 - `kind: slot` with `step: heldout`: run `commands` (one held-out seed of
   `node_id`) concurrently with the other held-out items. These come only at a
   closed round in Research in Depth, as described under Held-out evaluation.
@@ -320,6 +326,14 @@ request-and-response handshake as `plan`. The selector also receives the current
 Curate report while retaining the round's catalog pin. Research-in-Depth batch
 close dispatches Curate but not the Anchor Selector. The close result reports
 any pending historical review; a subsequent plan resumes it before new work.
+
+A campaign with a knowledge tree (`runs/RUN_TAG/policy/knowledge/settings.json`)
+dispatches no round-level Curate and no historical review. Each recorded research
+node was already curated into the tree in node mode, and the round closes only
+after all of them were; its report is assembled from their campaign findings. The
+catalog remains the campaign's internal evidence index: it is still built at the
+close, from Analyze and the ledger, and reads only sources modified since the last
+build. Each plan pins the tree sequence it read beside the catalog version.
 
 Research in Depth uses exploration windows of at most 20 registered improve/ablation
 nodes across all descendants. **Round capacity:** each ordinary round must fill

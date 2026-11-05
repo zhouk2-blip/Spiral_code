@@ -295,12 +295,20 @@ runs/<tag>/policy/knowledge/
   findings/           只在本 campaign 内可见的 findings
 ```
 
+### 5.8a catalog 的去留（实施时的决定，2026-11-05）
+
+实施时发现 research state 依赖 catalog 中每个节点的证据条目和 findings：goal 和 approach 的完成判定、ticket 入库时的版本和机制校验、ablation 去重，以及 Search Policy 对 findings 的引用都要读它。用户选择保留 catalog，但只作为 campaign 内部的证据索引：
+
+- catalog 由代码根据 Analyze 和 ledger 确定性地生成，Curate 不再给它做分类，分类改由知识树承担。
+- 不再读取未修改来源的文件内容（批次 31）：沿用已记录的摘要；新的大文件用 stat 指纹。在 SPIRAL2 上，一次 build 从 28.5 分钟降到 118 秒，publish 只检查扫描之后修改过的文件。
+- 知识树模式下，不再自动触发历史回顾。
+
 ### 5.9 新的关轮流程
 
 ```text
 本轮研究节点全部记录完成，且每个都已完成 Curate
   → 固定本轮的 knowledge_seq
-  → round_evidence_closed（不再派 agent，不再 build/publish catalog）
+  → round_evidence_closed（不再派 agent；catalog 按增量方式 build/publish，约 2 分钟）
   → Search Policy
   → 计划下发
 ```

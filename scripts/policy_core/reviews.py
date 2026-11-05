@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from . import ProtocolError, canonical_hash, read_json, utc_now, write_json
-from . import agents, contexts, knowledge, catalog_maintenance as maintenance
+from . import agents, contexts, knowledge, knowledge_campaign, catalog_maintenance as maintenance
 from .catalog import CatalogStore, LedgerChanged, settings
 
 
@@ -154,6 +154,10 @@ def review_reasons(policy: Path, snapshot: Mapping[str, Any], *, manual: bool = 
 def request_review(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str, Any],
                    *, manual: bool = False) -> dict[str, Any] | None:
     policy = Path(policy)
+    if not manual and knowledge_campaign.enabled(policy):
+        # The knowledge tree is the curated record; the catalog is an internal
+        # index Curate no longer classifies, so nothing triggers a review of it.
+        return None
     pending_path = policy / 'catalog/reviews/PENDING.json'
     pending = read_json(pending_path)
     reasons, scope = review_due(policy, snapshot, manual=manual)
