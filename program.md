@@ -152,9 +152,9 @@ This is what advance runs, step by step. Use the individual commands only for
 compatibility and debugging.
 
 ```text
-plan  ..  next --slot N  ..  slot_setup  ..  subagent  ..  slot_run per seed
-      ..  slot_parse      ..  analyze
-      ..  slot_finalize (record)          ..  close-round
+plan  ..  next --slot N  ..  slot_setup  ..  subagent  ..  slot_run --smoke
+      ..  slot_seeds (every seed, slots independent)  ..  analyze
+      ..  slot_finalize (record)                      ..  close-round
 ```
 
 ### 1. Plan
@@ -266,15 +266,32 @@ An unfinished Blueprint marker prevents another task from claiming the slot.
 
 ### 5. Smoke, then evaluate every seed
 
-Run `scripts/slot_run.sh N RUN_TAG SEED --smoke` once, then for each seed in the
-ticket run `scripts/slot_run.sh N RUN_TAG SEED` followed by
-`scripts/slot_parse.sh N RUN_TAG SEED EXIT_CODE`.
+Run `scripts/slot_run.sh N RUN_TAG SEED --smoke` once per slot. It runs in the
+foreground. The first smoke validates the real CUDA and Candidate-to-Evaluator
+path; the slot state reads `smoke_running`, then `smoke_passed` or
+`smoke_failed`. Binding an implementation record resets it to `implemented`, so
+a revised record is smoke-tested again.
 
-The first smoke validates the real CUDA and Candidate-to-Evaluator path; the
-slot state reads `smoke_running`, then `smoke_passed` or `smoke_failed`. Binding
-an implementation record resets it to `implemented`, so a revised record is
-smoke-tested again. Seeds run one at a time on the slot; the slot belongs to
-this ticket until it is recorded.
+Then drive the formal seeds with:
+
+`bash scripts/slot_seeds.sh RUN_TAG`
+
+A formal `slot_run.sh` launches its seed and returns at once, persisting the
+receipt itself when the run ends, so a seed finishes when its `execution.json`
+appears. The driver watches those receipts and calls `advance` again the moment
+any one lands, which starts that slot's next seed while the others are still
+running. Seeds still run one at a time on a slot, and the slot belongs to this
+ticket until it is recorded; what the driver avoids is making the slots wait for
+each other, which the protocol never asked for. It decides nothing - it runs the
+commands `advance` hands it - and stops at the first step that is not a seed, so
+setup, smoke and finalize stay here.
+
+Driving the seeds in lockstep instead costs real time: in SPIRAL2 round 80 the
+four slots ran their three seeds as three waves, and the block took 64.6 minutes
+against 42.3 minutes of the slowest slot's own work.
+
+`scripts/slot_parse.sh N RUN_TAG SEED EXIT_CODE` re-persists one seed's receipt
+by hand, for a run whose own parse did not finish. It is recovery, not a step.
 
 ### 6. Analyze
 
