@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from . import ProtocolError, canonical_hash, finite_float, read_json, utc_now, write_json, validate_payload
+from . import anonymity
 from . import catalog_maintenance as maintenance
 from . import knowledge
 
@@ -137,7 +138,9 @@ def source_digest(path: Path, previous: str | None = None, since_ns: int | None 
 
 def excerpt(value: Any, limit: int = 1200) -> Any:
     if isinstance(value, str) and len(value) > limit:
-        return value[:limit] + ' … [full text in source]'
+        # One marker, shared with anonymity, which has to recognize a name this
+        # cut through: see anonymity.TRUNCATION_MARK.
+        return value[:limit] + anonymity.TRUNCATION_MARK
     if isinstance(value, dict):
         return {k: excerpt(v, limit) for k, v in value.items()}
     if isinstance(value, list):

@@ -8,12 +8,24 @@ campaign's task order) and every evaluation artifact under ``nodes/`` replaced b
 an anonymized view under ``policy/views/``. Large files are hard-linked; small
 text files are copied with the names replaced.
 
+An Objective answers to more than its slug. The same name written with other
+separators is derived here, because no such form is an ordinary word. A *part*
+of a slug is not derived: ``median`` is a statistic and ``hop`` is a chemical
+move, while ``sitagliptin`` and ``drd2`` name Objectives and nothing else. Only
+a person can tell those apart, so the benchmark files declare the parts that
+identify an Objective as that task's ``aliases``. :func:`audit` then refuses a
+request in which any declared name survived, which makes a missed form a stopped
+round instead of a silently task-aware optimizer - though it can only see the
+names the benchmark listed.
+
 Only the request is anonymized. Validation and the ledger keep the real names,
 and the few checks that compare text an agent copied from its request with the
 frozen original compare both through the same labels (:func:`same`).
 
 This is not a sandbox: an agent with shell access can still open the raw run.
-The role contracts forbid it.
+The role contracts forbid it. Nor is the request itself airtight yet: the path
+handles in ``evidence_index`` and ``catalog.detail_path`` still name the real
+ledger and catalog, which carry the names in full.
 """
 from __future__ import annotations
 
@@ -33,19 +45,64 @@ TEXT_LIMIT = 1 << 20
 #: What a view never mirrors: environments and caches hold no evidence.
 SKIPPED = {'.git', '.venv', '__pycache__', 'wheelhouse'}
 NODE_PATH = re.compile(r'(?<![\w/])((?:/[^\s"\'<>]*?/)?nodes/(n-[0-9a-f]{12})(?:/[^\s"\'<>(),;\]]*)?)')
+#: What :func:`catalog.excerpt` appends where it cut a string. A name it cut
+#: through survives as a prefix no word-boundary pattern can recognize, so the
+#: token immediately before this marker is checked against the names directly.
+TRUNCATION_MARK = ' … [full text in source]'
+_TRUNCATED = re.compile(r'([A-Za-z0-9_-]+)(?=' + re.escape(TRUNCATION_MARK) + r')')
 
 
-def labels(task_ids: Iterable[str], held_out: Iterable[str] = ()) -> dict[str, str]:
-    """A stable label per searched Objective, in task order; held-out names share one label."""
-    mapping = {task: f'objective-{chr(ord("A") + index)}' for index, task in enumerate(task_ids)}
-    mapping.update({task: HELD_OUT_LABEL for task in held_out if task not in mapping})
+def _variants(slug: str) -> list[str]:
+    """The same slug written with its separators changed.
+
+    A name an agent typed as ``median-2``, ``median2`` or ``median 2`` is the
+    same Objective as ``median_2``, and none of those forms is an English word,
+    so deriving them is safe. A *part* of a slug is not: ``median`` is a
+    statistic and ``hop`` is a chemical move, and labelling either would corrupt
+    ordinary text. A part that does identify an Objective, like ``sitagliptin``
+    or ``drd2``, is declared as an alias instead, because only a person can tell
+    the two cases apart.
+    """
+    forms = {slug}
+    if '_' in slug or '-' in slug:
+        plain = slug.replace('-', '_')
+        forms.update({plain, plain.replace('_', '-'), plain.replace('_', ''), plain.replace('_', ' ')})
+    return sorted(forms)
+
+
+def labels(task_ids: Iterable[str], held_out: Iterable[str] = (),
+           aliases: Mapping[str, Iterable[str]] | None = None) -> dict[str, str]:
+    """A stable label per searched Objective, in task order; held-out names share one label.
+
+    Each Objective contributes its slug, the same slug with its separators
+    changed, and whatever aliases the benchmark declares for it.
+    """
+    aliases = aliases or {}
+    mapping: dict[str, str] = {}
+    for index, task in enumerate(task_ids):
+        label = f'objective-{chr(ord("A") + index)}'
+        for name in [*_variants(task), *aliases.get(task, ())]:
+            mapping[name] = label
+    for task in held_out:
+        for name in [*_variants(task), *aliases.get(task, ())]:
+            mapping.setdefault(name, HELD_OUT_LABEL)
     return mapping
+
+
+def _declared(repo: Path) -> dict[str, list[str]]:
+    """Aliases each benchmark file declares for its tasks."""
+    declared: dict[str, list[str]] = {}
+    for name in ('benchmark_tasks.json', 'heldout_tasks.json'):
+        for task in (read_json(Path(repo) / name) or {}).get('tasks', []):
+            if task.get('aliases'):
+                declared.setdefault(str(task['slug']), []).extend(str(a) for a in task['aliases'])
+    return declared
 
 
 def for_campaign(policy: Path, snapshot: Mapping[str, Any]) -> dict[str, str]:
     repo = Path(policy).resolve().parents[2]
     held = [task['slug'] for task in (read_json(repo / 'heldout_tasks.json') or {}).get('tasks', [])]
-    return labels(snapshot['settings']['task_ids'], held)
+    return labels(snapshot['settings']['task_ids'], held, _declared(repo))
 
 
 def enabled(policy: Path) -> bool:
@@ -64,7 +121,34 @@ def text(value: str, mapping: Mapping[str, str]) -> str:
     if pattern is None:
         return value
     lowered = {name.lower(): label for name, label in mapping.items()}
+
+    def cut(match):
+        """A name the excerpt marker cut in half: ``deco_hop`` left as ``deco_h``."""
+        token = match.group(1).lower()
+        for name, label in lowered.items():
+            if len(token) < len(name) and name.startswith(token):
+                return label
+        return match.group(1)
+
+    value = _TRUNCATED.sub(cut, value)
     return pattern.sub(lambda match: lowered[match.group(1).lower()], value)
+
+
+def audit(value: Any, mapping: Mapping[str, str]) -> list[str]:
+    """Every real Objective name still readable in an anonymized value.
+
+    A leak here is a defect, not a judgement call, so the caller refuses to
+    write the request rather than hand a design role a name. It can only see
+    names the benchmark declared: an Objective an agent referred to by a word
+    nobody listed stays invisible to this check, which is why the aliases are
+    part of the benchmark description and not a heuristic.
+    """
+    pattern = _pattern(mapping)
+    if pattern is None:
+        return []
+    import json as _json
+    found = {match.group(1).lower() for match in pattern.finditer(_json.dumps(value, default=str))}
+    return sorted(found)
 
 
 def anonymize(value: Any, mapping: Mapping[str, str]) -> Any:

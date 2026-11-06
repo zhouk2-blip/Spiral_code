@@ -322,7 +322,9 @@ def _plan_locked(paths, answered):
             ), paths.root, snapshot,
                 ticket={'catalog_version': release['version']} if managed else None, view=view)
             if anonymity.enabled(paths.root):
-                context = anonymity.present(context, paths.run, anonymity.for_campaign(paths.root, snapshot))
+                labels = anonymity.for_campaign(paths.root, snapshot)
+                context = anonymity.present(context, paths.run, labels)
+                _refuse_leaked_objectives(context, labels, 'the search policy request')
             adapter = paths.adapter()
             decision = agents.request("search_policy", context, adapter)
             answered.append((adapter, context))
@@ -571,6 +573,19 @@ def _prepare_exploration_window(paths, snapshot, view):
     if window['status'] != 'open':
         raise campaign.CampaignError('exploration window ended; run reselect-anchor before plan')
     return updated
+
+
+def _refuse_leaked_objectives(value, labels, what: str) -> None:
+    """A design role never receives a real Objective name.
+
+    Anonymity is best effort by design - the module says so, and the role
+    contracts carry the rest - but a name the benchmark declared surviving into
+    the request is a defect in this code, not a judgement call. Refusing here
+    turns it into a stopped round instead of a silently task-aware optimizer.
+    """
+    leaked = anonymity.audit(value, labels)
+    if leaked:
+        raise ProtocolError(f'{what} still names {leaked}; a design role reads labelled Objectives only')
 
 
 def agent_context(paths, snapshot, ticket, role, ledger, view, *, node_id=None):
@@ -1034,6 +1049,8 @@ def _write_brief(paths, snapshot, reservation, role=None):
         labels = anonymity.for_campaign(paths.root, snapshot)
         for key in ('ticket', 'focus', 'context'):
             brief[key] = anonymity.present(brief[key], paths.run, labels)
+        _refuse_leaked_objectives({k: brief[k] for k in ('ticket', 'focus', 'context')},
+                                  labels, f"the {resolved} brief for {ticket['ticket_id']}")
     brief['phase'] = phase
     brief['run_tag'] = paths.run_tag
     brief['intent_hash'] = canonical_hash(ticket['research_intent']) if ticket.get('research_intent') else None

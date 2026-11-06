@@ -27,8 +27,82 @@ class AnonymityTest(unittest.TestCase):
         (seed / 'logs/deco_hop.log').write_bytes(b'\xff\xfe binary')
 
     def test_labels_follow_task_order_and_hide_held_out_names(self):
-        self.assertEqual(self.labels, {'zaleplon_mpo': 'objective-A', 'deco_hop': 'objective-B',
-                                       'amlodipine_mpo': anonymity.HELD_OUT_LABEL})
+        """Each Objective also answers to its own name written differently."""
+        self.assertEqual(self.labels, {
+            'zaleplon_mpo': 'objective-A', 'zaleplon-mpo': 'objective-A',
+            'zaleplonmpo': 'objective-A', 'zaleplon mpo': 'objective-A',
+            'deco_hop': 'objective-B', 'deco-hop': 'objective-B',
+            'decohop': 'objective-B', 'deco hop': 'objective-B',
+            'amlodipine_mpo': anonymity.HELD_OUT_LABEL, 'amlodipine-mpo': anonymity.HELD_OUT_LABEL,
+            'amlodipinempo': anonymity.HELD_OUT_LABEL, 'amlodipine mpo': anonymity.HELD_OUT_LABEL})
+
+    def test_a_separator_is_not_a_disguise(self):
+        labels = anonymity.labels(['median_2', 'drd2_docking'])
+        for written in ('median_2', 'median-2', 'median2', 'median 2'):
+            with self.subTest(written=written):
+                self.assertEqual(anonymity.text(f'cell {written} fell', labels), 'cell objective-A fell')
+        self.assertEqual(anonymity.text('drd2-docking seed 1', labels), 'objective-B seed 1')
+
+    def test_a_part_of_a_slug_is_labelled_only_where_the_benchmark_says_so(self):
+        """``median`` is a statistic and ``hop`` is a chemical move; ``drd2`` is an Objective.
+
+        Only a person can tell those apart, so the distinction is declared in
+        the benchmark description rather than guessed from the slug.
+        """
+        plain = anonymity.labels(['median_2', 'drd2_docking', 'deco_hop'])
+        declared = anonymity.labels(['median_2', 'drd2_docking', 'deco_hop'],
+                                    aliases={'drd2_docking': ['drd2', 'docking']})
+        for prose in ('the median of the paired deltas is 0.0041',
+                      'median percentile 0.8164, quartiles 0.75/0.83',
+                      'scaffold hop and ring-size hop',
+                      'a decoy-rich pool'):
+            with self.subTest(prose=prose):
+                self.assertEqual(anonymity.text(prose, plain), prose)
+                self.assertEqual(anonymity.text(prose, declared), prose)
+        # What the leak actually looked like: a bare stem beside a labelled slug.
+        measured = 'objective-B seed 0 (-0.24) and drd2 seed 1 (+0.15)'
+        self.assertEqual(anonymity.text(measured, plain), measured)
+        self.assertEqual(anonymity.text(measured, declared),
+                         'objective-B seed 0 (-0.24) and objective-B seed 1 (+0.15)')
+
+    def test_an_excerpt_that_cut_through_a_name_still_hides_it(self):
+        """``excerpt`` cuts at a character count, which can land inside a slug."""
+        from scripts.policy_core.catalog import excerpt
+        cut = excerpt('3 exactly zero (deco_hop' + 'x' * 1200, limit=24)
+        self.assertTrue(cut.endswith(anonymity.TRUNCATION_MARK))
+        self.assertEqual(anonymity.text(cut, self.labels),
+                         '3 exactly zero (objective-B' + anonymity.TRUNCATION_MARK)
+        # A whole word before the marker is not a name and is left alone.
+        intact = 'the paired delta' + anonymity.TRUNCATION_MARK
+        self.assertEqual(anonymity.text(intact, self.labels), intact)
+
+    def test_the_audit_names_what_survived(self):
+        self.assertEqual(anonymity.audit({'note': 'deco_hop and Zaleplon-MPO'}, self.labels),
+                         ['deco_hop', 'zaleplon-mpo'])
+        self.assertEqual(anonymity.audit({'note': 'objective-A and objective-B'}, self.labels), [])
+        self.assertEqual(anonymity.audit(anonymity.anonymize(
+            {'note': 'deco_hop and Zaleplon-MPO'}, self.labels), self.labels), [])
+
+    def test_a_leaked_name_stops_the_request_being_written(self):
+        """The audit is a refusal, not a warning: a stopped round beats a task-aware optimizer."""
+        from scripts import graph_policy as gp
+        from scripts.policy_core import ProtocolError
+        with self.assertRaisesRegex(ProtocolError, "still names \\['deco_hop'\\]"):
+            gp._refuse_leaked_objectives({'note': 'deco_hop stalled'}, self.labels, 'the test brief')
+        gp._refuse_leaked_objectives({'note': 'objective-B stalled'}, self.labels, 'the test brief')
+
+    def test_the_benchmark_files_declare_the_aliases(self):
+        repo = Path(self.directory.name)
+        write_json(repo / 'benchmark_tasks.json', {'tasks': [
+            {'slug': 'drd2_docking', 'aliases': ['drd2', 'docking']}, {'slug': 'median_2'}]})
+        write_json(repo / 'heldout_tasks.json', {'tasks': [
+            {'slug': 'amlodipine_mpo', 'aliases': ['amlodipine']}]})
+        mapping = anonymity.for_campaign(
+            repo / 'runs/TEST/policy', {'settings': {'task_ids': ['drd2_docking', 'median_2']}})
+        self.assertEqual(mapping['drd2'], 'objective-A')
+        self.assertEqual(mapping['docking'], 'objective-A')
+        self.assertEqual(mapping['amlodipine'], anonymity.HELD_OUT_LABEL)
+        self.assertNotIn('median', mapping)
 
     def test_names_in_keys_and_text_are_labelled_at_word_boundaries(self):
         value = {'per_task_mean': {'deco_hop': 0.4, 'Zaleplon_MPO': 0.2},
