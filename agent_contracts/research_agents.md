@@ -341,49 +341,13 @@ Only `headline` is length-bound, because it is a one-line element. The body
 fields are as long as the result needs; the summary exists to be readable, not
 to be short.
 
-When the `molecular` role has assessed the same node, its report reaches Analyze
-as `context.molecular_assessment`. Use it where the chemistry explains the
-score, and do not restate its per-task detail.
-
-## `molecular` — what the algorithm actually generated
-
-**Receives** the node's molecular digest, its per-task trajectories, the
-Parent's trajectories, and the Parent node.
-
-**Returns** `molecular_report`: `node_id`, `headline`, `chemistry_quality`,
-`per_task`, `transferable_gaps`, and optionally `overall_character`.
-
-Every other role reasons about the algorithm. This one reasons about its output.
-It answers: **what do the generated molecules look like, and what chemistry are
-they missing?**
-
-The digest is a bounded excerpt of what the optimizer proposed: per task, the
-best, worst, final, and initial molecules with their scores, the score span, and
-deterministic string-level counters over the whole proposal set. The counters
-are SMILES-text readings, not RDKit perception, and they exist so the agent's
-prose stays checkable: claiming rich ring systems over a set whose
-`ring_closure_rate` is near zero is a wrong answer.
-
-The full indexed search trajectories may be read freely. Every SMILES quoted in
-`cited_smiles` must appear in the digest or the trusted request
-`citation_trajectory_paths`; uncommon citations are verified on demand. A molecule that appears in no
-trajectory the role was shown is rejected.
-
-### The task-agnostic rule
-
-The optimizer never learns which objective it is optimizing, and `contract.md`
-forbids candidate source from naming a task slug or branching on hidden task
-identity. Guidance phrased as one objective's answer is therefore guidance
-nobody may legally act on.
-
-`per_task` is descriptive, names its task, and is rendered for a human.
-`transferable_gaps` is prescriptive, feeds `improve`, and is **rejected if it
-names any benchmark objective**. Each gap states a property of the generator:
-what it cannot currently produce, what in the molecules shows that, and what a
-task-agnostic generator would have to change.
-
-**May not** score, rank, select, judge activation, edit source, or invent a
-molecule, a count, or a score.
+`context.objective_response` carries, per task, how far the objective separated
+the molecules this node generated: the scores more than one distinct molecule
+shares, the subset of those ties whose members differ only in which halogen sits
+where, and how many distinct graphs the best fifty hold. Trusted code derives all
+of it from the trajectories. Use it where the objective's own resolution bears on
+a claim - a score delta over a set the objective did not separate is not evidence
+about the mechanism that produced it - and state the figure you relied on.
 
 ## `blueprint` — decompose one method's workflow
 
@@ -609,8 +573,8 @@ however high the window's best score rises. Return `selection_evidence` with
 below the formal Anchor or the highest-scoring candidate also needs
 `score_tradeoff` and a concrete `follow_up_test`. Mechanism potential is a
 legitimate reason for that choice when measured evidence supports it: a
-mechanism that activated, observable, search-behavior or molecular changes in
-the intended direction, or a Curate structural-limitation lesson it addresses.
+mechanism that activated, observable, search-behavior or generated-output
+changes in the intended direction, or a Curate structural-limitation lesson it addresses.
 Plausibility alone is not. Every claim cites supplied evidence. Fallback uses mean, source complexity and node ID. See
 `docs/exploration-windows.md`.
 

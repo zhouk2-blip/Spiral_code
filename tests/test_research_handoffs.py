@@ -94,30 +94,29 @@ class ResearchHandoffTest(unittest.TestCase):
 
     def test_response_only_reports_reach_analyze_and_assemble(self):
         self.reserve(); r = self.bind(); wt, st = self.stage(r)
-        mb = self.brief('molecular'); report = fixtures.molecular_report(mb['context']['node_id'])
-        write_json(Path(mb['response_path']), report)
         ab = self.brief('analyze')
-        self.assertEqual(ab['context']['molecular_assessment']['node_id'], report['node_id'])
-        self.assertEqual(read_json(Path(ab['context']['molecular_report_path'])), report)
+        # The objective's answer to this node's output is derived, not asked for.
+        reading = ab['context']['objective_response']
+        # Every task is accounted for: read, or reported absent, never dropped.
+        self.assertEqual({row['task'] for row in reading['tasks']}
+                         | set(reading['tasks_without_trajectories']), set(fixtures.TASKS))
         analysis = fixtures.analysis(ab['context']['node_id'])
         write_json(Path(ab['response_path']), analysis)
         gp.assemble_command(self.paths, 0)
         result = read_json(st / 'result.json')
-        self.assertEqual(result['analysis'], analysis); self.assertEqual(result['molecular'], report)
+        self.assertEqual(result['analysis'], analysis); self.assertIsNone(result['molecular'])
         outcome = self.finish()
         replica = read_json(self.paths.root / 'replicas' / outcome['node_id'] / 'seed-0.json')
         self.assertTrue(Path(replica['logs_and_artifacts']).is_dir())
         self.assertFalse(wt.exists())
 
-    def test_legacy_staging_molecular_is_shared_and_conflicting_copies_rejected(self):
+    def test_legacy_staging_analysis_is_shared_and_conflicting_copies_rejected(self):
         self.reserve(); r = self.bind(); _, st = self.stage(r)
-        mb = self.brief('molecular'); report = fixtures.molecular_report(mb['context']['node_id'])
-        write_json(st / 'molecular.json', report)
-        self.assertEqual(self.brief('analyze')['context']['molecular_assessment']['node_id'], report['node_id'])
-        other = {**report, 'headline':'A conflicting report.'}; write_json(Path(mb['response_path']), other)
-        with self.assertRaisesRegex(ProtocolError, 'conflicting molecular'):
-            self.brief('analyze')
-        with self.assertRaisesRegex(ProtocolError, 'conflicting molecular'):
+        ab = self.brief('analyze'); report = fixtures.analysis(ab['context']['node_id'])
+        write_json(st / 'analysis.json', report)
+        other = {**report, 'headline': 'A conflicting report.'}
+        write_json(Path(ab['response_path']), other)
+        with self.assertRaisesRegex(ProtocolError, 'conflicting analyze'):
             gp.assemble_command(self.paths, 0)
 
     def test_record_rejects_wrong_ticket_intent_seeds_and_profile_before_writes(self):
@@ -186,12 +185,12 @@ class ResearchHandoffTest(unittest.TestCase):
         self.h.run_rounds(2);gp.plan_command(self.paths);r=gp.next_command(self.paths,0)
         self.assertEqual(r['ticket']['kind'],'replication')
         self.stage(r,source=self.h.sources[r['ticket']['node_id']])
-        ab=self.brief('analyze');mb=self.brief('molecular')
+        ab=self.brief('analyze')
         expected={f'seed-{s}' for s in r['ticket']['seeds']}
         self.assertEqual({Path(p).name for p in ab['focus']['artifacts']['this_node_evaluations']},expected)
         self.assertTrue(all('/staging/' in p for p in ab['focus']['artifacts']['this_node_evaluations']))
-        self.assertEqual(set(mb['context']['molecular_digest']['tasks'][0]['seeds']),{str(s) for s in r['ticket']['seeds']})
-        self.assertEqual(set(mb['focus']['artifacts']['this_node_trajectories']),set(mb['context']['citation_trajectory_paths']))
+        self.assertEqual(set(ab['context']['objective_response']['tasks'][0]['seeds']),{str(s) for s in r['ticket']['seeds']})
+        self.assertEqual(set(ab['focus']['artifacts']['this_node_trajectories']),set(ab['context']['citation_trajectory_paths']))
 
     def test_recovery_selects_accepted_attempt_and_preserves_first_archive(self):
         self.reserve();r=self.bind();wt,st=self.stage(r,status='retryable')
@@ -311,21 +310,6 @@ class ResearchHandoffTest(unittest.TestCase):
     def test_optional_search_field_is_optional_in_both_validators(self):
         payload=self.h.depth_policy('n-000000000001');payload.pop('curate_findings_used')
         agents.validate('search_policy',payload,{'evidence_view':{'nodes':{'n-000000000001':{}},'clusters':{'c-fixture':{}}}})
-
-    def test_empty_digest_rejects_unsupported_chemistry(self):
-        with self.assertRaisesRegex(ProtocolError,'digest does not cover'):
-            agents.validate('molecular',fixtures.molecular_report('n-000000000001'),
-                {'node_id':'n-000000000001','molecular_digest':{'tasks':[]},'task_ids':fixtures.TASKS})
-
-    def test_backfill_accepts_a_molecule_from_its_trusted_full_trajectory(self):
-        self.h.run_rounds(1);nid=next(iter(self.h.sources));node=self.paths.run/'nodes'/nid
-        trajectory=node/'seed-0/trajectories/drd2_docking.jsonl';trajectory.parent.mkdir()
-        trajectory.write_text(''.join(json.dumps({'smiles':'C'*i,'score':i/100,'evaluation':i})+'\n' for i in range(1,41)))
-        gp.backfill_brief_command(self.paths,nid)
-        req=read_json(self.paths.root/'backfill'/f'{nid}.request.json')
-        report=fixtures.molecular_report(nid);report['per_task'][0]['cited_smiles']=['C'*20]
-        write_json(Path(req['response_path']),{'molecular':report})
-        self.assertEqual(gp.backfill_apply_command(self.paths,nid)['count'],1)
 
     def test_current_curate_report_reaches_same_round_selector(self):
         seen=[];ordinary=self.h.decide

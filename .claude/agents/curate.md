@@ -203,8 +203,8 @@ and names its `response_path`. Its `context` holds:
 | Field | What it gives you |
 | --- | --- |
 | `ticket` | the frozen position: Parent, objective, question, mechanism targets, direction, continuation and any `knowledge_basis` |
-| `node`, `parent` | compact summaries of the result and of its Parent: intent, Analyze finding and measurements, molecular gaps, macro score and the paired delta against the Parent |
-| `paths` | run-relative Analyze and molecular reports and both sources, to read when a summary is not enough |
+| `node`, `parent` | compact summaries of the result and of its Parent: intent, Analyze finding and measurements, macro score and the paired delta against the Parent |
+| `paths` | run-relative Analyze report and both sources, to read when a summary is not enough; a node recorded while the `molecular` role still ran also lists its chemistry report |
 | `tree` | `base_seq`, the whole `outline`, the `cards` of the nodes this ticket targeted or drew on, and the command that reads any other node |
 | `known_experiment_node_ids` | the experiments an insight or finding may cite |
 

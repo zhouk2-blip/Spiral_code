@@ -25,7 +25,7 @@ def preview_request(policy: Path, request: dict, view: dict, snapshot: dict) -> 
     if not node_id and ticket.get('ticket_id'):
         completed_analysis = read_json(policy / 'responses' / (ticket['ticket_id'] + '-analyze.json'), {})
         node_id = completed_analysis.get('node_id')
-    if node_id and role in {'analyze', 'molecular'}:
+    if node_id and role == 'analyze':
         ticket['node_id'] = node_id
     raw = request['context']
     compact = contexts.compact_context(role, raw, policy, snapshot, ticket, view)
@@ -46,7 +46,7 @@ def preview_request(policy: Path, request: dict, view: dict, snapshot: dict) -> 
         artifacts['worktree'] = None
         artifacts['this_node_evaluations'] = []
         artifacts['this_node_trajectories'] = []
-    if role in {'analyze', 'molecular'} and current and node_id in current['entries']:
+    if role == 'analyze' and current and node_id in current['entries']:
         compact['comparison'] = current['entries'][node_id]['score']
         compact['evidence_layers'] = list(catalog.LAYERS)
     missing = []

@@ -51,7 +51,7 @@ however high the window's best score rises. Return `selection_evidence` with
 below the formal Anchor or the highest-scoring candidate also needs
 `score_tradeoff` and a concrete `follow_up_test`. Mechanism potential is a
 legitimate reason for that choice when measured evidence supports it: a
-mechanism that activated, observable, search-behavior or molecular changes in
+mechanism that activated, observable, search-behavior or generated-output changes in
 the intended direction, or a Curate structural-limitation lesson it addresses.
 Plausibility alone is not. Every claim cites supplied evidence. Fallback uses mean, source complexity and node ID. There is no
 two-Anchor trial or potential candidate; such actions are refused. See

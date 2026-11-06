@@ -153,7 +153,7 @@ compatibility and debugging.
 
 ```text
 plan  ..  next --slot N  ..  slot_setup  ..  subagent  ..  slot_run per seed
-      ..  slot_parse      ..  molecular   ..  analyze
+      ..  slot_parse      ..  analyze
       ..  slot_finalize (record)          ..  close-round
 ```
 
@@ -276,34 +276,24 @@ an implementation record resets it to `implemented`, so a revised record is
 smoke-tested again. Seeds run one at a time on the slot; the slot belongs to
 this ticket until it is recorded.
 
-### 6. Molecular assessment
+### 6. Analyze
 
-Both post-run roles need every seed finished first. Run this one before
-`analyze`, so the finding can speak about the chemistry as well as the mechanism:
-
-`python3 scripts/graph_policy.py brief --run-tag RUN_TAG --slot N --role molecular`
-
-Run the `molecular` subagent once per node. It reads the per-task trajectories,
-describes what the generated molecules are, and names the chemistry they lack.
-Its `transferable_gaps` are task-agnostic by contract, because the optimizer
-they eventually reach never learns which objective it is optimizing.
-
-Write its JSON to the absolute `response_path` in the Molecular brief. The role is skipped for a
-ticket whose seeds all failed, since there are no molecules to read.
-
-### 7. Analyze
-
-Write the analyze brief after the molecular report exists, so the brief carries
-it:
+The one post-run role, and it needs every seed finished first:
 
 `python3 scripts/graph_policy.py brief --run-tag RUN_TAG --slot N --role analyze`
+
+Its brief carries `context.objective_response`: per task, how far the objective
+separated the molecules this node generated, derived by trusted code from the
+trajectories. There is no second agent reading the chemistry. A score delta over
+a set the objective did not separate is not evidence about the mechanism that
+produced it, and these readings are what make that checkable.
 
 Run the `analyze` subagent once per node, across all of its seeds. It measures
 every pre-registered activation observable and returns `mechanism_result`. It
 also writes `finding_summary`, the human-readable finding the dashboard shows.
 It never decides eligibility.
 
-### 8. Record
+### 7. Record
 
 Write the Analyze JSON to its brief's absolute `response_path`, then run
 `scripts/slot_finalize.sh N RUN_TAG`.
@@ -320,7 +310,7 @@ calls `graph_policy.py record`, releases the Execution Slot, and removes the
 worktree. A durable publication job then exports and pushes the complete node
 branch; upload retries use the archive without evaluation.
 
-### 9. Close the round
+### 8. Close the round
 
 `python3 scripts/graph_policy.py close-round --run-tag RUN_TAG`
 
@@ -412,7 +402,7 @@ epoch.
 
 After a human stops the stage and nominates a node, plan emits one replication
 ticket over the hidden Confirmation Seeds without asking any research agent, and
-no Molecular or Analyze request reads its results. When it is recorded and the
+no Analyze request reads its results. When it is recorded and the
 round closes, the campaign locks and advance publishes the reliability report
 (`graph_policy.py confirm --run-tag RUN_TAG` by hand). No further ticket can be created. A failed
 confirmation requires a new campaign with a fresh hidden seed set.

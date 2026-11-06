@@ -83,6 +83,15 @@ def main() -> int:
         if not args.check:
             target.write_text(rendered, encoding="utf-8")
 
+    # A projection whose source is gone is stale too, or a removed role keeps
+    # answering from the other client.
+    for target in sorted(CODEX_AGENTS.glob("*.toml")):
+        if (CLAUDE_AGENTS / f"{target.stem}.md").is_file():
+            continue
+        stale.append(target.name)
+        if not args.check:
+            target.unlink()
+
     # The integrity guard has one source too, so the two copies cannot drift.
     guard = CLAUDE_HOOK.read_text(encoding="utf-8")
     if not CODEX_HOOK.is_file() or CODEX_HOOK.read_text(encoding="utf-8") != guard:
@@ -98,7 +107,7 @@ def main() -> int:
             return 1
         print("codex projections are in sync")
         return 0
-    print("regenerated: " + (", ".join(stale) if stale else "nothing"))
+    print("updated: " + (", ".join(stale) if stale else "nothing"))
     return 0
 
 

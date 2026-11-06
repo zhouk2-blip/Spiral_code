@@ -517,22 +517,16 @@ def _raw_agent_context(
             evidence_view=view,
         )
     if role == "analyze":
-        molecular, molecular_path = handoffs.report(paths, ticket, 'molecular')
         return agents.context_for(
             "analyze",
             node_id=node_id,
             research_intent=ticket.get("research_intent") or view['nodes'].get(reused_node(ticket), {}).get('research_intent'),
-            # The molecular assessment, when this ticket already has one, so the
-            # finding can speak about the chemistry as well as the mechanism.
-            molecular_assessment=molecular,
-            molecular_report_path=str(molecular_path),
-        )
-    if role == "molecular":
-        return agents.context_for(
-            "molecular",
-            node_id=node_id,
-            task_ids=list(settings["task_ids"]),
-            molecular_digest=molecular_digest(paths, ticket, settings),
+            # How far the objective separated what this node generated, derived
+            # by trusted code. A score delta over a set the objective did not
+            # separate is not evidence about the mechanism that produced it.
+            objective_response=molecules.objective_readings(
+                molecular_digest(paths, ticket, settings)
+            ),
         )
     if role == "idea":
         return agents.context_for(
@@ -600,7 +594,7 @@ def agent_context(paths, snapshot, ticket, role, ledger, view, *, node_id=None):
     if role == 'analyze':
         result['execution_logs'] = _execution_logs(paths, ticket)
         result['implementation_record'] = _implementation_view(paths, ticket)
-    if role in {'analyze', 'molecular'}:
+    if role == 'analyze':
         parent_id = result['comparison_parent_id']
         parent_replicas = {str(s): read_json(paths.root / 'replicas' / str(parent_id) / f'seed-{s}.json')
             for s in snapshot['settings']['search_seeds']
@@ -1022,7 +1016,7 @@ def _write_brief(paths, snapshot, reservation, role=None):
         )
     ledger = paths.ledger()
     view = ledger.view("campaign", snapshot)
-    node_id = _slot_node_id(paths, reservation) if resolved in {"analyze", "molecular"} else None
+    node_id = _slot_node_id(paths, reservation) if resolved == "analyze" else None
     context = agent_context(paths, snapshot, ticket, resolved, ledger, view, node_id=node_id)
     phase = handoffs.request_phase(ticket, resolved)
     brief = {
@@ -1811,10 +1805,9 @@ def record_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, 
             raise ProtocolError('evaluated Algorithm Node belongs to another lineage')
         if reused_node(ticket) and result['code_hash'] != target.get('code_hash'):
             raise ProtocolError('replication/baseline changed the inherited implementation')
-        for role, key in (('analyze', 'analysis'), ('molecular', 'molecular')):
-            if result.get(key):
-                check_post_run_report(paths, snapshot, ticket, role, result[key],
-                                      expected_node_id, result['research_intent'])
+        if result.get('analysis'):
+            check_post_run_report(paths, snapshot, ticket, 'analyze', result['analysis'],
+                                  expected_node_id, result['research_intent'])
 
         if prior and prior['result_hash'] != result_hash:
             raise ProtocolError('interrupted record has a different result fingerprint')
@@ -1867,24 +1860,14 @@ def record_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, 
 
 
 def check_post_run_report(paths, snapshot, ticket, role, report, node_id, intent):
-    """Validate an Analyze or Molecular report against what its role was shown.
+    """Validate an Analyze report against what its role was shown.
 
     ``advance`` runs this before it hands out finalization and ``record`` runs
     it again, so a refused report returns to its role before anything is archived.
     """
-    if role == 'analyze':
-        context = agents.context_for(
-            'analyze', require_layered_evidence=bool(ticket.get('catalog_version') and ticket['kind'] in INTENT_ROLE),
-            node_id=node_id, research_intent=intent, execution_logs=_execution_logs(paths, ticket) or None)
-    else:
-        # The digest the role was shown lives with the ticket, so the same
-        # citation rule that governed the decision governs the recording.
-        settings = snapshot['settings']
-        context = agents.context_for(
-            'molecular', node_id=node_id, task_ids=list(settings['task_ids']),
-            molecular_digest=molecular_digest(paths, ticket, settings),
-            citation_trajectory_paths=handoffs.trajectories(
-                handoffs.active_seed_dirs(paths, ticket, settings['search_seeds'])))
+    context = agents.context_for(
+        'analyze', require_layered_evidence=bool(ticket.get('catalog_version') and ticket['kind'] in INTENT_ROLE),
+        node_id=node_id, research_intent=intent, execution_logs=_execution_logs(paths, ticket) or None)
     return agents.validate(role, report, context, sources_root=paths.run)
 
 
@@ -2268,7 +2251,6 @@ def report_command(paths: Paths, output_dir: Path | None) -> dict[str, Any]:
 BACKFILL_PAYLOADS = {
     "approach": "intent_approach",
     "finding_summary": "finding_summary",
-    "molecular": "molecular_report",
 }
 
 
@@ -2284,8 +2266,6 @@ def _backfill_missing(node: Mapping[str, Any]) -> list[str]:
         missing.append("approach")
     if not activation.get("finding_summary"):
         missing.append("finding_summary")
-    if not node.get("molecular_assessment"):
-        missing.append("molecular")
     return missing
 
 
@@ -2294,10 +2274,10 @@ def backfill_brief_command(
 ) -> dict[str, Any]:
     """Write one request per Algorithm Node missing a reader-facing artifact.
 
-    A campaign recorded before ``approach``, ``finding_summary``, and the
-    ``molecular`` role existed carries every fact those artifacts re-present, but
-    not the artifacts. This builds the same brief the live roles receive, sourced
-    from the published node directory instead of a live Execution Slot.
+    A campaign recorded before ``approach`` and ``finding_summary`` existed
+    carries every fact those artifacts re-present, but not the artifacts. This
+    builds the same brief the live roles receive, sourced from the published
+    node directory instead of a live Execution Slot.
 
     Nothing here decides anything. The request carries only what the record
     already holds, so a backfilled artifact restates evidence and never adds a
@@ -2339,7 +2319,7 @@ def backfill_brief_command(
                 "role": node.get("role"),
                 "stage": node.get("stage"),
                 "lineage_id": node.get("lineage_id"),
-                "molecular_digest": digest,
+                "objective_response": molecules.objective_readings(digest),
                 "citation_trajectory_paths": handoffs.trajectories(seed_dirs),
             },
             "artifacts": {
@@ -2365,10 +2345,8 @@ def backfill_apply_command(
 ) -> dict[str, Any]:
     """Validate the backfill answers and fold them into the recorded evidence.
 
-    Every answer is held to the same schema and the same citation rule the live
-    role would face: a molecular report may quote only molecules the digest
-    showed, and its transferable guidance may not name a benchmark objective.
-    An answer that fails is refused outright rather than partially applied.
+    Every answer is held to the same schema the live role would face, and an
+    answer that fails is refused outright rather than partially applied.
     """
     snapshot = load_snapshot(paths)
     settings = snapshot["settings"]
@@ -2410,23 +2388,6 @@ def backfill_apply_command(
                 label=f"{target} finding summary",
             )
             changed.append("finding_summary")
-
-        if "molecular" in answer:
-            seed_dirs = _published_seed_dirs(paths, target, settings["confirmation_seeds"])
-            node["molecular_assessment"] = agents.validate(
-                "molecular",
-                answer["molecular"],
-                agents.context_for(
-                    "molecular",
-                    node_id=target,
-                    task_ids=list(settings["task_ids"]),
-                    molecular_digest=molecules.node_digest(
-                        seed_dirs, tasks=list(settings["task_ids"])
-                    ),
-                    citation_trajectory_paths=handoffs.trajectories(seed_dirs),
-                ),
-            )
-            changed.append("molecular")
 
         if not changed:
             continue

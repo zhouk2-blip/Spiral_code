@@ -134,19 +134,27 @@ fields are as long as the result genuinely needs. Length is not the problem the
 summary solves; unreadability is. A long, clear paragraph is a good answer and a
 short, dense one is not.
 
-If `context.molecular_assessment` is present, the `molecular` role has already
-described the chemistry this node generated. Use it in `finding_summary.insights` where the
-chemistry explains the score, and do not restate its per-task detail.
+`context.objective_response` reports, per task, how far the objective separated
+what this node generated: the scores more than one distinct molecule shares, the
+subset of those ties whose members differ only in which halogen sits where, and
+how many distinct graphs the best fifty hold before and after identifying the
+halogens. Trusted code derives it from the trajectories, so the figures are
+checkable. Use it in `finding_summary.insights` where the objective's own
+resolution bears on the result, and quote the figure you relied on.
 
 ## Method diagnosis
 
 Beyond whether this node's mechanism moved its observables, say what the search
-trajectories and the molecular report show about the method itself. Look for the
-search behaviour that limits it, for example sustained local refinement of a few
-inherited scaffolds, scaffold collapse, late proposals that differ only by
-relabelling, or a surrogate whose ranking disagrees with the realized scores.
-Support a diagnosis with measured evidence from this node's trajectories, logs or
-molecular report, and name the kind of method that could remove the limitation
+trajectories and `context.objective_response` show about the method itself. Look
+for the search behaviour that limits it, for example sustained local refinement
+of a few inherited scaffolds, scaffold collapse, late proposals that differ only
+by relabelling, or a surrogate whose ranking disagrees with the realized scores.
+The readings measure three of those directly: `best_set.distinct_skeletons`
+against `best_set.distinct_halogen_identified` separates general scaffold
+repetition from relabelling, and `halogen_identified_tied_scores` says whether
+the objective rewarded the relabelling at all. Support a diagnosis with measured
+evidence from this node's trajectories, logs or readings, and name the kind of
+method that could remove the limitation
 (a different surrogate or ranking model, proposal operator or search scheme), not a
 parameter value. When the evidence does not support a diagnosis, say so plainly.
 Write it in `finding_summary.insights`, and in a claim's reasoning where it bears on
@@ -197,8 +205,9 @@ checkable qualitative criteria without inventing a universal threshold. Use
 same-node replication and a same-code profile baseline. For replication,
 `context.code_parent_comparison`, when present, separately compares the original
 code Parent. Replication and baseline are additional evaluations, not a new
-mechanism intervention. Read `context.molecular_report_path` for the complete
-Molecular report when its inline summary omits relevant details.
+mechanism intervention. Read the trajectories at
+`context.citation_trajectory_paths` when a diagnosis needs the molecules
+themselves rather than the objective-separation readings.
 An incomplete Parent panel does not become a complete comparison because the Child
 has three seeds. A timeout is not itself a mechanism refutation. A removal that
 improves scores can support negative contribution of the removed component under

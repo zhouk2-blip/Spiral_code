@@ -84,13 +84,8 @@ class Operator:
                     'first_improvement_direction': 'calibrate the surrogate variance first'}
         if role == 'blueprint':
             return fixtures.blueprint(ticket['lineage_id'])
-        if role in {'molecular', 'analyze'}:
+        if role == 'analyze':
             node_id = context['node_id']
-            if role == 'molecular':
-                tasks = context['molecular_digest']['tasks'][:5]
-                return fixtures.molecular_report(node_id, per_task=[{
-                    **fixtures.molecular_report(node_id)['per_task'][0], 'task': task['task'],
-                    'cited_smiles': [task['best_molecules'][0]['smiles']]} for task in tasks])
             intent = ticket.get('research_intent') or context.get('parent_intent') or {}
             observables = tuple(o['name'] for o in intent.get('activation_observables', [])) or ('acquisition_entropy',)
             failed = item['ticket_id'] in self.failed_tickets()

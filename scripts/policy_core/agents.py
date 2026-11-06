@@ -32,7 +32,6 @@ ROLE_PAYLOADS: dict[str, str] = {
     "improve": "research_intent",
     "debug": "research_intent",
     "analyze": "analysis_report",
-    "molecular": "molecular_report",
     "blueprint": "layer_blueprint",
     "curate": "curate_report",
     "search_policy": "search_policy",
@@ -173,7 +172,6 @@ def validate(
         "draft": _check_intent,
         "debug": _check_intent,
         "analyze": _check_analysis,
-        "molecular": _check_molecular,
         "blueprint": _check_blueprint,
         "curate": _check_curate,
         "search_policy": _check_search_policy,
@@ -455,92 +453,6 @@ def _check_analysis(payload: Mapping[str, Any], context: Mapping[str, Any]) -> N
         raise AgentContractError(
             f"analysis did not measure the pre-registered activation observables {missing}"
         )
-
-
-def _check_molecular(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:
-    """Hold the molecular assessment to the molecules it was actually shown.
-
-    Two rules. Every quoted molecule must appear in the digest, so the prose is
-    checkable against something. And transferable guidance may not name a
-    benchmark objective, because the optimizer it feeds is task-agnostic by
-    contract: a gap phrased as a task-specific answer cannot legally be acted on.
-    """
-    expected = context.get("node_id")
-    if expected is not None and payload["node_id"] != expected:
-        raise AgentContractError(
-            f"molecular assessment names node {payload['node_id']}, but this ticket "
-            f"produced {expected}"
-        )
-    digest = context.get("molecular_digest") or {}
-    known_tasks = {str(task.get("task") or "") for task in digest.get("tasks") or []}
-    if 'molecular_digest' in context:
-        named = {str(item["task"]) for item in payload["per_task"]}
-        unknown = sorted(named - known_tasks)
-        if unknown:
-            raise AgentContractError(
-                f"molecular assessment describes tasks {unknown} that the digest does "
-                "not cover"
-            )
-        quoted: set[str] = set()
-        for task in digest.get("tasks") or []:
-            for key in (
-                "best_molecules",
-                "worst_molecules",
-                "final_molecules",
-                "initial_molecules",
-            ):
-                for item in task.get(key) or []:
-                    smiles = str(item.get("smiles") or "")
-                    if smiles:
-                        quoted.add(smiles)
-        invented = sorted(
-            {
-                str(smiles)
-                for item in payload["per_task"]
-                for smiles in item["cited_smiles"]
-            }
-            - quoted
-        )
-        # The trusted request, never the response, grants these search-only
-        # trajectory paths. Check uncommon citations lazily instead of inlining
-        # entire trajectories in every Molecular request.
-        if invented:
-            needed = set(invented)
-            for filename in context.get('citation_trajectory_paths', []):
-                path = Path(filename)
-                if not path.is_file():
-                    continue
-                with path.open(encoding='utf-8') as handle:
-                    for line in handle:
-                        try:
-                            row = json.loads(line)
-                        except json.JSONDecodeError:
-                            continue
-                        if isinstance(row, dict):
-                            needed.discard(str(row.get('smiles') or ''))
-                        if not needed:
-                            break
-                if not needed:
-                    break
-            invented = sorted(needed)
-        if invented:
-            raise AgentContractError(
-                f"molecular assessment quotes molecules {invented[:4]} that appear in no "
-                "trajectory it was shown; cite only the digest or indexed search trajectories"
-            )
-    slugs = sorted(known_tasks or set(context.get("task_ids") or []))
-    if not slugs:
-        return
-    pattern = re.compile("|".join(re.escape(slug) for slug in slugs), re.IGNORECASE)
-    for gap in payload["transferable_gaps"]:
-        text = " ".join(str(gap[key]) for key in ("gap", "evidence", "generator_implication"))
-        hit = pattern.search(text)
-        if hit:
-            raise AgentContractError(
-                f"transferable gap names the benchmark objective {hit.group(0)!r}; the "
-                "optimizer is task-agnostic by contract, so guidance it may act on must "
-                "describe the generator's chemistry, not one objective's answer"
-            )
 
 
 def _check_blueprint(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:

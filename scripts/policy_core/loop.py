@@ -387,7 +387,9 @@ def _ticket_step(port: Port, snapshot, ticket, refused):
                 'reason': f'the smoke run of an inherited implementation failed; inspect {detail}'}
     # Hidden confirmation results are never shown to a research agent.
     hidden = set(ticket['seeds']) & set(snapshot['settings']['confirmation_seeds'])
-    for role in [] if hidden else (['molecular'] if detail else []) + ['analyze']:
+    # Analyze alone. The chemistry of the output is read by trusted code into
+    # the objective-separation readings in its context, not by a second agent.
+    for role in [] if hidden else ['analyze']:
         report, _ = handoffs.report(paths, ticket, role)
         if report is None:
             return _agent_work(port, ticket, role)

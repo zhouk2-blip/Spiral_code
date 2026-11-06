@@ -889,65 +889,6 @@ class AnalysisFindingTest(unittest.TestCase):
         agents.validate("analyze", generous, self.context)
 
 
-class MolecularContractTest(unittest.TestCase):
-    def setUp(self) -> None:
-        self.node_id = "n-000000000001"
-        self.context = agents.context_for(
-            "molecular",
-            node_id=self.node_id,
-            task_ids=list(fixtures.TASKS),
-            molecular_digest=fixtures.molecular_digest(),
-        )
-
-    def test_a_production_shaped_report_validates(self) -> None:
-        payload = agents.validate(
-            "molecular", fixtures.molecular_report(self.node_id), self.context
-        )
-        self.assertEqual(payload["chemistry_quality"]["aromaticity"], "absent")
-
-    def test_it_must_name_the_node_the_ticket_produced(self) -> None:
-        with self.assertRaises(AgentContractError):
-            agents.validate(
-                "molecular", fixtures.molecular_report("n-0000000000ff"), self.context
-            )
-
-    def test_an_invented_molecule_is_refused(self) -> None:
-        report = fixtures.molecular_report(self.node_id)
-        report["per_task"][0]["cited_smiles"] = ["c1ccccc1NCCO"]
-        with self.assertRaises(AgentContractError):
-            agents.validate("molecular", report, self.context)
-
-    def test_a_task_the_digest_does_not_cover_is_refused(self) -> None:
-        report = fixtures.molecular_report(self.node_id)
-        report["per_task"][0]["task"] = "median_2"
-        with self.assertRaises(AgentContractError):
-            agents.validate("molecular", report, self.context)
-
-    def test_transferable_guidance_may_not_name_an_objective(self) -> None:
-        """The optimizer is task-agnostic, so task-specific guidance is unusable."""
-        for field in ("gap", "evidence", "generator_implication"):
-            with self.subTest(field=field):
-                report = fixtures.molecular_report(self.node_id)
-                report["transferable_gaps"][0][field] = (
-                    "the drd2_docking objective rewards a basic piperazine nitrogen"
-                )
-                with self.assertRaises(AgentContractError):
-                    agents.validate("molecular", report, self.context)
-
-    def test_a_per_task_block_may_name_its_own_task(self) -> None:
-        """Description is for a human reader and is allowed to be specific."""
-        report = fixtures.molecular_report(self.node_id)
-        report["per_task"][0]["generated_character"] = (
-            "The drd2_docking molecules are long acyclic chains with no ring closure."
-        )
-        agents.validate("molecular", report, self.context)
-
-    def test_it_may_not_carry_a_score_or_a_selection(self) -> None:
-        report = fixtures.molecular_report(self.node_id, macro_mean=0.51)
-        with self.assertRaises(ProtocolError):
-            agents.validate("molecular", report, self.context)
-
-
 class ResearchIntentApproachTest(unittest.TestCase):
     """The plan a person reads is a contract field, not a convention."""
 

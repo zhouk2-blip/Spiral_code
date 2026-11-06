@@ -180,7 +180,7 @@ class ReviewContextTest(unittest.TestCase):
         def built(role, ticket):
             return contexts.compact_context(role, raw, self.root, self.snapshot, ticket, self.view)
 
-        for role in ('analyze', 'molecular'):
+        for role in ('analyze', 'curate'):
             with self.subTest(role=role):
                 whole, briefed = built(role, base), built(role, brief)
                 for field in governed:
@@ -200,14 +200,3 @@ class ReviewContextTest(unittest.TestCase):
         self.assertEqual(latest[key]['status'], 'addressed')
         self.assertIn(latest[key]['source']['path'], self.store.current()['source_manifest'])
 
-    def test_molecular_citation_can_be_read_from_an_indexed_trajectory(self):
-        trajectory = self.root / 'seed-0/trajectories/drd2_docking.jsonl'
-        trajectory.parent.mkdir(parents=True)
-        trajectory.write_text(json.dumps({'smiles': 'CCCO', 'score': .4}) + '\n')
-        report = agent_fixtures.molecular_report('n-aaaaaaaaaaaa')
-        report['per_task'][0]['cited_smiles'] = ['CCCO']
-        context = {'node_id': 'n-aaaaaaaaaaaa', 'molecular_digest': agent_fixtures.molecular_digest(),
-                   'citation_trajectory_paths': [str(trajectory)]}
-        agents.validate('molecular', report, context)
-        with self.assertRaises(agents.AgentContractError):
-            agents.validate('molecular', report, {**context, 'citation_trajectory_paths': []})

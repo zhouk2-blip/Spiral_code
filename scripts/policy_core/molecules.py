@@ -262,6 +262,24 @@ def node_digest(seed_directories: Iterable[Path], *, tasks: Sequence[str] = ()) 
     }
 
 
+def objective_readings(digest: Mapping[str, Any]) -> dict[str, Any]:
+    """Just the objective's answer per task, without carrying the molecules.
+
+    The digest exists to be read by something that reasons about chemistry. A
+    role reasoning about the algorithm needs only how far the objective
+    separated what the search produced, which is a few numbers per task and the
+    handful of molecules that demonstrate a tie.
+    """
+    return {
+        "tasks": [
+            {"task": task["task"], "seeds": list(task.get("seeds") or []),
+             **(task.get("objective_response") or {})}
+            for task in digest.get("tasks") or []
+        ],
+        "tasks_without_trajectories": list(digest.get("tasks_without_trajectories") or []),
+    }
+
+
 def citable_smiles(digest: Mapping[str, Any]) -> set[str]:
     """Every molecule the digest actually showed, which is what may be quoted."""
     quoted: set[str] = set()
