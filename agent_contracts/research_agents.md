@@ -696,7 +696,8 @@ holds the op table, the node request and the migration response.
 
 Bootstrap initializes a resumable source catalog. Each catalog-enabled round
 ingests Curate evidence; evidence-triggered historical reviews refine it. `catalog.family_navigation` provides research question, principle, boundary
-and specific mechanism IDs; `detail_path` resolves variants and source material.
+and specific mechanism IDs; `detail_path` resolves variants and source material,
+as a labelled copy for a design role under Objective anonymity.
 
 New identity admission requires `catalog_selection` in a new bound intent and
 `identity_decisions` in a semantic review. Search nearest existing mechanism and

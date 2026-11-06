@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -82,6 +83,33 @@ class AnonymityTest(unittest.TestCase):
         self.assertEqual(anonymity.audit({'note': 'objective-A and objective-B'}, self.labels), [])
         self.assertEqual(anonymity.audit(anonymity.anonymize(
             {'note': 'deco_hop and Zaleplon-MPO'}, self.labels), self.labels), [])
+
+    def test_structured_evidence_is_anonymized_whatever_its_size_and_then_cached(self):
+        """A run log stays linked; a catalog does not, because the names are what it holds."""
+        store = self.run_dir / 'policy/catalog/versions/v-1/catalog.json'
+        store.parent.mkdir(parents=True)
+        store.write_text(json.dumps({'evidence': [{'task': 'deco_hop'}] * 60000}))
+        self.assertGreater(store.stat().st_size, anonymity.TEXT_LIMIT)
+
+        relative = anonymity.file_view(self.run_dir, store.relative_to(self.run_dir), self.labels)
+        target = self.run_dir / relative
+        self.assertEqual(relative, 'policy/views/_store/policy/catalog/versions/v-1/catalog.json')
+        self.assertNotIn('deco_hop', target.read_text())
+        self.assertEqual(json.loads(target.read_text())['evidence'][0], {'task': 'objective-B'})
+        # It is a copy, not a link to the original.
+        self.assertNotEqual(target.stat().st_ino, store.stat().st_ino)
+        # A second pass over an unchanged source rewrites nothing.
+        before = target.stat().st_mtime_ns
+        anonymity.file_view(self.run_dir, store.relative_to(self.run_dir), self.labels)
+        self.assertEqual(target.stat().st_mtime_ns, before)
+        # A republished source is read again, and an identical one is not: the
+        # freshness check decides whether to look, the copy whether to write.
+        os.utime(store, (store.stat().st_atime, store.stat().st_mtime + 10))
+        anonymity.file_view(self.run_dir, store.relative_to(self.run_dir), self.labels)
+        self.assertEqual(target.stat().st_mtime_ns, before, 'rewrote identical content')
+        store.write_text(json.dumps({'evidence': [{'task': 'zaleplon_mpo'}] * 60000}))
+        anonymity.file_view(self.run_dir, store.relative_to(self.run_dir), self.labels)
+        self.assertEqual(json.loads(target.read_text())['evidence'][0], {'task': 'objective-A'})
 
     def test_a_leaked_name_stops_the_request_being_written(self):
         """The audit is a refusal, not a warning: a stopped round beats a task-aware optimizer."""

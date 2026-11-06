@@ -26,7 +26,7 @@ The request's `context` holds:
 | `evidence_view.nodes` | relevant compact nodes, each with every registered observable and what Analyze measured against the Parent; all legal source IDs and full artifact paths are in `evidence_index` |
 | `evidence_view.clusters` | original cluster summaries, retained as historical classifications |
 | `catalog.family_navigation` | global question, principle and boundary navigation with mechanism IDs |
-| `catalog.detail_path` | the frozen full catalog; read relevant variants and original sources on demand |
+| `catalog.detail_path` | the frozen full catalog; read relevant variants and original sources on demand. Under Objective anonymity this is a labelled copy, and the ledger, observation and cluster files are not reachable - their content is already inlined here |
 | `catalog.coverage` | unfinished processing separately from inspected scientific gaps |
 | `catalog.contribution_gaps` | specific missing or condition-mismatched contribution evidence for this Anchor |
 | `execution_slot_count` | your active capacity, one portfolio position per slot |

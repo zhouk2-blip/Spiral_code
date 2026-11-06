@@ -8,6 +8,7 @@ from typing import Any, Mapping
 from . import canonical_hash, read_json
 from .catalog import CatalogStore, contribution_status, excerpt, settings, resolve_reference
 from .research import ResearchStore
+from . import anonymity
 from . import catalog_maintenance as maintenance
 from . import knowledge
 
@@ -121,6 +122,45 @@ def pending_intents(snapshot: Mapping[str, Any], ticket: Mapping[str, Any]) -> l
             for t in snapshot.get('tickets', {}).values()
             if t.get('ticket_id') != ticket.get('ticket_id') and t.get('research_intent')
             and t.get('status') not in {'completed', 'failed', 'cancelled'}]
+
+
+#: Handles whose store holds the real Objective names and whose content this
+#: request already carries labelled: the ledger record is in
+#: ``evidence_view.nodes``, the observation is its Curate-time copy, the cluster
+#: is in ``evidence_view.clusters``. A design role is not pointed at the originals.
+WITHHELD_FROM_DESIGN = ('node_path_template', 'observation_path_template', 'cluster_path_template')
+
+
+def _withhold_raw_stores(context, policy: Path, snapshot, version) -> None:
+    """Leave a design role no handle on a store that still names the Objectives.
+
+    ``anonymity.present`` labels every name in the request and rewrites every
+    node artifact path to its view - and then these handles pointed straight
+    back at the raw stores: the ledger record, the observations, and a catalog
+    whose current version holds eighty-three thousand readable names. Reading
+    one undid the labelling of everything quoted from it.
+
+    The three templates go, because the request already carries their content
+    labelled. The catalog stays, because Search Policy and improve are told to
+    read it for mechanism identity, and is served as an anonymized view instead:
+    one pass per published version, not one per request.
+    """
+    index = context.get('evidence_index') or {}
+    for key in WITHHELD_FROM_DESIGN:
+        index.pop(key, None)
+    index['published_path_template'] = str(policy / 'views/{node_id}')
+    index['when_to_read'] = (
+        "Read a node's own evaluation artifacts under published_path_template: source, "
+        'run logs and trajectories, as a labelled view. Every recorded intent, measurement '
+        'and claim this request needs is already inlined in evidence_view and catalog; the '
+        'stores they come from name the Objectives and are not readable from here.')
+    mapping = anonymity.for_campaign(policy, snapshot)
+    run = Path(policy).parent
+    for holder, key in ((index, 'catalog_path'), (context.get('catalog') or {}, 'detail_path')):
+        if holder.get(key) and version:
+            relative = Path(holder[key]).resolve().relative_to(run.resolve())
+            holder[key] = str(run / anonymity.file_view(run, relative, mapping))
+
 
 
 def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
@@ -353,6 +393,8 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
             context['bottleneck_review_recommended'] = bottleneck_due(context['research_state'])
         context['research_state']['review_settings'] = {k: config[k] for k in ('progress_review_interval_actions', 'stagnation_review_actions',
             'max_goal_dependency_depth')}
+    if role in anonymity.DESIGN_ROLES and anonymity.enabled(policy):
+        _withhold_raw_stores(context, policy, snapshot, version)
     from . import knowledge_campaign
     tree_view = knowledge_campaign.reader_context(policy, snapshot, ticket, role, (release or {}).get('entries', {}))
     if tree_view is not None:

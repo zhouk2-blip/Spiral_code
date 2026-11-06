@@ -164,6 +164,39 @@ class ReviewContextTest(unittest.TestCase):
         self.assertEqual(b['parent_intent'], self.view['nodes']['n-aaaaaaaaaaaa']['research_intent'])
         self.assertIn('n-00000000001d', b['evidence_index']['known_node_ids'])
 
+    def test_a_design_role_gets_no_handle_on_a_store_that_names_the_objectives(self):
+        """The labelling is worthless if the request points back at the raw stores."""
+        from scripts.policy_core import anonymity
+        write_json(self.root / 'catalog/settings.json', {'anonymize_objectives': True})
+        ticket = {'ticket_id': 't1', 'lineage_id': 'L01', 'parent_node_id': 'n-aaaaaaaaaaaa',
+                  'catalog_version': self.store.current()['version']}
+        raw = {'evidence_view': self.view}
+
+        judge = contexts.compact_context('analyze', raw, self.root, self.snapshot, ticket, self.view)
+        design = contexts.compact_context('improve', raw, self.root, self.snapshot, ticket, self.view)
+
+        for key in contexts.WITHHELD_FROM_DESIGN:
+            with self.subTest(key=key):
+                self.assertIn(key, judge['evidence_index'], 'a judging role still reads the stores')
+                self.assertNotIn(key, design['evidence_index'])
+        self.assertTrue(design['evidence_index']['published_path_template']
+                        .endswith('policy/views/{node_id}'))
+        self.assertIn('not readable from here', design['evidence_index']['when_to_read'])
+        # The catalog stays reachable, as an anonymized copy rather than the original.
+        for holder, key in ((design['catalog'], 'detail_path'),
+                            (design['evidence_index'], 'catalog_path')):
+            with self.subTest(key=key):
+                served, original = holder[key], judge['catalog' if key == 'detail_path' else 'evidence_index'][key]
+                self.assertNotEqual(served, original)
+                self.assertIn('policy/views/_store', served)
+                self.assertTrue(Path(served).is_file())
+                self.assertNotIn('deco_hop', Path(served).read_text())
+        # A campaign with anonymity off is pointed at the stores exactly as before.
+        write_json(self.root / 'catalog/settings.json', {'anonymize_objectives': False})
+        plain = contexts.compact_context('improve', raw, self.root, self.snapshot, ticket, self.view)
+        self.assertEqual(plain['evidence_index'], judge['evidence_index'])
+        self.assertFalse(anonymity.enabled(self.root))
+
     def test_a_single_phase_brief_narrows_only_the_roles_that_write_the_code(self):
         """``single_phase`` is the ticket's property; the brief is its reader's.
 

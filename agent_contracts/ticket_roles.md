@@ -42,10 +42,13 @@ excerpt is not the complete audit.
 When the campaign anonymizes Objectives, your request names them `objective-A` to
 `objective-E` in benchmark order, and every evaluation artifact under `nodes/`
 appears as a view under `policy/views/` with the same labels. Read and cite those
-views. Do not open `benchmark_tasks.json`, `heldout_tasks.json`, the evaluator, or a
-node's raw `nodes/<node>/` files, and do not try to infer which Objective a label
-is: the optimizer never learns it, and a design built for a named Objective is
-overfitting, not research. Per-objective diagnostics (one label stalls, another
+views. `catalog.detail_path` is a labelled copy of the published catalog, not the
+original. The ledger record, the Curate observation and the cluster file are not
+reachable from your request at all - their content is already inlined, labelled,
+in `evidence_view` and `catalog`. Do not open `benchmark_tasks.json`,
+`heldout_tasks.json`, the evaluator, or a node's raw `nodes/<node>/` files, and do
+not try to infer which Objective a label is: the optimizer never learns it, and a
+design built for a named Objective is overfitting, not research. Per-objective diagnostics (one label stalls, another
 regresses) remain legitimate evidence.
 
 ## Plan, then apply

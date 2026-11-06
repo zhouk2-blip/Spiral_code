@@ -22,10 +22,14 @@ Only the request is anonymized. Validation and the ledger keep the real names,
 and the few checks that compare text an agent copied from its request with the
 frozen original compare both through the same labels (:func:`same`).
 
+A request hands over no handle on a store that still names the Objectives: the
+ledger, observation and cluster templates are withheld from a design role, whose
+request already carries their content labelled, and the catalog is served as an
+anonymized copy (:func:`file_view`). A run log stays linked, names and all,
+because hundreds of megabytes carry a name or two.
+
 This is not a sandbox: an agent with shell access can still open the raw run.
-The role contracts forbid it. Nor is the request itself airtight yet: the path
-handles in ``evidence_index`` and ``catalog.detail_path`` still name the real
-ledger and catalog, which carry the names in full.
+The role contracts forbid it.
 """
 from __future__ import annotations
 
@@ -206,6 +210,30 @@ def view(run: Path, node_id: str, rest: str, mapping: Mapping[str, str]) -> str:
     if source.exists():
         _mirror(source, run / relative, mapping)
     return relative.as_posix()
+
+
+def file_view(run: Path, relative: str, mapping: Mapping[str, str]) -> str:
+    """The view path of one structured evidence file, anonymized rather than linked.
+
+    :data:`TEXT_LIMIT` exists for run logs: hundreds of megabytes carrying a
+    name or two, where a copy costs minutes and buys almost nothing, so they
+    stay linked. A catalog or a ledger record is the opposite - the names are
+    what it is made of - and handing a design role a link to the original would
+    undo the labelling of everything quoted from it. Those are anonymized at any
+    size, and rebuilt only when the source is newer, so a published catalog
+    costs its one pass per version instead of one per request.
+
+    The caller chooses what counts as structured evidence; nothing here guesses.
+    """
+    run = Path(run)
+    source = run / relative
+    target_relative = Path('policy/views/_store') / text(str(relative), mapping)
+    target = run / target_relative
+    if source.is_file() and not (
+        target.is_file() and target.stat().st_mtime >= source.stat().st_mtime
+    ):
+        _copy_text(source, target, mapping)
+    return target_relative.as_posix()
 
 
 def present(value: Any, run: Path, mapping: Mapping[str, str]) -> Any:
