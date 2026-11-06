@@ -164,6 +164,31 @@ class ReviewContextTest(unittest.TestCase):
         self.assertEqual(b['parent_intent'], self.view['nodes']['n-aaaaaaaaaaaa']['research_intent'])
         self.assertIn('n-00000000001d', b['evidence_index']['known_node_ids'])
 
+    def test_a_single_phase_brief_narrows_only_the_roles_that_write_the_code(self):
+        """``single_phase`` is the ticket's property; the brief is its reader's.
+
+        molecular and analyze read the same ticket after the code has run and
+        must judge it on the whole evidence, so the brief's narrowing must not
+        reach them - otherwise they re-read the archive themselves.
+        """
+        base = {'ticket_id': 't1', 'lineage_id': 'L01', 'parent_node_id': 'n-aaaaaaaaaaaa',
+                'catalog_version': self.store.current()['version']}
+        brief = {**base, 'single_phase': True}
+        governed = ('evidence_view', 'handoff', 'catalog', 'research_state')
+        raw = {'evidence_view': self.view}
+
+        def built(role, ticket):
+            return contexts.compact_context(role, raw, self.root, self.snapshot, ticket, self.view)
+
+        for role in ('analyze', 'molecular'):
+            with self.subTest(role=role):
+                whole, briefed = built(role, base), built(role, brief)
+                for field in governed:
+                    self.assertEqual(whole.get(field), briefed.get(field))
+                self.assertIn('coverage', briefed['catalog'])
+        self.assertIn('coverage', built('improve', base)['catalog'])
+        self.assertNotIn('coverage', built('improve', brief)['catalog'])
+
     def test_handoff_status_update_keeps_the_same_question_identity(self):
         item = {'statement': 'Does the residual affect choices?', 'source_node_ids': ['n-bbbbbbbbbbbb'],
                 'conditions': ['same Parent'], 'status': 'open'}

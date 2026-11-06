@@ -23,6 +23,12 @@ CLOSED_TEXT_LIMIT = 300
 #: Related nodes, findings and catalog evidence a single-phase implement brief inlines;
 #: everything else stays one indexed read away.
 FOCUSED_RELATED = 8
+#: Who receives the single-phase brief. ``single_phase`` is a property of the
+#: ticket, but the brief's narrowing is a property of its reader: the roles that
+#: write the code work from the bound intent and need little else. The roles that
+#: later judge what that code did - molecular and analyze - read the same ticket
+#: and need the evidence whole, or they re-read it from the archive themselves.
+BRIEF_ROLES = frozenset({'improve', 'draft', 'debug'})
 
 
 def focused_finding(finding: Mapping[str, Any]) -> dict[str, Any]:
@@ -121,7 +127,7 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
                     snapshot: Mapping[str, Any], ticket: Mapping[str, Any] | None = None,
                     view: Mapping[str, Any] | None = None) -> dict[str, Any]:
     ticket = ticket or {}; config = settings(policy)
-    focused = bool(ticket.get('single_phase'))
+    focused = bool(ticket.get('single_phase')) and role in BRIEF_ROLES
     related_limit = FOCUSED_RELATED if focused else config['context_related_nodes']
     # Planning keeps its breadth but reads history compactly; full records stay indexed.
     planning = role == 'search_policy' and config['compact_planning_context']
