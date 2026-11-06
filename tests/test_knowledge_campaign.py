@@ -186,6 +186,39 @@ class KnowledgeCampaignTest(unittest.TestCase):
         with self.assertRaisesRegex(ProtocolError, 'has none'):
             kc.check_basis(self.policy, {'node_ids': ['m-one'], 'how_used': 'A campaign without a tree.'})
 
+    def test_a_planned_position_must_anchor_to_the_tree(self):
+        """Where the recording standard reaches planning.
+
+        Curate keeps local tuning and element filters out of the tree, so a
+        position that cannot name a tree object it builds on is not a research
+        position - and no prose is pattern-matched to decide that.
+        """
+        self.answer('r0003-00-improve-L01', curation())
+        self.accept('r0003-00-improve-L01')
+        anchored = {'objective': 'Vary the batch pool.',
+                    'knowledge_basis': {'node_ids': ['m-legacy'],
+                                        'how_used': 'Adapts the joint batch selection to a new pool.'}}
+        kc.require_basis(self.policy, anchored, label='portfolio position 1')
+        with self.assertRaisesRegex(ProtocolError, 'no knowledge_basis'):
+            kc.require_basis(self.policy, {'objective': 'Remove the sulfur rejection.'},
+                             label='portfolio position 2')
+        # A basis that names a dead object is still refused, by check_basis.
+        with self.assertRaisesRegex(ProtocolError, 'no active knowledge node'):
+            kc.require_basis(self.policy, {'knowledge_basis': {'node_ids': ['k-missing'],
+                                                               'how_used': 'Names an absent node.'}},
+                             label='portfolio position 3')
+        # An empty tree has nothing to cite, so planning must not deadlock on it.
+        empty = self.policy.parent.parent / 'EMPTY/policy'
+        write_json(empty / 'knowledge/settings.json',
+                   {'tree': 'knowledge/fresh', 'scenario_id': 'mol-denovo-300',
+                    'read_foreign': True, 'write': True})
+        kc.tree(empty).register_scenario(SCENARIO)
+        kc.require_basis(empty, {'objective': 'The first position of a fresh campaign.'},
+                         label='portfolio position 4')
+        # A campaign with no tree plans exactly as it did before.
+        (self.policy / 'knowledge/settings.json').unlink()
+        kc.require_basis(self.policy, {'objective': 'No tree here.'}, label='portfolio position 5')
+
     def test_readers_see_the_pinned_tree_their_role_needs(self):
         self.answer('r0003-00-improve-L01', curation())
         self.accept('r0003-00-improve-L01')

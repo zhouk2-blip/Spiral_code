@@ -231,12 +231,19 @@ In a campaign with a knowledge tree, `context.knowledge` carries its `outline`
 (families as roots, the mechanisms and insights below them, from this and other
 campaigns and scenarios), `tried_here` (which tree nodes this campaign's
 experiments already exercised), and the command that searches or shows any node at
-the round's pinned sequence. It is one more source beside web search, never a
-required step. Describe the situation the lineage is in, search for nodes that
-addressed a similar one, and look for mechanisms not yet tried here that could be
-adapted or fused into the next positions. A position that draws on the tree names
-what it used in `knowledge_basis` (`node_ids` and/or `insight_ids`, and `how_used`:
-what is reused, adapted or fused and how it differs here). An insight from another
+the round's pinned sequence. Describe the situation the lineage is in, search for
+nodes that addressed a similar one, and look for mechanisms not yet tried here
+that could be adapted or fused into the next positions.
+
+**Every position needs a `knowledge_basis`** (`node_ids` and/or `insight_ids`,
+and `how_used`: what is reused, adapted or fused and how it differs here).
+Trusted code refuses a portfolio position without one. The tree holds only
+algorithmic and structural mechanisms - Curate keeps local tuning, constants
+fitted to this campaign, and element or substructure filters out of it - so if
+you cannot name the node or insight a position builds on, that position is
+either a retune or coupled to this scenario's chemistry, and neither is an
+experiment. A mechanism nobody has tried is not a problem: cite the axis or
+family it varies, which is where its result will be recorded. An insight from another
 campaign or scenario is a prior to adapt, never this campaign's evidence: it never
 supports an Anchor choice, a contribution conclusion or a `stop_basis`. Trusted
 code refuses a `knowledge_basis` that names no live node or insight.

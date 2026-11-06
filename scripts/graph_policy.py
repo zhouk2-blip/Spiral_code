@@ -327,9 +327,8 @@ def _plan_locked(paths, answered):
             decision = agents.request("search_policy", context, adapter)
             answered.append((adapter, context))
             for index, position in enumerate(decision['portfolio'], 1):
-                if position.get('knowledge_basis'):
-                    knowledge_campaign.check_basis(paths.root, position['knowledge_basis'],
-                                                   label=f'portfolio position {index} knowledge_basis')
+                knowledge_campaign.require_basis(paths.root, position,
+                                                 label=f'portfolio position {index}')
             if managed:
                 for position in decision['portfolio']:
                     mids = []

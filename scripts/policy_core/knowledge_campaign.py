@@ -131,6 +131,35 @@ def check_basis(policy: Path, basis: Mapping[str, Any], *, label: str = 'knowled
             raise ProtocolError(f'{label} names {ident}, which is no active insight')
 
 
+def require_basis(policy: Path, position: Mapping[str, Any], *, label: str) -> None:
+    """Every planned position anchors to the tree, in a campaign that has one.
+
+    This is where the recording standard reaches planning. Curate keeps local
+    tuning, hardcoded constants and element or substructure filters out of the
+    tree, so a position that must name a live tree node or insight inherits that
+    standard without anyone pattern-matching its prose. A mechanism nobody has
+    tried yet is still representable: it cites the axis or family it varies,
+    which is where its result will be recorded.
+
+    A campaign with no tree keeps planning as it was, and so does one whose tree
+    holds nothing yet: a requirement to cite a live object cannot be met against
+    an empty tree, and planning must not deadlock on it.
+    """
+    if not enabled(policy):
+        return
+    state = tree(policy).view()
+    if not any(node.get('status') == 'active' for node in state['nodes'].values()):
+        return
+    basis = position.get('knowledge_basis')
+    if not basis:
+        raise ProtocolError(
+            f'{label} has no knowledge_basis. A planned position names the live knowledge node or '
+            'insight it builds on - the axis or family it varies, when the mechanism itself is new. '
+            'A change with nothing in the tree to anchor it is either local tuning or coupled to '
+            'this scenario\'s chemistry, and neither is a research position')
+    check_basis(policy, basis, label=f'{label} knowledge_basis')
+
+
 def _record_path(policy, ticket_id):
     return _directory(policy) / 'curate' / f'{ticket_id}.json'
 

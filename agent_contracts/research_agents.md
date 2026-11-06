@@ -157,10 +157,15 @@ Research in Depth plans and implements algorithmic or structural changes only. L
 mechanism's own settings are chosen once, with a reason, before evaluation. A frozen
 ticket that is in substance a retune returns a `requires_scope_change` plan obstacle.
 
-In a campaign with a knowledge tree, search policy, idea and improve may read it
-beside web search (`context.knowledge`); it is never required. A position or intent
-that draws on it records `knowledge_basis` (`node_ids` and/or `insight_ids`, and
-`how_used`), which must name live tree objects. Under stagnation, a recorded
+In a campaign with a knowledge tree, search policy, idea and improve read it
+beside web search (`context.knowledge`). Every planned position records
+`knowledge_basis` (`node_ids` and/or `insight_ids`, and `how_used`) naming live
+tree objects, and trusted code refuses a portfolio position without one. This is
+where the recording standard reaches planning: Curate keeps local tuning,
+hardcoded constants and element or substructure filters out of the tree, so a
+change with nothing in the tree to anchor it is not a research position. A
+mechanism nobody has tried is still representable - it cites the axis or family
+it varies, which is where its result will be recorded. Under stagnation, a recorded
 blocker or a method change a `knowledge_basis` may stand in for the improve
 `literature_review`; introduced models and dependencies still need a web-sourced
 review. An insight from another campaign or scenario is a prior, never this
