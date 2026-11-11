@@ -74,5 +74,17 @@ class HeldoutSuiteTest(unittest.TestCase):
         self.assertFalse(heldout.running(self.node, 0))
 
 
+class OracleModelPathTest(unittest.TestCase):
+    def test_the_scoring_library_finds_the_tracked_drd2_model(self):
+        """TDC opens `oracle/drd2_current.pkl` relative to the repository root.
+
+        Without that path it downloads its own copy there, which is unpinned and
+        leaves the tree dirty, so the next bootstrap refuses to start.
+        """
+        expected = REPO / 'data' / 'oracle' / 'drd2_current.pkl'
+        self.assertTrue(expected.is_file())
+        self.assertEqual((REPO / 'oracle' / 'drd2_current.pkl').resolve(), expected.resolve())
+
+
 if __name__ == '__main__':
     unittest.main()

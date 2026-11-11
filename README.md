@@ -55,6 +55,7 @@ src/                     source code
   tool/                  what the orchestrator and agents read: program.md, contract.md, shared agent rules,
                          method catalogues; sync_agents.py assembles the agent prompts
 data/                    GuacaMol / PMO benchmark and held-out tasks, the DRD2 oracle model
+oracle                   link to data/oracle: the scoring library opens oracle/*.pkl from the repository root
   guacamol/              corpus written by src/evaluator/prepare.py (git-ignored)
 server/                  MSI / Slurm: submission, bootstrap, slot lifecycle, held-out runs
 gitpush/                 node_archive.py (inheritance and finalization on the server) and the site publisher
