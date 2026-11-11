@@ -66,6 +66,20 @@ binding also rechecks current pending intents. Citations may also name real node
 in `evidence_index.known_node_ids` after reading their indexed artifacts. An
 excerpt is not the complete audit.
 
+### Objective anonymity
+
+When the campaign anonymizes Objectives, your request names them `objective-A` to
+`objective-E` in benchmark order, and every evaluation artifact under `nodes/`
+appears as a view under `policy/views/` with the same labels. Read and cite those
+views. `catalog.detail_path` is a labelled copy of the published catalog, not the
+original. The ledger record, the Curate observation and the cluster file are not
+reachable from your request at all - their content is already inlined, labelled,
+in `evidence_view` and `catalog`. Do not open `data/benchmark_tasks.json`,
+`data/heldout_tasks.json`, the evaluator, or a node's raw `nodes/<node>/` files, and do
+not try to infer which Objective a label is: the optimizer never learns it, and a
+design built for a named Objective is overfitting, not research. Per-objective diagnostics (one label stalls, another
+regresses) remain legitimate evidence.
+
 ### Plan, then apply
 
 Use the explicit `phase` in the brief.
@@ -112,6 +126,27 @@ each locator must appear in its file. A record that disagrees is refused.
 for the unchanged files lets evaluation start. A legacy one-line
 `implemented_intent:` acknowledgement still works and is shown to Analyze as a
 missing record, not as a failure.
+
+### Implement: plan and apply in one request
+
+A Research-in-Depth improve or ablation ticket marked `single_phase` has one phase,
+`implement`. The Search Policy position already froze its Parent, goal, direction,
+continuation and the round's distinct directions, so there is no separate plan
+request and no `pending_intents` to reconcile. Read the brief once, design the
+experiment as plan would, implement it in the worktree as apply would, and write
+one object to the brief's `response_path` (`...-implement.json`):
+
+```json
+{"research_intent": {...}, "implementation_record": {...}}
+```
+
+The intent follows every plan rule; the implementation record follows every apply
+rule, except that trusted code fills its `ticket_id` and `intent_hash` from the
+intent it binds. If the direction cannot be designed, return a `plan_obstacle`
+object instead, exactly as in plan. The intent still binds before any smoke or
+formal replica and freezes at the Candidate seal, so pre-registration is
+unchanged. A refused part, a failed smoke or a `blocked` record comes back to the
+same phase; answer with a corrected response at the same path.
 
 ### Candidate package and dependencies
 
@@ -231,7 +266,7 @@ These bind every role.
    a rejection, not a rounding error.
    A `sources` entry is a path to one file inside the run, relative to
    `runs/RUN_TAG/`, optionally with a `#fragment`. A directory is not evidence:
-   cite `nodes/N/seed-0/trajectories/deco_hop.jsonl`, each file you read, never
+   cite `nodes/N/seed-0/trajectories/<objective>.jsonl`, each file you read, never
    `nodes/N/seed-0/trajectories`. A path outside the run is rejected, and so is a
    file that does not exist.
    **Audit artifacts and pre-publication checks.** Create derived Search audits
@@ -256,10 +291,16 @@ These bind every role.
    Research in Depth also permits a declared whole-method replacement, including
    its necessary coordinated changes. The code Parent and lifetime investment
    stay fixed; the initial lineage method does not restrict scientific direction.
-4. **A Round Injection is advisory for one round.** Record `used`,
+4. **Objectives may be anonymous to design roles.** When the campaign sets
+   `anonymize_objectives`, idea, draft, improve, debug and Search Policy read
+   requests that name Objectives `objective-A` to `objective-E` and show node
+   artifacts as views under `policy/views/`. They read and cite the views and never
+   open the raw evaluation files or the benchmark definitions. Analyze, Curate and
+   the Anchor Selector read real names. See `src/tool/ticket_roles.md`.
+5. **A Round Injection is advisory for one round.** Record `used`,
    `partially_used`, or `not_used` with a reason. It never reserves a ticket and
    never replaces an Anchor.
-5. **Write JSON only.** One object, no Markdown fence, no commentary.
+6. **Write JSON only.** One object, no Markdown fence, no commentary.
 
 ### With a published research catalog
 

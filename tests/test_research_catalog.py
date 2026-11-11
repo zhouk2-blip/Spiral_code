@@ -57,6 +57,68 @@ class CatalogTest(unittest.TestCase):
         # alias preserves lookup without merging their independent identities.
         self.assertEqual(self.store.resolve('test principle'), ['m-aaaaaaaaaaaa', 'm-bbbbbbbbbbbb'])
 
+    def test_unchanged_sources_keep_their_digest_and_publication_reads_none(self):
+        """Only a source modified since the last scan is read again; the rest keep their digest."""
+        import time
+        from src.protocol.policy_core import catalog as catalog_module
+        first = self.store.stage(self.store.build())
+        self.store.publish(first)
+        marker_path = self.root / 'catalog/versions' / first / 'COMPLETE.json'
+        marker = json.loads(marker_path.read_text())
+        self.assertIn('sources_scanned_at_ns', marker)
+        # Every fixture file predates a scan an hour from now: nothing counts as modified.
+        marker['sources_scanned_at_ns'] = time.time_ns() + 3600 * 10**9
+        write_json(marker_path, marker)
+        ledger = {str(path) for path in self.root.rglob('*.json') if 'catalog' not in path.parts}
+        with mock.patch.object(catalog_module, 'file_sha256', wraps=catalog_module.file_sha256) as read:
+            release = self.store.build()
+        # The ledger is still checked for concurrent change; no manifest source is re-read.
+        self.assertLessEqual({str(call.args[0]) for call in read.call_args_list}, ledger)
+        self.assertEqual(release['source_manifest'], self.store.load(first)['source_manifest'])
+        version = self.store.stage(release)
+        marker_path = self.root / 'catalog/versions' / version / 'COMPLETE.json'
+        marker = json.loads(marker_path.read_text())
+        marker['sources_scanned_at_ns'] = time.time_ns() + 3600 * 10**9
+        write_json(marker_path, marker)
+        with mock.patch.object(catalog_module, 'file_sha256', wraps=catalog_module.file_sha256) as read:
+            self.store.publish(version)
+        self.assertEqual(read.call_count, 0)
+
+    def test_a_source_changed_after_its_scan_stops_publication(self):
+        version = self.store.stage(self.store.build())
+        write_json(self.root / 'nodes/n-bbbbbbbbbbbb.json', {'changed': True})
+        with self.assertRaisesRegex(ProtocolError, 'changed after build'):
+            self.store.publish(version)
+
+    def test_source_digests_keep_their_kind_and_large_new_files_are_not_read(self):
+        from src.protocol.policy_core import catalog as catalog_module
+        small, large = Path(self.tmp.name) / 'small.txt', Path(self.tmp.name) / 'large.log'
+        small.write_text('ab')
+        large.write_text('x' * 64)
+        with mock.patch.object(catalog_module, 'CONTENT_LIMIT', 16):
+            self.assertEqual(catalog_module.source_digest(small), catalog_module.file_sha256(small))
+            with mock.patch.object(catalog_module, 'file_sha256') as read:
+                fingerprint = catalog_module.source_digest(large)
+            read.assert_not_called()
+            self.assertTrue(fingerprint.startswith('stat:64:'))
+            # Not modified since the scan: the recorded digest stands, whatever it was.
+            self.assertEqual(catalog_module.source_digest(large, 'recorded', large.stat().st_mtime_ns + 1), 'recorded')
+            # Modified: a source once recorded by content is compared by content.
+            self.assertEqual(catalog_module.source_digest(large, 'f' * 64, 0), catalog_module.file_sha256(large))
+            large.write_text('y' * 65)
+            self.assertNotEqual(catalog_module.source_digest(large, fingerprint, 0), fingerprint)
+
+    def test_a_release_built_before_scan_records_is_bounded_by_its_build_time(self):
+        from src.protocol.policy_core import catalog as catalog_module
+        version = self.store.stage(self.store.build())
+        write_json(self.root / 'catalog/versions' / version / 'COMPLETE.json',
+                   {'sha256': json.loads((self.root / 'catalog/versions' / version / 'COMPLETE.json').read_text())['sha256'],
+                    'built_at': '2026-11-01T21:45:12+00:00'})
+        import datetime as dt
+        built = dt.datetime(2026, 11, 1, 21, 45, 12, tzinfo=dt.timezone.utc)
+        expected = int(built.timestamp()) * 10**9 - catalog_module.CLOCK_MARGIN_NS
+        self.assertEqual(CatalogStore(self.root).scanned_since(version), expected)
+
     def reviewed(self, direction='remove', conclusion='negative'):
         self.node('n-aaaaaaaaaaaa', None, [0, 1, 2], .5)
         return {'reason': 'Read intent and paired intervention results.',

@@ -489,6 +489,7 @@
             "rationale": {"type": "string", "minLength": 30}
           }
         },
+        "knowledge_basis": {"$ref": "#/$defs/knowledge_basis"},
         "new_assets": {"type": "array", "items": {"type": "string", "minLength": 1}},
         "new_dependencies": {"type": "array", "items": {"type": "string", "minLength": 1}},
         "preparation_inputs": {
@@ -1702,6 +1703,46 @@
         }
       }
     },
+    "curate_finding": {
+      "type": "object", "additionalProperties": false,
+      "description": "One campaign finding: a lesson, open question or removable mechanism with its sources.",
+      "required": ["kind", "content", "source_node_ids", "conditions", "status"],
+      "properties": {
+        "finding_id": {"type": "string", "pattern": "^h-[0-9a-f]{16}$"},
+        "kind": {"enum": ["lesson", "open_question", "removable_mechanism"]},
+        "content": {"type": "string", "minLength": 10},
+        "source_node_ids": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/node_id"}},
+        "conditions": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "status": {"enum": ["open", "addressed", "superseded"]},
+        "mechanism_ids": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "reason": {"type": "string", "minLength": 1}
+      }
+    },
+    "knowledge_curation": {
+      "type": "object", "additionalProperties": false,
+      "description": "Per-node Curate output in a knowledge-tree campaign: the node's insight written into the shared tree, or an explicit skip. Trusted code checks the patch structure and appends it.",
+      "required": ["tree_decision", "reason"],
+      "properties": {
+        "tree_decision": {"enum": ["recorded", "skipped"]},
+        "reason": {"type": "string", "minLength": 10,
+          "description": "Why this node's result was recorded, or why it is local tuning or otherwise not tree knowledge."},
+        "patch": {
+          "type": "object", "additionalProperties": false, "required": ["reason", "ops"],
+          "properties": {
+            "reason": {"type": "string", "minLength": 10},
+            "ops": {"type": "array", "minItems": 1, "items": {
+              "type": "object", "required": ["op"],
+              "properties": {"op": {"enum": ["node.create", "node.revise", "node.move", "node.merge", "node.retire",
+                                             "insight.add", "insight.revise", "insight.retract"]}}}}
+          }
+        },
+        "findings": {
+          "type": "array",
+          "description": "Campaign-local findings for the next Search Policy; they never enter the shared tree.",
+          "items": {"$ref": "#/$defs/curate_finding"}
+        }
+      }
+    },
     "curate_report": {
       "type": "object",
       "description": "Curate output. It summarises evidence and cannot change selection state.",
@@ -1713,18 +1754,7 @@
         "findings": {
           "type": "array",
           "description": "Cross-experiment findings, one record each; planning cites their IDs.",
-          "items": {"type": "object", "additionalProperties": false,
-            "required": ["kind", "content", "source_node_ids", "conditions", "status"],
-            "properties": {
-              "finding_id": {"type": "string", "pattern": "^h-[0-9a-f]{16}$"},
-              "kind": {"enum": ["lesson", "open_question", "removable_mechanism"]},
-              "content": {"type": "string", "minLength": 10},
-              "source_node_ids": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/node_id"}},
-              "conditions": {"type": "array", "items": {"type": "string", "minLength": 1}},
-              "status": {"enum": ["open", "addressed", "superseded"]},
-              "mechanism_ids": {"type": "array", "items": {"type": "string", "minLength": 1}},
-              "reason": {"type": "string", "minLength": 1}
-            }}
+          "items": {"$ref": "#/$defs/curate_finding"}
         },
         "cluster_updates": {
           "type": "array",
@@ -2298,6 +2328,7 @@
                 ]
               },
               "literature_basis": {"$ref": "#/$defs/literature_basis"},
+              "knowledge_basis": {"$ref": "#/$defs/knowledge_basis"},
               "continuation": {"$ref": "#/$defs/continuation"},
               "goal_id": {
                 "type": "string",
@@ -2426,6 +2457,8 @@
       ],
       "properties": {
         "literature_basis": {"$ref": "#/$defs/literature_basis"},
+        "knowledge_basis": {"$ref": "#/$defs/knowledge_basis"},
+        "single_phase": {"type": "boolean", "description": "Planned and implemented in one implement request."},
         "search_policy_review": {"$ref": "#/$defs/bottleneck_review"},
         "require_literature_review": {"type": "boolean"},
         "continuation": {"$ref": "#/$defs/continuation"},
@@ -4857,7 +4890,8 @@
           "description": "How the Child relates to what its Parent tested; required for new plans. A refuted Parent admits only a different mechanism or an obstacle intervention.",
           "required": ["relation", "parent_mechanism", "child_mechanism", "distinction", "inherited_capabilities"],
           "properties": {
-            "relation": {"enum": ["different_mechanism", "obstacle_intervention", "extends_parent_mechanism", "parameter_adjustment"]},
+            "relation": {"enum": ["different_mechanism", "obstacle_intervention", "extends_parent_mechanism", "parameter_adjustment"],
+              "description": "parameter_adjustment is kept for historical records; a new portfolio position declaring it is refused."},
             "parent_mechanism": {"type": "string", "minLength": 20},
             "child_mechanism": {"type": "string", "minLength": 20},
             "distinction": {"type": "string", "minLength": 20,
@@ -4960,6 +4994,26 @@
       "properties": {
         "review_ref": {"type": "string", "minLength": 1},
         "method": {"type": "string", "minLength": 1}
+      }
+    },
+    "implement_response": {
+      "type": "object", "additionalProperties": false,
+      "description": "A single-phase Research-in-Depth improve answer: the intent and its implementation, together. A plan_obstacle is answered as in plan. Trusted code fills the record's ticket_id and intent_hash.",
+      "required": ["research_intent", "implementation_record"],
+      "properties": {
+        "research_intent": {"type": "object"},
+        "implementation_record": {"type": "object"}
+      }
+    },
+    "knowledge_basis": {
+      "type": "object", "additionalProperties": false,
+      "description": "Knowledge-tree nodes and insights a position or intent drew on, read at the round's pinned tree sequence; optional, beside web search.",
+      "required": ["how_used"],
+      "properties": {
+        "node_ids": {"type": "array", "items": {"type": "string", "pattern": "^[fkm]-[0-9a-z][0-9a-z-]{0,63}$"}},
+        "insight_ids": {"type": "array", "items": {"type": "string", "pattern": "^i-[0-9a-z][0-9a-z-]{0,63}$"}},
+        "how_used": {"type": "string", "minLength": 20,
+          "description": "Which mechanism or insight is reused, adapted or fused, and how it differs here."}
       }
     },
     "bottleneck_review": {

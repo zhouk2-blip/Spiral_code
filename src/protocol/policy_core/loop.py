@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import os
 from pathlib import Path
 from typing import Any, Iterator, Mapping, Protocol
 
@@ -72,6 +73,8 @@ class Port(Protocol):
     def brief(self, slot: int, role: str) -> Mapping[str, Any]: ...
     def check_report(self, snapshot: Mapping[str, Any], ticket: Mapping[str, Any], role: str,
                      report: Mapping[str, Any]) -> Any: ...
+    def curations(self, snapshot: Mapping[str, Any]) -> list[dict[str, Any]]: ...
+    def curate(self, ticket_id: str) -> Any: ...
 
 
 @contextlib.contextmanager
@@ -173,6 +176,13 @@ def _next_step(port: Port, snapshot, refused):
         gate = _boundary(port, snapshot)
         if gate is not None:
             return gate
+    if not closed and not snapshot.get('pending_anchor_selection') and campaign.round_complete(snapshot):
+        # A knowledge-tree round closes only after each recorded research node was curated.
+        owed = _curation_step(port, snapshot, refused)
+        if isinstance(owed, tuple):
+            return owed
+        if owed:
+            return outcome(snapshot, 'work', work=owed)
     if snapshot.get('pending_anchor_selection') or (not closed and campaign.round_complete(snapshot)):
         return ('close_round', f"round-{snapshot['active_plan']['round']}",
                 lambda: port.publish_site(port.close_round()), None)
@@ -269,7 +279,11 @@ def _round_step(port: Port, snapshot, refused):
     pool = execution.SlotPool(paths.slots, snapshot['settings']['assigned_gpu_ids'])
     reserved = {int(slot): ticket_id for slot, ticket_id in snapshot['slot_reservations'].items()}
     pending = any(ticket.get('status') == 'pending' for ticket in snapshot['tickets'].values())
-    work, waiting = [], []
+    # A recorded node is curated while the other slots still run.
+    owed = _curation_step(port, snapshot, refused)
+    if isinstance(owed, tuple):
+        return owed
+    work, waiting = list(owed), []
     for slot in range(pool.count):
         marker = read_json(paths.slot_file(slot, 'finalized.json')) or {}
         if marker.get('run_tag') == paths.run_tag:
@@ -293,6 +307,30 @@ def _round_step(port: Port, snapshot, refused):
     if not work and all(item.get('blocked') for item in waiting):
         return outcome(snapshot, 'blocked', waiting=waiting, reason='; '.join(item['reason'] for item in waiting))
     return outcome(snapshot, 'work' if work else 'waiting', work=work, waiting=waiting)
+
+
+def _curation_step(port: Port, snapshot, refused):
+    """Accept an answered node curation, or list the curations still owed as agent work."""
+    owed = []
+    for item in port.curations(snapshot):
+        target = f"{item['ticket_id']}:curate:node"
+        if target in refused:
+            owed.append(refused[target])
+        elif item['answered']:
+            return ('curate_node', target, lambda item=item: port.curate(item['ticket_id']),
+                    lambda exc, item=item: _curation_work(item, exc))
+        else:
+            owed.append(_curation_work(item))
+    return owed
+
+
+def _curation_work(item, exc=None):
+    """One node-mode Curate request; a refusal names the attempt to answer, which a conflict renews."""
+    return {'id': f"{item['ticket_id']}:curate:node", 'kind': 'agent', 'step': 'knowledge', 'role': 'curate',
+            'mode': 'node', 'ticket_id': item['ticket_id'],
+            'request_path': str(getattr(exc, 'request_path', None) or item['request_path']),
+            'response_path': str(getattr(exc, 'response_path', None) or item['response_path']),
+            'rejection': str(exc) if exc is not None else None, 'note': item.get('note')}
 
 
 def _slot_unavailable(paths, pool, slot):
@@ -333,7 +371,9 @@ def _ticket_step(port: Port, snapshot, ticket, refused):
         return _role_step(port, ticket, role, refused)
     progress, detail = evaluation(paths, ticket)
     if progress == 'smoke':
-        return _slot_work(paths, 'smoke', ticket_id, slot, seed=ticket['seeds'][0])
+        # Research agents start on the source; smoke needs the installed environment.
+        return environment_wait(paths, ticket_id, slot) or _slot_work(paths, 'smoke', ticket_id, slot,
+                                                                        seed=ticket['seeds'][0])
     if progress == 'seed':
         return _slot_work(paths, 'seed', ticket_id, slot, seed=detail)
     if progress in {'smoke_running', 'seed_running'}:
@@ -348,7 +388,9 @@ def _ticket_step(port: Port, snapshot, ticket, refused):
                 'reason': f'the smoke run of an inherited implementation failed; inspect {detail}'}
     # Hidden confirmation results are never shown to a research agent.
     hidden = set(ticket['seeds']) & set(snapshot['settings']['confirmation_seeds'])
-    for role in [] if hidden else (['molecular'] if detail else []) + ['analyze']:
+    # Analyze alone. The chemistry of the output is read by trusted code into
+    # the objective-separation readings in its context, not by a second agent.
+    for role in [] if hidden else ['analyze']:
         report, _ = handoffs.report(paths, ticket, role)
         if report is None:
             return _agent_work(port, ticket, role)
@@ -418,6 +460,26 @@ def _step_summary(result):
     if isinstance(result.get('ticket'), Mapping):
         summary['ticket_id'] = result['ticket']['ticket_id']
     return summary
+
+
+def environment_wait(paths, ticket_id, slot):
+    """A wait while the slot's Candidate environment installs; blocked when the install failed or died."""
+    marker = read_json(paths.slots / f'slot-{int(slot)}.env') or {'status': 'ready'}
+    if marker.get('status') == 'ready':
+        return None
+    log = f'.slots/slot-{int(slot)}.env.log'
+    retry = 'remove the slot worktree and run its setup again'
+    if marker.get('status') == 'installing':
+        pid = marker.get('pid')
+        try:
+            if pid:
+                os.kill(int(pid), 0)
+            return {'id': f'{ticket_id}:environment', 'kind': 'wait', 'ticket_id': ticket_id, 'slot': slot,
+                    'reason': f'the node environment is still installing ({log})'}
+        except (OSError, ValueError):
+            pass
+    return {'id': f'{ticket_id}:environment', 'kind': 'wait', 'ticket_id': ticket_id, 'slot': slot, 'blocked': True,
+            'reason': f'the node environment install did not finish; inspect {log} and rerun it', 'hint': retry}
 
 
 def slot_state(paths, slot) -> str | None:

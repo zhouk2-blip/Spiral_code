@@ -52,6 +52,8 @@ from src.protocol.policy_core import (  # noqa: E402
     reviews,
     handoffs,
     catalog_maintenance,
+    anonymity,
+    knowledge_campaign,
     literature,
     loop,
     close_recovery,
@@ -331,9 +333,16 @@ def _plan_locked(paths, answered):
                 ]["research_in_depth"]["agent_choice"],
             ), paths.root, snapshot,
                 ticket={'catalog_version': release['version']} if managed else None, view=view)
+            if anonymity.enabled(paths.root):
+                labels = anonymity.for_campaign(paths.root, snapshot)
+                context = anonymity.present(context, paths.run, labels)
+                _refuse_leaked_objectives(context, labels, 'the search policy request')
             adapter = paths.adapter()
             decision = agents.request("search_policy", context, adapter)
             answered.append((adapter, context))
+            for index, position in enumerate(decision['portfolio'], 1):
+                knowledge_campaign.require_basis(paths.root, position,
+                                                 label=f'portfolio position {index}')
             if managed:
                 for position in decision['portfolio']:
                     position['mechanism_ids'] = catalog_maintenance.resolve_mechanisms(
@@ -350,7 +359,8 @@ def _plan_locked(paths, answered):
                             f'on this Parent already answers ({", ".join(answered_by)}); an ablation needs a question '
                             'existing evidence does not answer, and a missing answer stays undetermined')
                 research_state = research_store.update(decision.get('research_updates', {}),
-                    release['entries'], release['version'], persist=False, findings=release.get('handoffs', {}))
+                    release['entries'], release['version'], persist=False, findings=release.get('handoffs', {}),
+                    labels=anonymity.for_campaign(paths.root, snapshot) if anonymity.enabled(paths.root) else None)
             if not decision['portfolio'] and epoch.get('baselined'):
                 snapshot = campaign.end_exploration_window(snapshot, view, decision.get('window_end'), research_state)
                 if research_store and research_state:
@@ -389,6 +399,12 @@ def _plan_locked(paths, answered):
             commit(paths, snapshot, "profile_epoch_opened", snapshot["profile_epoch"])
             decision = None
     work_plan = campaign.plan(snapshot, view, decision)
+    if catalog.settings(paths.root)['single_phase_implement']:
+        for ticket in work_plan['tickets']:
+            if ticket['stage'] == 'research_in_depth' and ticket['kind'] in {'improve', 'ablation'}:
+                ticket['single_phase'] = True
+    if knowledge_campaign.enabled(paths.root):
+        work_plan['knowledge_seq'] = knowledge_campaign.pin_round(paths.root, work_plan['round'])
     if managed:
         version = reviews.pin_round(paths.root, work_plan['round'])
         work_plan['catalog_version'] = version
@@ -508,22 +524,16 @@ def _raw_agent_context(
             evidence_view=view,
         )
     if role == "analyze":
-        molecular, molecular_path = handoffs.report(paths, ticket, 'molecular')
         return agents.context_for(
             "analyze",
             node_id=node_id,
             research_intent=ticket.get("research_intent") or view['nodes'].get(reused_node(ticket), {}).get('research_intent'),
-            # The molecular assessment, when this ticket already has one, so the
-            # finding can speak about the chemistry as well as the mechanism.
-            molecular_assessment=molecular,
-            molecular_report_path=str(molecular_path),
-        )
-    if role == "molecular":
-        return agents.context_for(
-            "molecular",
-            node_id=node_id,
-            task_ids=list(settings["task_ids"]),
-            molecular_digest=molecular_digest(paths, ticket, settings),
+            # How far the objective separated what this node generated, derived
+            # by trusted code. A score delta over a set the objective did not
+            # separate is not evidence about the mechanism that produced it.
+            objective_response=molecules.objective_readings(
+                molecular_digest(paths, ticket, settings)
+            ),
         )
     if role == "idea":
         return agents.context_for(
@@ -571,6 +581,19 @@ def _prepare_exploration_window(paths, snapshot, view):
     return updated
 
 
+def _refuse_leaked_objectives(value, labels, what: str) -> None:
+    """A design role never receives a real Objective name.
+
+    Anonymity is best effort by design - the module says so, and the role
+    contracts carry the rest - but a name the benchmark declared surviving into
+    the request is a defect in this code, not a judgement call. Refusing here
+    turns it into a stopped round instead of a silently task-aware optimizer.
+    """
+    leaked = anonymity.audit(value, labels)
+    if leaked:
+        raise ProtocolError(f'{what} still names {leaked}; a design role reads labelled Objectives only')
+
+
 def agent_context(paths, snapshot, ticket, role, view, *, node_id=None):
     raw = _raw_agent_context(paths, snapshot, ticket, role, view, node_id=node_id)
     result = contexts.compact_context(role, raw, paths.root, snapshot, ticket, view)
@@ -579,7 +602,8 @@ def agent_context(paths, snapshot, ticket, role, view, *, node_id=None):
     result['require_literature_review'] = bool(ticket.get('require_literature_review'))
     result['allow_method_replacement'] = (role == 'improve' and ticket['kind'] == 'improve'
                                           and ticket['stage'] == 'research_in_depth')
-    for key in ('literature_basis', 'search_policy_review', 'continuation', 'recovery_intent', 'recovery_repair'):
+    for key in ('literature_basis', 'knowledge_basis', 'search_policy_review', 'continuation',
+                'recovery_intent', 'recovery_repair'):
         if ticket.get(key):
             result[key] = ticket[key]
     if result['allow_method_replacement']:
@@ -590,7 +614,7 @@ def agent_context(paths, snapshot, ticket, role, view, *, node_id=None):
     if role == 'analyze':
         result['execution_logs'] = _execution_logs(paths, ticket)
         result['implementation_record'] = _implementation_view(paths, ticket)
-    if role in {'analyze', 'molecular'}:
+    if role == 'analyze':
         parent_id = result['comparison_parent_id']
         parent_replicas = paths.ledger().replicas(parent_id, snapshot['settings']['search_seeds'])
         parent_lock = paths.run / 'nodes' / str(parent_id) / 'requirements.lock'
@@ -1007,12 +1031,13 @@ def _write_brief(paths, snapshot, reservation, role=None):
             f"a {ticket['kind']} ticket re-runs an existing Algorithm Node and needs no subagent"
         )
     view = paths.ledger().view("campaign", snapshot)
-    node_id = _slot_node_id(paths, reservation) if resolved in {"analyze", "molecular"} else None
+    node_id = _slot_node_id(paths, reservation) if resolved == "analyze" else None
     context = agent_context(paths, snapshot, ticket, resolved, view, node_id=node_id)
     phase = handoffs.request_phase(ticket, resolved)
     brief = {
         "role": resolved,
-        "payload_kind": 'implementation_record' if phase == 'apply' else agents.ROLE_PAYLOADS[resolved],
+        "payload_kind": {'apply': 'implementation_record', 'implement': 'implement_response'}.get(
+            phase, agents.ROLE_PAYLOADS[resolved]),
         "ticket": {k: v for k, v in ticket.items() if k != 'research_intent'},
         "stage_profile": reservation["stage_profile"],
         # The one compaction of this request's focus.
@@ -1021,6 +1046,12 @@ def _write_brief(paths, snapshot, reservation, role=None):
         "response_path": str(handoffs.response_path(paths.root, ticket['ticket_id'], resolved, phase)),
         "requested_at": utc_now(),
     }
+    if resolved in anonymity.DESIGN_ROLES and anonymity.enabled(paths.root):
+        labels = anonymity.for_campaign(paths.root, snapshot)
+        for key in ('ticket', 'focus', 'context'):
+            brief[key] = anonymity.present(brief[key], paths.run, labels)
+        _refuse_leaked_objectives({k: brief[k] for k in ('ticket', 'focus', 'context')},
+                                  labels, f"the {resolved} brief for {ticket['ticket_id']}")
     brief['phase'] = phase
     brief['run_tag'] = paths.run_tag
     brief['intent_hash'] = canonical_hash(ticket['research_intent']) if ticket.get('research_intent') else None
@@ -1259,6 +1290,8 @@ class IntentHandoff(Handoff):
             intent = agents.validate(role, copy.deepcopy(ticket['recovery_intent']), context)
         else:
             intent = agents.validate(role, response, context)
+        if intent.get('knowledge_basis'):
+            knowledge_campaign.check_basis(paths.root, intent['knowledge_basis'], label='intent knowledge_basis')
         if intent.get('revisited_cluster') and not reviews.enabled(paths.root):
             ledger.may_reopen(str(intent['revisited_cluster']), intent)
         mechanism_ids = None
@@ -1313,7 +1346,10 @@ def _catalog_intent(paths, ticket, intent):
     if not mids:
         mids = ['m-' + canonical_hash({'ticket': ticket['ticket_id']})[:16]]
     selection = intent.get('catalog_selection')
-    if selection or any(not catalog.resolve_reference(release, mid) for mid in mids):
+    # In a knowledge-tree campaign the catalog is an internal index: a new identity
+    # becomes a provisional one there, and the tree records where it belongs.
+    if selection or (any(not catalog.resolve_reference(release, mid) for mid in mids)
+                     and not knowledge_campaign.enabled(paths.root)):
         catalog_maintenance.validate_selection(release, selection, mids)
     planned = {mid for ref in ticket.get('mechanism_ids', [])
                for mid in (catalog.resolve_reference(release, ref) or [ref])}
@@ -1326,9 +1362,12 @@ def _catalog_intent(paths, ticket, intent):
             raise ProtocolError('intent changed the frozen combination validation plan')
         intent['combination'] = ticket['combination']
     intent['mechanism_ids'] = mids
+    # A design role read its request with Objectives labelled; its copy of a frozen
+    # field matches when the two agree through the same labels.
+    labels = anonymity.labels(ticket.get('task_ids') or read_json(paths.snapshot)['settings']['task_ids'])
     for key in ('goal_id', 'approach_id', 'question', 'catalog_version', 'source_node_ids', 'conditions', 'rationale'):
         if key in ticket:
-            if key in intent and intent[key] != ticket[key]:
+            if key in intent and not anonymity.same(intent[key], ticket[key], labels):
                 raise ProtocolError(f'bound intent changed the frozen ticket {key}')
             intent[key] = ticket[key]
     if ticket.get('intervention_direction'):
@@ -1606,6 +1645,31 @@ def bind_implementation_command(paths: Paths, ticket_id: str, input_path: Path) 
     return bind_handoff(paths, 'implementation_record', ticket_id, input_path)
 
 
+def bind_implement_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, Any]:
+    """Bind a single-phase implement response: its Research Intent, then its implementation record.
+
+    A plan obstacle binds as in plan. Otherwise the intent binds first (or is
+    already bound, or becomes a revision before formal evaluation), and the
+    record binds to the intent hash trusted code computes from that binding.
+    """
+    response, fingerprint = handoffs.read_response(input_path)
+    journal = paths.root / 'implement_bindings' / f'{ticket_id}.json'
+    if 'obstacle' in response:
+        result = bind_intent_command(paths, ticket_id, input_path)
+    else:
+        payload = validate_payload('implement_response', dict(response), label='implement response')
+        intent_part = paths.root / 'responses' / f'{ticket_id}-implement-intent.json'
+        write_json(intent_part, payload['research_intent'])
+        intent = bind_intent_command(paths, ticket_id, intent_part)
+        ticket = require_ticket(load_snapshot(paths), ticket_id)
+        record_part = paths.root / 'responses' / f'{ticket_id}-implement-record.json'
+        write_json(record_part, {**payload['implementation_record'], 'ticket_id': ticket_id,
+                                 'intent_hash': canonical_hash(ticket['research_intent'])})
+        result = {**bind_implementation_command(paths, ticket_id, record_part), 'intent': intent}
+    write_json(journal, {'ticket_id': ticket_id, 'fingerprint': fingerprint, 'bound_at': utc_now()})
+    return result
+
+
 def bind_blueprint_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, Any]:
     return bind_handoff(paths, 'layer_blueprint', ticket_id, input_path)
 
@@ -1750,10 +1814,9 @@ def record_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, 
             raise ProtocolError('evaluated Algorithm Node belongs to another lineage')
         if reused_node(ticket) and result['code_hash'] != target.get('code_hash'):
             raise ProtocolError('replication/baseline changed the inherited implementation')
-        for role, key in (('analyze', 'analysis'), ('molecular', 'molecular')):
-            if result.get(key):
-                check_post_run_report(paths, snapshot, ticket, role, result[key],
-                                      expected_node_id, result['research_intent'])
+        if result.get('analysis'):
+            check_post_run_report(paths, snapshot, ticket, 'analyze', result['analysis'],
+                                  expected_node_id, result['research_intent'])
 
         if prior and prior['result_hash'] != result_hash:
             raise ProtocolError('interrupted record has a different result fingerprint')
@@ -1806,24 +1869,14 @@ def record_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, 
 
 
 def check_post_run_report(paths, snapshot, ticket, role, report, node_id, intent):
-    """Validate an Analyze or Molecular report against what its role was shown.
+    """Validate an Analyze report against what its role was shown.
 
     ``advance`` runs this before it hands out finalization and ``record`` runs
     it again, so a refused report returns to its role before anything is archived.
     """
-    if role == 'analyze':
-        context = agents.context_for(
-            'analyze', require_layered_evidence=bool(ticket.get('catalog_version') and ticket['kind'] in INTENT_ROLE),
-            node_id=node_id, research_intent=intent, execution_logs=_execution_logs(paths, ticket) or None)
-    else:
-        # The digest the role was shown lives with the ticket, so the same
-        # citation rule that governed the decision governs the recording.
-        settings = snapshot['settings']
-        context = agents.context_for(
-            'molecular', node_id=node_id, task_ids=list(settings['task_ids']),
-            molecular_digest=molecular_digest(paths, ticket, settings),
-            citation_trajectory_paths=handoffs.trajectories(
-                handoffs.active_seed_dirs(paths, ticket, settings['search_seeds'])))
+    context = agents.context_for(
+        'analyze', require_layered_evidence=bool(ticket.get('catalog_version') and ticket['kind'] in INTENT_ROLE),
+        node_id=node_id, research_intent=intent, execution_logs=_execution_logs(paths, ticket) or None)
     return agents.validate(role, report, context, sources_root=paths.run)
 
 
@@ -1873,18 +1926,29 @@ def close_round_command(paths: Paths) -> dict[str, Any]:
             view = ledger.view("campaign", snapshot)
             results = _round_results(snapshot)
             observations = [ledger.observe(str(item["node_id"]), snapshot) for item in results]
-            curate = agents.request(
-                "curate",
-                contexts.compact_context('curate', agents.context_for(
+            tree_mode = knowledge_campaign.enabled(paths.root)
+            if tree_mode:
+                owed = knowledge_campaign.due(paths.root, snapshot)
+                if owed:
+                    raise ProtocolError('the round still owes node curations: '
+                                        + ', '.join(ticket['ticket_id'] for ticket in owed))
+                # Each node was curated into the knowledge tree; no round-level Curate runs.
+                curate = knowledge_campaign.round_report(paths.root, snapshot)
+                # The next plan reads the tree as it stands now, whoever writes it later.
+                knowledge_campaign.pin_round(paths.root, int(snapshot['active_plan']['round']) + 1)
+            else:
+                curate = agents.request(
                     "curate",
-                    round=int(snapshot["round"]),
-                    new_observations=observations,
-                    evidence_view=view,
-                ), paths.root, snapshot, view=view),
-                paths.adapter(),
-                sources_root=paths.run,
-            )
-            if not reviews.enabled(paths.root):
+                    contexts.compact_context('curate', agents.context_for(
+                        "curate",
+                        round=int(snapshot["round"]),
+                        new_observations=observations,
+                        evidence_view=view,
+                    ), paths.root, snapshot, view=view),
+                    paths.adapter(),
+                    sources_root=paths.run,
+                )
+            if not reviews.enabled(paths.root) and not tree_mode:
                 ledger.apply_curate_report(curate, observations, int(snapshot["round"]))
             base_sequence = snapshot['sequence']
             snapshot = campaign.note_saturation(snapshot, curate["saturation"])
@@ -2187,7 +2251,6 @@ def confirm_command(paths: Paths) -> dict[str, Any]:
 BACKFILL_PAYLOADS = {
     "approach": "intent_approach",
     "finding_summary": "finding_summary",
-    "molecular": "molecular_report",
 }
 
 
@@ -2199,8 +2262,6 @@ def _backfill_missing(node: Mapping[str, Any]) -> list[str]:
         missing.append("approach")
     if not activation.get("finding_summary"):
         missing.append("finding_summary")
-    if not node.get("molecular_assessment"):
-        missing.append("molecular")
     return missing
 
 
@@ -2209,10 +2270,10 @@ def backfill_brief_command(
 ) -> dict[str, Any]:
     """Write one request per Algorithm Node missing a reader-facing artifact.
 
-    A campaign recorded before ``approach``, ``finding_summary``, and the
-    ``molecular`` role existed carries every fact those artifacts re-present, but
-    not the artifacts. This builds the same brief the live roles receive, sourced
-    from the published node directory instead of a live Execution Slot.
+    A campaign recorded before ``approach`` and ``finding_summary`` existed
+    carries every fact those artifacts re-present, but not the artifacts. This
+    builds the same brief the live roles receive, sourced from the published
+    node directory instead of a live Execution Slot.
 
     Nothing here decides anything. The request carries only what the record
     already holds, so a backfilled artifact restates evidence and never adds a
@@ -2254,7 +2315,7 @@ def backfill_brief_command(
                 "role": node.get("role"),
                 "stage": node.get("stage"),
                 "lineage_id": node.get("lineage_id"),
-                "molecular_digest": digest,
+                "objective_response": molecules.objective_readings(digest),
                 "citation_trajectory_paths": handoffs.trajectories(seed_dirs),
             },
             "artifacts": {
@@ -2280,10 +2341,8 @@ def backfill_apply_command(
 ) -> dict[str, Any]:
     """Validate the backfill answers and fold them into the recorded evidence.
 
-    Every answer is held to the same schema and the same citation rule the live
-    role would face: a molecular report may quote only molecules the digest
-    showed, and its transferable guidance may not name a benchmark objective.
-    An answer that fails is refused outright rather than partially applied.
+    Every answer is held to the same schema the live role would face, and an
+    answer that fails is refused outright rather than partially applied.
     """
     snapshot = load_snapshot(paths)
     settings = snapshot["settings"]
@@ -2325,23 +2384,6 @@ def backfill_apply_command(
                 label=f"{target} finding summary",
             )
             changed.append("finding_summary")
-
-        if "molecular" in answer:
-            seed_dirs = handoffs.accepted_seed_dirs(paths, target, settings["confirmation_seeds"])
-            node["molecular_assessment"] = agents.validate(
-                "molecular",
-                answer["molecular"],
-                agents.context_for(
-                    "molecular",
-                    node_id=target,
-                    task_ids=list(settings["task_ids"]),
-                    molecular_digest=molecules.node_digest(
-                        seed_dirs, tasks=list(settings["task_ids"])
-                    ),
-                    citation_trajectory_paths=handoffs.trajectories(seed_dirs),
-                ),
-            )
-            changed.append("molecular")
 
         if not changed:
             continue
@@ -2416,7 +2458,8 @@ def advance_command(paths: Paths, max_steps: int = loop.STEP_LIMIT) -> dict[str,
 
 
 #: The bind command for each per-ticket role and phase.
-_BIND = {('idea', 'assess'): bind_idea_command, ('blueprint', 'assess'): bind_blueprint_command}
+_BIND = {('idea', 'assess'): bind_idea_command, ('blueprint', 'assess'): bind_blueprint_command,
+         **{(role, 'implement'): bind_implement_command for role in set(INTENT_ROLE.values())}}
 
 
 class AdvancePort:
@@ -2447,6 +2490,9 @@ class AdvancePort:
         return pending_bindings(self.paths, snapshot)
 
     def bound(self, ticket_id, role, phase, fingerprint):
+        if phase == 'implement':
+            journal = read_json(self.paths.root / 'implement_bindings' / f'{ticket_id}.json') or {}
+            return journal.get('fingerprint') == fingerprint
         names = {'idea': ['method_proposal'], 'blueprint': ['layer_blueprint']}.get(role) or (
             ['implementation_record'] if phase == 'apply' else ['research_intent', 'plan_obstacle'])
         for name in names:
@@ -2496,6 +2542,25 @@ class AdvancePort:
 
     def brief(self, slot, role):
         return brief_command(self.paths, slot, role)
+
+    def curations(self, snapshot):
+        """Each recorded research node's node-mode Curate attempt, written on first need."""
+        found, view = [], None
+        for ticket in knowledge_campaign.due(self.paths.root, snapshot):
+            current = knowledge_campaign.open_attempt(self.paths.root, ticket['ticket_id'])
+            if current is None:
+                view = view or self.paths.ledger().view('campaign', snapshot)
+                current = knowledge_campaign.open_request(self.paths.root, snapshot, view, ticket)
+            found.append({'ticket_id': ticket['ticket_id'], 'request_path': current['request_path'],
+                          'response_path': current['response_path'], 'note': current.get('note'),
+                          'answered': Path(current['response_path']).is_file()})
+        return found
+
+    def curate(self, ticket_id):
+        with campaign_lock(self.paths):
+            snapshot = load_snapshot(self.paths)
+            view = self.paths.ledger().view('campaign', snapshot)
+            return knowledge_campaign.accept(self.paths.root, snapshot, view, snapshot['tickets'][ticket_id])
 
     def check_report(self, snapshot, ticket, role, report):
         reservation = handoffs.reservation(self.paths, snapshot, int(ticket['slot']))
@@ -2662,6 +2727,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("bind-intent", bind_intent_command, "attach a pre-registered Research Intent to a ticket"),
         ("bind-blueprint", bind_blueprint_command, "attach a Layer Blueprint to a Development lineage"),
         ("bind-implementation", bind_implementation_command, "attach a verified implementation record after apply"),
+        ("bind-implement", bind_implement_command, "attach a single-phase implement response: intent, then implementation record"),
         ("record", record_command, "record one completed ticket, its replicas, and its analysis"),
     ):
         sub = command(name, lambda p, a, run=run: run(p, a.ticket, a.input), help_text)

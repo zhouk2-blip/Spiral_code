@@ -82,32 +82,6 @@ class BackfillTest(unittest.TestCase):
                 "results": "The run completed every task and recorded a macro mean in the middle of the field.",
                 "insights": "Graph evolution is viable here, but the generator's ring chemistry is untested.",
             },
-            "molecular": {
-                "node_id": self.node_id,
-                "headline": "Small aromatics at the top, cumulated chains at the bottom",
-                "chemistry_quality": {
-                    "ring_systems": "sparse",
-                    "aromaticity": "sparse",
-                    "synthetic_plausibility": "questionable",
-                    "drug_likeness": "weak",
-                    "structural_diversity": "narrow",
-                },
-                "per_task": [
-                    {
-                        "task": fixtures.TASKS[0],
-                        "generated_character": "Short chains with one aromatic amine among them.",
-                        "missing_features": ["fused ring systems of any kind"],
-                        "cited_smiles": ["c1ccccc1N"],
-                    }
-                ],
-                "transferable_gaps": [
-                    {
-                        "gap": "the generator rarely closes a ring",
-                        "evidence": "Ring closure appears in a minority of the proposals it made.",
-                        "generator_implication": "A proposal step that cannot close rings misses drug-like chemistry.",
-                    }
-                ],
-            },
         }
         payload.update(overrides)
         return payload
@@ -123,19 +97,18 @@ class BackfillTest(unittest.TestCase):
         self.assertEqual(payload["count"], 1)
         self.assertEqual(
             payload["requests"][0]["missing"],
-            ["approach", "finding_summary", "molecular"],
+            ["approach", "finding_summary"],
         )
 
-    def test_the_request_carries_the_molecules_the_node_generated(self) -> None:
+    def test_the_request_carries_how_far_the_objective_separated_the_output(self) -> None:
         self.brief()
-        digest = self.request()["context"]["molecular_digest"]
-        quoted = {
-            item["smiles"]
-            for task in digest["tasks"]
-            for key in ("best_molecules", "worst_molecules", "initial_molecules")
-            for item in task[key]
-        }
-        self.assertIn("c1ccccc1N", quoted)
+        reading = self.request()["context"]["objective_response"]
+        self.assertEqual({row["task"] for row in reading["tasks"]}, set(fixtures.TASKS))
+        first = reading["tasks"][0]
+        self.assertEqual(first["scored_molecules"], len(TRAJECTORY))
+        self.assertIn("halogen_identified_tied_scores", first)
+        # The molecules themselves stay in the archive, not in the request.
+        self.assertNotIn("best_molecules", first)
 
     def test_a_node_that_already_has_the_artifacts_is_not_asked_again(self) -> None:
         self.brief()
@@ -154,13 +127,10 @@ class BackfillTest(unittest.TestCase):
         self.assertIn(
             "mid-table", node["activation_evidence"]["finding_summary"]["headline"]
         )
-        self.assertEqual(node["molecular_assessment"]["chemistry_quality"]["aromaticity"], "sparse")
-
         observation = read_json(
             self.campaign.ledger.observations_dir / f"{self.node_id}.json"
         )
         self.assertTrue(observation["finding_summary"])
-        self.assertTrue(observation["molecular_assessment"])
 
     def test_it_never_touches_what_the_observation_claims(self) -> None:
         """Backfill re-presents evidence. It may not restate a result."""
@@ -171,23 +141,6 @@ class BackfillTest(unittest.TestCase):
         after = read_json(path)
         for field in ("mechanism_result", "anchor_eligibility", "replica_scores", "round"):
             self.assertEqual(before[field], after[field], field)
-
-    def test_an_invented_molecule_is_refused(self) -> None:
-        self.brief()
-        answer = self.answer()
-        answer["molecular"]["per_task"][0]["cited_smiles"] = ["c1ccc2ccccc2c1CCN"]
-        with self.assertRaises(ProtocolError):
-            self.apply(answer)
-        self.assertIsNone(read_json(self.node_path).get("molecular_assessment"))
-
-    def test_task_specific_guidance_is_refused(self) -> None:
-        self.brief()
-        answer = self.answer()
-        answer["molecular"]["transferable_gaps"][0]["gap"] = (
-            f"{fixtures.TASKS[0]} rewards a basic amine on a ring"
-        )
-        with self.assertRaises(ProtocolError):
-            self.apply(answer)
 
     def test_a_malformed_approach_is_refused(self) -> None:
         self.brief()
@@ -206,7 +159,7 @@ class BackfillTest(unittest.TestCase):
     def test_a_node_with_no_answer_is_left_alone(self) -> None:
         self.brief()
         self.assertEqual(graph_policy.backfill_apply_command(self.paths, self.node_id)["count"], 0)
-        self.assertIsNone(read_json(self.node_path).get("molecular_assessment"))
+        self.assertIsNone((read_json(self.node_path).get("activation_evidence") or {}).get("finding_summary"))
 
 
 if __name__ == "__main__":

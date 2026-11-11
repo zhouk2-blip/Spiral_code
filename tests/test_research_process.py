@@ -49,6 +49,21 @@ class ResearchProcessTest(unittest.TestCase):
     def start(self):
         self.store.update({'goals': [goal()], 'approaches': [approach()]}, self.evidence, 'v-test')
 
+    def test_a_goal_restated_through_objective_labels_keeps_its_frozen_text(self):
+        named = goal()
+        named['question'] = 'Does uncertainty help this Parent on deco_hop?'
+        self.store.update({'goals': [named], 'approaches': [approach()]}, self.evidence, 'v-test')
+        restated = copy.deepcopy(named)
+        restated['question'] = 'Does uncertainty help this Parent on objective-B?'
+        labels = {'zaleplon_mpo': 'objective-A', 'deco_hop': 'objective-B'}
+        state = self.store.update({'goals': [restated]}, self.evidence, 'v-test', labels=labels)
+        self.assertEqual(state['goals']['g-main']['question'], named['question'])
+        self.assertEqual(state['goals']['g-main']['revision'], 1, 'a restatement is not a criteria revision')
+        # A real change through the labels is still a revision that needs its reason.
+        restated['question'] = 'Does uncertainty help this Parent on objective-A?'
+        with self.assertRaisesRegex(ProtocolError, 'requires a reason'):
+            self.store.update({'goals': [restated]}, self.evidence, 'v-test', labels=labels)
+
     def test_multiple_rounds_counterexample_alternative_and_resume(self):
         self.start(); self.store.admit([self.ticket()], oracle_per_ticket=300)
         self.store.absorb({'t1': {'status': 'completed', 'node_id': 'n-aaaaaaaaaaaa'}},

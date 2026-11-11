@@ -336,6 +336,9 @@ if __name__ == '__main__':
             '--candidate-python', str(environment / 'bin/python'), '--asset-cache', str(cache),
             '--allow-external-models', '--config', str(repo / 'data/benchmark_tasks.json'),
             '--data-dir', str(data), '--output-dir', str(output), '--device', 'cpu', '--smoke',
+            # The stage profile's formal budget, as a caller may still pass it,
+            # never reaches a smoke run.
+            '--budget', '300',
             '--suggestion-batch-size', '1', '--task-timeout-seconds', '15', '--prepare-timeout-seconds', '15',
             '--session-root', str(self.root / 'sessions'), '--artifact-cache', str(self.root / 'prepared'),
         ], text=True, capture_output=True, timeout=90)
@@ -364,10 +367,8 @@ class CandidateGraphTest(unittest.TestCase):
         (worktree / 'requirements.in').write_text('model-package\n')
         code = bundle.code_hash(worktree / 'optimize.py', b'lock')
         candidate_snapshot.seal(worktree, reservation['stage_profile']['stage'], worktree / 'cache')
-        molecular = h.brief('molecular')
-        self.assertEqual(molecular['context']['node_id'], evidence.node_id_for(code))
-        write_json(Path(molecular['response_path']), fixtures.molecular_report(evidence.node_id_for(code)))
         analysis = h.brief('analyze')
+        self.assertEqual(analysis['context']['node_id'], evidence.node_id_for(code))
         self.assertEqual(analysis['focus']['artifacts']['candidate_directory'], str(worktree))
         write_json(Path(analysis['response_path']), fixtures.analysis(evidence.node_id_for(code)))
         assembled = graph_policy.assemble_command(h.paths, 0)

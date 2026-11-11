@@ -452,7 +452,8 @@ def main() -> int:
         action="store_true",
         help=(
             "Validate the CUDA and Candidate-to-Evaluator path with the deterministic "
-            "fake oracle and a minimal derived budget. Never a research score."
+            "fake oracle and one suggestion batch per objective. The smoke budget is "
+            "always derived; a supplied --budget is ignored. Never a research score."
         ),
     )
     args = parser.parse_args()
@@ -469,10 +470,10 @@ def main() -> int:
         if override is not None:
             config[key] = int(override)
     suggestion_batch_size = int(config["suggestion_batch_size"])
-    if args.smoke and args.budget is None:
-        # The smoke run only proves the path works: one batch past the fixed
-        # initial observations exercises init, suggest, observe and stop on every
-        # objective. A second suggestion from the updated state is first seen in seed 0.
+    if args.smoke:
+        # One feedback round past the fixed initial observations exercises init,
+        # suggest, observe, and stop. The formal budget never applies to a smoke
+        # run, even when the caller passes the stage profile's --budget.
         args.budget = int(config["initial_evaluations"]) + suggestion_batch_size
     budget = args.budget or int(config["evaluation_budget"])
     if budget <= int(config["initial_evaluations"]):

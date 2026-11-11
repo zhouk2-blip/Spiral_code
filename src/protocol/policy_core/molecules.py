@@ -33,6 +33,10 @@ BEST = 12
 WORST = 6
 FINAL = 6
 INITIAL = 10
+#: How many of a task's best molecules the concentration readings cover. Wider
+#: than the digest excerpt: concentration is a property of the set the search
+#: converged on, not of the few molecules a reader is shown.
+CONCENTRATION = 50
 
 #: Two-letter elements first, so the lowercase letters inside ``Cl`` and ``Br``
 #: are never mistaken for aromatic atoms.
@@ -79,6 +83,76 @@ def string_level_counters(molecules: Sequence[str]) -> dict[str, Any]:
             "string-level readings of the SMILES text, not RDKit perception; "
             "ring_closure_rate counts ring-closure digits, aromatic_atom_rate counts "
             "lowercase aromatic atoms after masking Cl and Br"
+        ),
+    }
+
+
+def _halogen_identified(smiles: str) -> str:
+    """The SMILES with every halogen written as one symbol.
+
+    Two molecules differing only in which halogen sits where collapse to the
+    same string. That is what makes an objective indifferent to halogen
+    identity - and a search spending its budget permuting halogens - visible
+    without any chemistry perception.
+    """
+    return _HALOGEN.sub("X", smiles)
+
+
+def objective_response(molecules: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Deterministic readings of how far the objective separated these molecules.
+
+    Every other reading here describes the molecules. These describe the
+    objective's answer to them, which is what decides whether a score difference
+    can be evidence about a method at all: an objective returning one value for
+    structurally distinct molecules did not measure the distinction the search
+    paid to make, and a score delta across such a set is not about the mechanism
+    that produced it.
+
+    Like the counters, these are SMILES-text readings and the key names say so.
+    """
+    scored = [item for item in molecules if item["score"] is not None]
+    if not scored:
+        return {}
+    by_score: dict[float, set[str]] = {}
+    for item in scored:
+        by_score.setdefault(item["score"], set()).add(item["smiles"])
+    tied = {score: names for score, names in by_score.items() if len(names) > 1}
+    # A tie whose members differ only in halogen identity is the strict case:
+    # the objective was handed two different molecules and returned one number.
+    identified = {
+        score: sorted(names)
+        for score, names in tied.items()
+        if len({_halogen_identified(name) for name in names}) == 1
+    }
+    ranked = _rank(scored)[:CONCENTRATION]
+    best = [item["smiles"] for item in ranked]
+    best_scores = [item["score"] for item in ranked]
+    shared = max(by_score.items(), key=lambda pair: (len(pair[1]), -pair[0]))
+    return {
+        "scored_molecules": len(scored),
+        "distinct_molecules": len({item["smiles"] for item in scored}),
+        "distinct_scores": len(by_score),
+        "tied_scores": len(tied),
+        "molecules_in_tied_scores": sum(len(names) for names in tied.values()),
+        "halogen_identified_tied_scores": len(identified),
+        "halogen_identified_examples": [
+            {"score": score, "smiles": identified[score][:4]}
+            for score in sorted(identified, reverse=True)[:3]
+        ],
+        "most_shared_score": {"score": shared[0], "distinct_molecules": len(shared[1])},
+        "best_set": {
+            "molecules": len(best),
+            "distinct_molecules": len(set(best)),
+            "distinct_skeletons": len({_skeleton(item) for item in best}),
+            "distinct_halogen_identified": len({_halogen_identified(item) for item in best}),
+            "score_span": round(max(best_scores) - min(best_scores), 6),
+        },
+        "_note": (
+            "string-level readings of the SMILES text, not RDKit perception; a tied "
+            "score is one value carried by two or more distinct SMILES, and "
+            "halogen_identified collapses F, Cl, Br and I to one symbol, so a "
+            "halogen_identified tie is an objective that did not separate two "
+            "molecules differing only in which halogen sits where"
         ),
     }
 
@@ -140,6 +214,9 @@ def task_digest(task: str, molecules: Sequence[Mapping[str, Any]]) -> dict[str, 
         "string_level_counters": string_level_counters(
             [item["smiles"] for item in proposed]
         ),
+        # Over every molecule the objective scored, proposed or initial: the
+        # reading is about the objective's answer, not about who asked.
+        "objective_response": objective_response(molecules),
     }
     if scores:
         digest["score_span"] = {
@@ -182,6 +259,24 @@ def node_digest(seed_directories: Iterable[Path], *, tasks: Sequence[str] = ()) 
     return {
         "tasks": [task_digest(task, by_task[task]) for task in order],
         "tasks_without_trajectories": sorted(set(tasks) - set(by_task)),
+    }
+
+
+def objective_readings(digest: Mapping[str, Any]) -> dict[str, Any]:
+    """Just the objective's answer per task, without carrying the molecules.
+
+    The digest exists to be read by something that reasons about chemistry. A
+    role reasoning about the algorithm needs only how far the objective
+    separated what the search produced, which is a few numbers per task and the
+    handful of molecules that demonstrate a tie.
+    """
+    return {
+        "tasks": [
+            {"task": task["task"], "seeds": list(task.get("seeds") or []),
+             **(task.get("objective_response") or {})}
+            for task in digest.get("tasks") or []
+        ],
+        "tasks_without_trajectories": list(digest.get("tasks_without_trajectories") or []),
     }
 
 

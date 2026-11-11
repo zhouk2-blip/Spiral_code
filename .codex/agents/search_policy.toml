@@ -32,13 +32,12 @@ with result citations, interpretation, obstacle, concrete change, expected
 observable and falsifier, a `constraint_basis` explaining why the hard
 constraints can be met, true `testable_adjustment` and
 `hard_constraints_satisfied`, and a `mechanism_change`: `relation`
-(`different_mechanism`, `obstacle_intervention`, `extends_parent_mechanism`,
-`parameter_adjustment`), `parent_mechanism`, `child_mechanism`, `distinction` and
+(`different_mechanism`, `obstacle_intervention`, `extends_parent_mechanism`;
+`parameter_adjustment` survives only in historical records), `parent_mechanism`, `child_mechanism`, `distinction` and
 `inherited_capabilities`, each capability citing the Parent or a code ancestor
 where it was implemented and measured, never a technical failure. A refuted
 Parent admits only a different mechanism, under identities other than the ones it
-tested, or a substantive obstacle intervention. A Parent gets one
-`parameter_adjustment`, and a retune never follows a retune. The ticket keeps the
+tested, or a substantive obstacle intervention. Research in Depth plans and implements algorithmic or structural changes only. Local tuning is not a research experiment: changing only numeric settings, hard-coding constants or molecule or substructure lists, adding a filter or gate so candidates contain or avoid a particular element or substructure, or a rule tailored to how one Objective has behaved. A numeric retune (`parameter_adjustment`) is refused on any Parent. The ticket keeps the
 Parent's result as `continuation_parent`. A `recovery`
 position applies only to a technical failure that left the mechanism untested.
 A first external method or pretrained model records `external_introduction`
@@ -167,7 +166,7 @@ The request's `context` holds:
 | `evidence_view.nodes` | relevant compact nodes, each with every registered observable and what Analyze measured against the Parent; all legal source IDs and full artifact paths are in `evidence_index` |
 | `evidence_view.clusters` | original cluster summaries, retained as historical classifications |
 | `catalog.family_navigation` | global question, principle and boundary navigation with mechanism IDs |
-| `catalog.detail_path` | the frozen full catalog; read relevant variants and original sources on demand |
+| `catalog.detail_path` | the frozen full catalog; read relevant variants and original sources on demand. Under Objective anonymity this is a labelled copy, and the ledger, observation and cluster files are not reachable - their content is already inlined here |
 | `catalog.coverage` | unfinished processing separately from inspected scientific gaps |
 | `catalog.contribution_gaps` | specific missing or condition-mismatched contribution evidence for this Anchor |
 | `execution_slot_count` | your active capacity, one portfolio position per slot |
@@ -196,24 +195,47 @@ with result citations, interpretation, obstacle, concrete change, expected
 observable and falsifier, a `constraint_basis` explaining why the hard
 constraints can be met, true `testable_adjustment` and
 `hard_constraints_satisfied`, and a `mechanism_change`: its `relation` to what
-the Parent tested (`different_mechanism`, `obstacle_intervention`,
-`extends_parent_mechanism` or `parameter_adjustment`), the `parent_mechanism`
+the Parent tested (`different_mechanism`, `obstacle_intervention` or
+`extends_parent_mechanism`), the `parent_mechanism`
 and `child_mechanism`, the `distinction` showing it is not the Parent's mechanism
 renamed or retuned, and the `inherited_capabilities` the Child relies on, each
 citing the Parent or a code ancestor where it was implemented and measured.
 A refuted Parent continues only through a different mechanism, under mechanism
 identities other than the ones it tested, or through a substantive intervention
 on the obstacle its result showed; extending or retuning the refuted mechanism
-is refused. A Parent gets one numeric retune, and a retune never follows a
-retune. The Child keeps its Parent, the Parent's recorded result and the
+is refused. A numeric retune (`parameter_adjustment`) is not a research position
+and is refused on any Parent. The Child keeps its Parent, the Parent's recorded result and the
 declared change. A `recovery` position applies only to a technical failure that
 left the mechanism untested. Read `docs/exploration-windows.md` for exact fields,
 counting and boundary handshakes.
+
+You decide what the next round explores and improves. Every position is an
+algorithmic or structural change: a new or replaced proposal operator; a different
+selection, acquisition or budget-allocation rule; a different surrogate model or
+molecular representation; a changed feedback, memory or replay structure; a changed
+search control flow; a whole-method replacement or a fusion of mechanisms; or an
+ablation of a structural component. Never plan local tuning: changing only numeric
+settings, hard-coding constants or molecule or substructure lists, adding a filter
+or gate so candidates contain or avoid a particular element or substructure, or a
+rule tailored to how one Objective has behaved. Positions in one round take
+different directions; deliberate overlap on one Parent and mechanism needs
+`parallel_rationale`.
 
 There is no persistent human brief. Derive your direction from `global_objective`
 and the lineage's accumulated evidence, and never invent placeholder human guidance.
 A human may add a Round Injection for one round; use it or decline it with a reason. You also never see the human's reason for picking this lineage; it is
 audit metadata, not planning input.
+
+## Objective anonymity
+
+When the campaign anonymizes Objectives, your request names them `objective-A` to
+`objective-E` in benchmark order, and every evaluation artifact under `nodes/`
+appears as a view under `policy/views/` with the same labels. Read and cite those
+views. Do not open `data/benchmark_tasks.json`, `data/heldout_tasks.json`, the evaluator, or a
+node's raw `nodes/<node>/` files, and do not try to infer which Objective a label
+is: the optimizer never learns it, and a design built for a named Objective is
+overfitting, not research. Per-objective diagnostics (one label stalls, another
+regresses) remain legitimate evidence.
 
 ## External research and method evolution
 
@@ -341,6 +363,30 @@ counterexample at the direct-behavior, downstream-behavior or contribution layer
 A low score, a technical failure or one Child's falsifier is not that. Never
 widen one experiment's falsifier into a verdict on the whole route. Suspend or
 block a route that is waiting instead of ending it.
+
+
+### The research knowledge tree (optional)
+
+In a campaign with a knowledge tree, `context.knowledge` carries its `outline`
+(families as roots, the mechanisms and insights below them, from this and other
+campaigns and scenarios), `tried_here` (which tree nodes this campaign's
+experiments already exercised), and the command that searches or shows any node at
+the round's pinned sequence. Describe the situation the lineage is in, search for
+nodes that addressed a similar one, and look for mechanisms not yet tried here
+that could be adapted or fused into the next positions.
+
+**Every position needs a `knowledge_basis`** (`node_ids` and/or `insight_ids`,
+and `how_used`: what is reused, adapted or fused and how it differs here).
+Trusted code refuses a portfolio position without one. The tree holds only
+algorithmic and structural mechanisms - Curate keeps local tuning, constants
+fitted to this campaign, and element or substructure filters out of it - so if
+you cannot name the node or insight a position builds on, that position is
+either a retune or coupled to this scenario's chemistry, and neither is an
+experiment. A mechanism nobody has tried is not a problem: cite the axis or
+family it varies, which is where its result will be recorded. An insight from another
+campaign or scenario is a prior to adapt, never this campaign's evidence: it never
+supports an Anchor choice, a contribution conclusion or a `stop_basis`. Trusted
+code refuses a `knowledge_basis` that names no live node or insight.
 
 ## What to do
 
@@ -478,7 +524,7 @@ These bind every role.
    a rejection, not a rounding error.
    A `sources` entry is a path to one file inside the run, relative to
    `runs/RUN_TAG/`, optionally with a `#fragment`. A directory is not evidence:
-   cite `nodes/N/seed-0/trajectories/deco_hop.jsonl`, each file you read, never
+   cite `nodes/N/seed-0/trajectories/<objective>.jsonl`, each file you read, never
    `nodes/N/seed-0/trajectories`. A path outside the run is rejected, and so is a
    file that does not exist.
    **Audit artifacts and pre-publication checks.** Create derived Search audits
@@ -503,10 +549,16 @@ These bind every role.
    Research in Depth also permits a declared whole-method replacement, including
    its necessary coordinated changes. The code Parent and lifetime investment
    stay fixed; the initial lineage method does not restrict scientific direction.
-4. **A Round Injection is advisory for one round.** Record `used`,
+4. **Objectives may be anonymous to design roles.** When the campaign sets
+   `anonymize_objectives`, idea, draft, improve, debug and Search Policy read
+   requests that name Objectives `objective-A` to `objective-E` and show node
+   artifacts as views under `policy/views/`. They read and cite the views and never
+   open the raw evaluation files or the benchmark definitions. Analyze, Curate and
+   the Anchor Selector read real names. See `src/tool/ticket_roles.md`.
+5. **A Round Injection is advisory for one round.** Record `used`,
    `partially_used`, or `not_used` with a reason. It never reserves a ticket and
    never replaces an Anchor.
-5. **Write JSON only.** One object, no Markdown fence, no commentary.
+6. **Write JSON only.** One object, no Markdown fence, no commentary.
 
 ### With a published research catalog
 

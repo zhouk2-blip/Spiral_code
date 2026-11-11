@@ -73,7 +73,7 @@ constraints can be met; a boolean claim is not evidence), `testable_adjustment: 
 
 | field | meaning |
 | --- | --- |
-| `relation` | `different_mechanism`, `obstacle_intervention`, `extends_parent_mechanism` or `parameter_adjustment` |
+| `relation` | `different_mechanism`, `obstacle_intervention` or `extends_parent_mechanism` (`parameter_adjustment` survives only in historical records) |
 | `parent_mechanism`, `child_mechanism` | what the Parent tested and what the Child tests |
 | `distinction` | why this is not the Parent's mechanism renamed or numerically retuned |
 | `inherited_capabilities` | what the Child relies on, each citing the Parent or a code ancestor where it was implemented and measured |
@@ -84,8 +84,10 @@ the route. Trusted code checks, at planning:
 - A refuted Parent admits only `different_mechanism` or `obstacle_intervention`.
   A `different_mechanism` whose `mechanism_ids` are only identities the Parent
   tested is refused: a new name is not a new mechanism.
-- A Parent gets one `parameter_adjustment` (across windows, pending tickets and the
-  same portfolio), and a retune never takes a retune as its Parent.
+- A position declaring `parameter_adjustment` is refused on any Parent: a numeric
+  retune is not a research experiment. Research in Depth plans algorithmic or
+  structural changes only; a historical retune node may still be a Parent through
+  a mechanism-level change.
 - An inherited capability cites the Parent or its code ancestry, never a node whose
   mechanism did not execute or was not analyzed.
 - The ticket records the Parent's result at planning time as `continuation_parent`

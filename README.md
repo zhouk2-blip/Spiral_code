@@ -6,15 +6,19 @@ deterministic protocol keeps the experiments comparable, auditable, and
 recoverable.
 
 This `agent/root` branch contains the research framework, with no tracked
-`runs/` data. Each `node/<RUN_TAG>/<TICKET_ID>` branch opens directly onto that
-experiment's complete server archive, source-derived method diagram, scores,
-analysis and logs. The [experiments index](https://github.com/zhouk2-blip/SPIRAL_expeiment/tree/experiments)
-links every run, Algorithm Node and ticket branch.
-For incremental publishing, restoration and recovery, see
+`runs/` data. Experiment archives stay on the server under
+`runs/<RUN_TAG>/nodes/`; the only thing published automatically is the
+[static research site](#viewing-a-campaign), republished at every round close.
+Earlier experiments were also exported as
+`node/<RUN_TAG>/<TICKET_ID>` branches, linked from the
+[experiments index](https://github.com/zhouk2-blip/SPIRAL_expeiment/tree/experiments);
+that export is now a manual command, see
 [experiment publication](docs/experiment-publication.md).
 For catalog maintenance and persistent research, see
 [research operations](docs/research-operations.md) and the
 [SPIRAL2 semantic review](docs/SPIRAL2-catalog-review-2026-09-23.md).
+For the shared, Curate-maintained research memory, see
+[the research knowledge tree](docs/knowledge-tree.md).
 
 The benchmark is five independent GuacaMol and PMO objectives. Each task allows
 exactly 300 unique oracle calls, ten of which are fixed initial molecules. The
@@ -222,8 +226,7 @@ scrontab gitpush/publish_site.scrontab       # log: .scratch/publish_site.log
 ```
 
 Once the `site/` checkout exists, every successful round close republishes the
-site, so the page follows the campaign round by round as the experiment
-branches do. `advance` does not wait for it: it returns the publication under
+site, so the page follows the campaign round by round. `advance` does not wait for it: it returns the publication under
 `background` for the orchestrator to start while planning continues. The manual
 `close-round` command runs it directly and reports `site_publication`. Output is
 logged to `.scratch/publish_site.log`. A failed publish never fails the close.

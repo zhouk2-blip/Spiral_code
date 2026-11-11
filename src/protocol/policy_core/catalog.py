@@ -8,13 +8,16 @@ from __future__ import annotations
 
 import copy
 import contextlib
+import datetime as dt
 import fcntl
 import statistics
+import time
 from pathlib import Path
 from typing import Any, Mapping
 
 from . import (ProtocolError, TERMINAL_TICKET_STATES, canonical_hash, file_sha256, finite_float,
                read_json, run_file, utc_now, validate_payload, write_json)
+from . import anonymity
 from . import catalog_maintenance as maintenance
 from .catalog_maintenance import resolve_reference  # noqa: F401  (part of the catalog API)
 from . import knowledge
@@ -36,6 +39,12 @@ DEFAULTS = {
     'stagnation_review_actions': 4, 'max_goal_dependency_depth': 4,
     'context_related_nodes': 24,
     'context_text_limit': 1200,
+    # Design roles read requests with Objectives labelled; see anonymity.py.
+    'anonymize_objectives': False,
+    # A Research-in-Depth improve or ablation is planned and implemented in one request.
+    'single_phase_implement': False,
+    # Search Policy reads experiments as status rows and only window nodes whole.
+    'compact_planning_context': False,
 }
 
 
@@ -101,9 +110,36 @@ def publication_lock(policy: Path):
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
+#: A new source no larger than this is identified by its content digest, so a
+#: rewrite with the same content is no change. A larger new one (a log, a scratch
+#: audit) is identified by size and modification time: re-reading hundreds of
+#: gigabytes of finalized archives every round bought no provenance.
+CONTENT_LIMIT = 1 << 20
+#: Slack for timestamps another host wrote on a shared filesystem.
+CLOCK_MARGIN_NS = 600 * 10**9
+STAT_PREFIX = 'stat:'
+
+
+def source_digest(path: Path, previous: str | None = None, since_ns: int | None = None) -> str:
+    """A source's manifest digest, reading only what may have changed.
+
+    A file not modified since the previous release scanned its sources keeps
+    that release's digest. A modified file keeps the kind of digest it had, so
+    a source once recorded by content is compared by content; a new one is
+    hashed when small and fingerprinted by size and modification time when large.
+    """
+    stat = path.stat()
+    if previous is not None and since_ns is not None and stat.st_mtime_ns < since_ns:
+        return previous
+    by_content = stat.st_size <= CONTENT_LIMIT if previous is None else not previous.startswith(STAT_PREFIX)
+    return file_sha256(path) if by_content else f'{STAT_PREFIX}{stat.st_size}:{stat.st_mtime_ns}'
+
+
 def excerpt(value: Any, limit: int = 1200) -> Any:
     if isinstance(value, str) and len(value) > limit:
-        return value[:limit] + ' … [full text in source]'
+        # One marker, shared with anonymity, which has to recognize a name this
+        # cut through: see anonymity.TRUNCATION_MARK.
+        return value[:limit] + anonymity.TRUNCATION_MARK
     if isinstance(value, dict):
         return {k: excerpt(v, limit) for k, v in value.items()}
     if isinstance(value, list):
@@ -189,6 +225,8 @@ class CatalogStore:
     def __init__(self, policy: Path):
         self.policy = Path(policy).resolve()
         self.root = self.policy / 'catalog'
+        #: When each release this store built began scanning its sources.
+        self._scans: dict[str, int] = {}
 
     def version_dir(self, version: str) -> Path:
         """The directory holding one immutable catalog version."""
@@ -201,6 +239,19 @@ class CatalogStore:
     def current(self) -> dict[str, Any] | None:
         pointer = read_json(self.root / 'CURRENT.json')
         return self.load(pointer['version']) if pointer else None
+
+    def scanned_since(self, version: str) -> int:
+        """Before this instant a file a release recorded is known unchanged since its scan.
+
+        A release records when it began reading sources; an older one, built and
+        verified by reading every source, is bounded by its build time.
+        """
+        marker = read_json(self.root / 'versions' / version / 'COMPLETE.json') or {}
+        if marker.get('sources_scanned_at_ns') is not None:
+            started = int(marker['sources_scanned_at_ns'])
+        else:
+            started = int(dt.datetime.fromisoformat(marker['built_at']).timestamp() * 10**9)
+        return started - CLOCK_MARGIN_NS
 
     def load(self, version: str) -> dict[str, Any]:
         if not version.startswith('v-') or len(version) != 26 or any(c not in '0123456789abcdef' for c in version[2:]):
@@ -234,6 +285,7 @@ class CatalogStore:
 
     def build(self, review: Mapping[str, Any] | None = None) -> dict[str, Any]:
         """Read the whole ledger, including failed nodes; infer no semantic equivalence."""
+        scan_started = time.time_ns()
         # Check every parsed ledger source again at the end; a concurrent record
         # must cause a retry, never a release combining two source revisions.
         initial_paths = self._ledger_files()
@@ -242,6 +294,8 @@ class CatalogStore:
         if not snapshot:
             raise ProtocolError('catalog requires an existing campaign')
         previous = self.current()
+        recorded = (previous or {}).get('source_manifest', {})
+        since = self.scanned_since(previous['version']) if previous else None
         review = copy.deepcopy(dict(review or {}))
         if review:
             validate_payload('catalog_review', review, label='catalog review')
@@ -268,7 +322,10 @@ class CatalogStore:
                 digest = file_sha256(lock)
                 for replica in replicas[nid].values():
                     replica['environment_lock_hash'] = digest
-        manifest = {str(p.relative_to(self.policy.parent)): file_sha256(p) for p in sorted(set(source_paths))}
+        manifest = {}
+        for p in sorted(set(source_paths)):
+            relative = str(p.relative_to(self.policy.parent))
+            manifest[relative] = source_digest(p, recorded.get(relative), since)
         for relative, expected in review.get('source_hashes', {}).items():
             path = run_file(self.policy.parent, relative)
             if path is None or file_sha256(path) != expected:
@@ -513,7 +570,7 @@ class CatalogStore:
                 raise ProtocolError(f'missing or external catalog source {source}')
             check_search_source(path, self.policy, search)
             if relative not in manifest:
-                manifest[relative] = file_sha256(path)
+                manifest[relative] = source_digest(path, recorded.get(relative), since)
         for path, digest in initial_hashes.items():
             if not path.is_file() or file_sha256(path) != digest:
                 raise LedgerChanged('ledger changed during catalog build; retry at a safe boundary')
@@ -521,6 +578,7 @@ class CatalogStore:
             raise LedgerChanged('ledger file set changed during catalog build; retry at a safe boundary')
         release['version'] = 'v-' + canonical_hash(release)[:24]
         self.validate(release)
+        self._scans[release['version']] = scan_started
         return release
 
     def validate(self, release: Mapping[str, Any]) -> None:
@@ -603,7 +661,10 @@ class CatalogStore:
             self.load(version)
             return version
         write_json(directory / 'catalog.json', release)
-        write_json(directory / 'COMPLETE.json', {'sha256': canonical_hash(release), 'built_at': utc_now()})
+        marker = {'sha256': canonical_hash(release), 'built_at': utc_now()}
+        if version in self._scans:
+            marker['sources_scanned_at_ns'] = self._scans[version]
+        write_json(directory / 'COMPLETE.json', marker)
         return version
 
     def publish(self, version: str, *, rollback: bool = False) -> dict[str, Any]:
@@ -612,9 +673,14 @@ class CatalogStore:
         if not safe_boundary(snapshot):
             raise ProtocolError('catalog switch requires a safe round boundary; staged version retained')
         if not rollback:
+            # Only a source touched since this release scanned it can differ from
+            # what it recorded; everything else is checked for existence alone.
+            since = self.scanned_since(version)
             for relative, digest in release['source_manifest'].items():
                 path = self.policy.parent / relative
-                if not path.exists() or file_sha256(path) != digest:
+                if not path.is_file():
+                    raise ProtocolError('catalog sources changed after build; rebuild before publishing')
+                if path.stat().st_mtime_ns >= since and source_digest(path, digest) != digest:
                     raise ProtocolError('catalog sources changed after build; rebuild before publishing')
         old = read_json(self.root / 'CURRENT.json', {})
         pointer = {'version': version, 'previous_version': old.get('version'), 'published_at': utc_now(), 'rollback': rollback}

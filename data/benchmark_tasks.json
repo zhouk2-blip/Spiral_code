@@ -3,11 +3,41 @@
   "suite": "POLI/PMO Hard-Five Benchmark",
   "description": "Five independent scalar molecular-optimization tasks. One optimizer implementation is restarted from clean state for each task. Seeds, oracle feedback batch, and wall-clock allowances are campaign stage policy and arrive on the evaluator command line; the values here are the defaults the profile overrides.",
   "tasks": [
-    {"slug": "zaleplon_mpo", "family": "guacamol", "direction": "maximize"},
-    {"slug": "deco_hop", "family": "guacamol", "direction": "maximize"},
-    {"slug": "drd2_docking", "family": "pmo_extension", "direction": "maximize"},
-    {"slug": "median_2", "family": "guacamol", "direction": "maximize"},
-    {"slug": "sitagliptin_mpo", "family": "guacamol", "direction": "maximize"}
+    {
+      "slug": "zaleplon_mpo",
+      "family": "guacamol",
+      "direction": "maximize",
+      "aliases": [
+        "zaleplon"
+      ]
+    },
+    {
+      "slug": "deco_hop",
+      "family": "guacamol",
+      "direction": "maximize"
+    },
+    {
+      "slug": "drd2_docking",
+      "family": "pmo_extension",
+      "direction": "maximize",
+      "aliases": [
+        "drd2",
+        "docking"
+      ]
+    },
+    {
+      "slug": "median_2",
+      "family": "guacamol",
+      "direction": "maximize"
+    },
+    {
+      "slug": "sitagliptin_mpo",
+      "family": "guacamol",
+      "direction": "maximize",
+      "aliases": [
+        "sitagliptin"
+      ]
+    }
   ],
   "evaluation_budget": 300,
   "initial_evaluations": 10,

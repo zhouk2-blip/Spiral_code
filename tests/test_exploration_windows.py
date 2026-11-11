@@ -184,26 +184,27 @@ class ExplorationWindowTest(unittest.TestCase):
         position['continuation']['mechanism_change'] = fixtures.mechanism_change('obstacle_intervention', parent)
         campaign.plan(self.snapshot, self.view, policy)
 
-    def test_numbers_are_retuned_once_per_parent_and_never_after_a_retune(self):
+    def test_a_knowledge_basis_travels_from_the_position_to_its_ticket(self):
+        policy = self.policy([self.anchor])
+        basis = {'node_ids': ['m-one'], 'how_used': 'Fuses the tree batch rule with the Anchor proposal step.'}
+        policy['portfolio'][0]['knowledge_basis'] = basis
+        self.assertEqual(campaign.plan(self.snapshot, self.view, policy)['tickets'][0]['knowledge_basis'], basis)
+
+    def test_a_numeric_retune_is_not_a_research_position(self):
         parent = self.batch()[0]['node_id']
-        retune = self.policy([parent, parent])
-        for position in retune['portfolio']:
-            position['continuation'] = self.continuation(parent, 'parameter_adjustment')
-        with self.assertRaisesRegex(campaign.CampaignError, 'already had its numeric retune'):
-            campaign.plan(self.snapshot, self.view, retune)
-        retune['portfolio'].pop()
-        first = self.batch(retune)[0]['node_id']
-        self.view['nodes'][first]['research_intent'] = {'continuation': self.continuation(parent, 'parameter_adjustment')}
-        # A second retune of the same Parent, after its result, is refused...
-        with self.assertRaisesRegex(campaign.CampaignError, 'already had its numeric retune'):
-            campaign.plan(self.snapshot, self.view, retune)
-        # ...and so is a retune of the retune.
-        again = self.policy([first])
-        again['portfolio'][0]['continuation'] = self.continuation(first, 'parameter_adjustment')
-        with self.assertRaisesRegex(campaign.CampaignError, 'retune may not follow a retune'):
-            campaign.plan(self.snapshot, self.view, again)
-        # A mechanism-level change on either node remains open.
-        again['portfolio'][0]['continuation'] = self.continuation(first, 'different_mechanism')
+        # Refused on any Parent, the Anchor included, even as the first retune.
+        for target in (parent, self.anchor):
+            retune = self.policy([target])
+            retune['portfolio'][0]['continuation'] = self.continuation(target, 'parameter_adjustment')
+            with self.subTest(parent=target), self.assertRaisesRegex(campaign.CampaignError,
+                                                                     'not a research experiment'):
+                campaign.plan(self.snapshot, self.view, retune)
+        # A historical retune stays readable, and its node may still be a Parent
+        # through a mechanism-level change.
+        self.view['nodes'][parent]['research_intent'] = {
+            'continuation': self.continuation(self.anchor, 'parameter_adjustment')}
+        again = self.policy([parent])
+        again['portfolio'][0]['continuation'] = self.continuation(parent, 'different_mechanism')
         campaign.plan(self.snapshot, self.view, again)
 
     def test_the_kind_says_what_an_experiment_is_and_a_round_may_be_all_improve(self):

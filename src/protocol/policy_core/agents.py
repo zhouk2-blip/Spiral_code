@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from . import literature, molecules
+from . import anonymity, literature, molecules
 from .catalog import LAYERS, check_search_source
 from .campaign import validate_anchor_decision
 from .exploration import check_end_decision
@@ -34,7 +34,6 @@ ROLE_PAYLOADS: dict[str, str] = {
     "improve": "research_intent",
     "debug": "research_intent",
     "analyze": "analysis_report",
-    "molecular": "molecular_report",
     "blueprint": "layer_blueprint",
     "curate": "curate_report",
     "search_policy": "search_policy",
@@ -94,10 +93,15 @@ class FileAdapter:
         return decision
 
 
+#: Curate request modes that answer with another payload than ``curate_report``.
+CURATE_MODES = {'historical_review': 'catalog_review', 'node': 'knowledge_curation'}
+
+
 def payload_kind(role: str, context: Mapping[str, Any]) -> str:
-    """Curate's historical_review mode answers with a catalog review; every other request with its role's payload."""
-    if role == 'curate' and context.get('mode') == 'historical_review':
-        return 'catalog_review'
+    """Curate's historical_review mode answers with a catalog review and its node mode with a
+    knowledge curation; every other request with its role's payload."""
+    if role == 'curate' and context.get('mode') in CURATE_MODES:
+        return CURATE_MODES[context['mode']]
     return ROLE_PAYLOADS[role]
 
 
@@ -139,6 +143,9 @@ def validate(
     payload = validate_payload(kind, dict(decision), label=f"{role} decision")
     if sources_root is not None:
         _check_cited_sources(kind, payload, sources_root)
+    if kind == 'knowledge_curation':
+        _check_knowledge_curation(payload, context)
+        return payload
     if kind != ROLE_PAYLOADS[role]:
         _check_historical_review(payload, context)
         return payload
@@ -147,7 +154,6 @@ def validate(
         "draft": _check_intent,
         "debug": _check_intent,
         "analyze": _check_analysis,
-        "molecular": _check_molecular,
         "blueprint": _check_blueprint,
         "curate": _check_curate,
         "search_policy": _check_search_policy,
@@ -282,7 +288,8 @@ def _check_intent(payload: Mapping[str, Any], context: Mapping[str, Any]) -> Non
     with reraise_as(AgentContractError):
         if review:
             literature.check_review(review, context, _known_nodes(context))
-        if context.get('continuation') and payload.get('continuation') != context['continuation']:
+        labels = anonymity.labels((context.get('evaluation_conditions') or {}).get('task_ids') or [])
+        if context.get('continuation') and not anonymity.same(payload.get('continuation'), context['continuation'], labels):
             raise AgentContractError('intent must preserve the frozen continuation')
     signature = str(payload.get("mechanism_signature") or "").strip()
     if not signature:
@@ -423,81 +430,6 @@ def _check_analysis(payload: Mapping[str, Any], context: Mapping[str, Any]) -> N
         )
 
 
-def _check_molecular(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:
-    """Hold the molecular assessment to the molecules it was actually shown.
-
-    Two rules. Every quoted molecule must appear in the digest, so the prose is
-    checkable against something. And transferable guidance may not name a
-    benchmark objective, because the optimizer it feeds is task-agnostic by
-    contract: a gap phrased as a task-specific answer cannot legally be acted on.
-    """
-    expected = context.get("node_id")
-    if expected is not None and payload["node_id"] != expected:
-        raise AgentContractError(
-            f"molecular assessment names node {payload['node_id']}, but this ticket "
-            f"produced {expected}"
-        )
-    digest = context.get("molecular_digest") or {}
-    known_tasks = molecules.digest_tasks(digest)
-    if 'molecular_digest' in context:
-        named = {str(item["task"]) for item in payload["per_task"]}
-        unknown = sorted(named - known_tasks)
-        if unknown:
-            raise AgentContractError(
-                f"molecular assessment describes tasks {unknown} that the digest does "
-                "not cover"
-            )
-        quoted = molecules.citable_smiles(digest)
-        invented = sorted(
-            {
-                str(smiles)
-                for item in payload["per_task"]
-                for smiles in item["cited_smiles"]
-            }
-            - quoted
-        )
-        # The trusted request, never the response, grants these search-only
-        # trajectory paths. Check uncommon citations lazily instead of inlining
-        # entire trajectories in every Molecular request.
-        if invented:
-            needed = set(invented)
-            for filename in context.get('citation_trajectory_paths', []):
-                path = Path(filename)
-                if not path.is_file():
-                    continue
-                with path.open(encoding='utf-8') as handle:
-                    for line in handle:
-                        try:
-                            row = json.loads(line)
-                        except json.JSONDecodeError:
-                            continue
-                        if isinstance(row, dict):
-                            needed.discard(str(row.get('smiles') or ''))
-                        if not needed:
-                            break
-                if not needed:
-                    break
-            invented = sorted(needed)
-        if invented:
-            raise AgentContractError(
-                f"molecular assessment quotes molecules {invented[:4]} that appear in no "
-                "trajectory it was shown; cite only the digest or indexed search trajectories"
-            )
-    slugs = sorted(known_tasks or set(context.get("task_ids") or []))
-    if not slugs:
-        return
-    pattern = re.compile("|".join(re.escape(slug) for slug in slugs), re.IGNORECASE)
-    for gap in payload["transferable_gaps"]:
-        text = " ".join(str(gap[key]) for key in ("gap", "evidence", "generator_implication"))
-        hit = pattern.search(text)
-        if hit:
-            raise AgentContractError(
-                f"transferable gap names the benchmark objective {hit.group(0)!r}; the "
-                "optimizer is task-agnostic by contract, so guidance it may act on must "
-                "describe the generator's chemistry, not one objective's answer"
-            )
-
-
 def _check_blueprint(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:
     lineage_id = context.get("lineage_id")
     if lineage_id and payload["lineage_id"] != lineage_id:
@@ -521,6 +453,20 @@ def _check_historical_review(payload: Mapping[str, Any], context: Mapping[str, A
     known = _known_nodes(context)
     if known and {revision['node_id'] for revision in payload.get('revisions', [])} - known:
         raise AgentContractError('historical review revises unknown nodes')
+
+
+def _check_knowledge_curation(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:
+    """A recorded node carries its tree patch, a skipped one none; findings cite this campaign's nodes.
+
+    The patch's structure is checked when trusted code appends it to the tree.
+    """
+    if payload['tree_decision'] == 'recorded' and not payload.get('patch'):
+        raise AgentContractError('a recorded node carries the tree patch that records it')
+    if payload['tree_decision'] == 'skipped' and payload.get('patch'):
+        raise AgentContractError('a skipped node writes nothing to the tree; drop the patch or record it')
+    known = set(context.get('known_experiment_node_ids') or [])
+    if any(set(finding['source_node_ids']) - known for finding in payload.get('findings', [])):
+        raise AgentContractError('a Curate finding cites an unknown experiment node')
 
 
 def _check_curate(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:

@@ -77,6 +77,12 @@ commitment; return a rejection to the same role under the same work id.
 - `kind: slot`: run `commands` for `slot` (`setup`, `smoke`, one `seed`, or
   `finalize`) and wait until `done_when`. A seed run continues in the background;
   until its receipt exists advance reports it under `waiting`.
+- `kind: agent` with `step: knowledge` (`role: curate`, `mode: node`): in a
+  campaign with a knowledge tree, curate one recorded research node into the
+  shared tree. It is issued as soon as the node's ticket is recorded, while other
+  slots still run, and holds no slot. Write the `knowledge_curation` to
+  `response_path`; a refusal comes back under the same `id` with `rejection`, and
+  a conflict with another writer names a fresh attempt in its paths.
 - `kind: slot` with `step: heldout`: run `commands` (one held-out seed of
   `node_id`) concurrently with the other held-out items. These come only at a
   closed round in Research in Depth, as described under Held-out evaluation.
@@ -151,8 +157,9 @@ This is what advance runs, step by step. Use the individual commands only for
 compatibility and debugging.
 
 ```text
-plan  ..  next --slot N  ..  slot_setup  ..  subagent  ..  slot_run per seed
-      ..  molecular       ..  analyze     ..  slot_finalize (record)  ..  close-round
+plan  ..  next --slot N  ..  slot_setup  ..  subagent  ..  slot_run --smoke
+      ..  slot_seeds (every seed, slots independent)  ..  analyze
+      ..  slot_finalize (record)                      ..  close-round
 ```
 
 ### 1. Plan
@@ -179,11 +186,16 @@ file, and none of those values may be recomputed.
 
 `bash server/slot_setup.sh N RUN_TAG`
 
-This creates a detached worktree from the current framework, copies the ticket's
-Parent source from its finalized server archive, and installs that node's
-environment lock. It reserves no hardware and does not require the historical
-Parent GitHub branch. A Blueprint ticket reads the archived Parent directly;
-setup creates no worktree or environment for it.
+This creates a detached worktree from the current framework and copies the
+ticket's Parent source from its finalized server archive, then returns: the slot
+state exists and research agents may start on the source. The node's environment
+lock installs in the background (`server/slot_environment.sh`), recording its
+progress in `.slots/slot-N.env` and each timed step in `.slots/slot-N.env.log`.
+Only smoke waits for it; advance reports a failed or vanished install as blocked.
+Change dependencies only after the install reads `ready`. Setup reserves no
+hardware and does not require the historical Parent GitHub branch. A Blueprint
+ticket reads the archived Parent directly; setup creates no worktree or
+environment for it.
 
 ### 4. Write the brief, then run the research subagent
 
@@ -210,6 +222,7 @@ Dispatch by ticket kind.
 | --- | --- | --- |
 | `draft` | `idea`, then `draft plan`, then `draft apply` | `bind-idea`, then `bind-intent`, then `bind-implementation` |
 | `improve` | `improve plan`, then `improve apply` | `bind-intent`, then `bind-implementation` |
+| `improve` or `ablation` with `single_phase` (Research in Depth) | `improve implement` | `bind-implement` |
 | `ablation` | `improve plan` scoped to removal, then `improve apply` | `bind-intent`, then `bind-implementation` |
 | `recovery` | `debug plan`, then `debug apply` | `bind-intent`, then `bind-implementation` |
 | `blueprint` | `blueprint` | `bind-blueprint` |
@@ -258,44 +271,51 @@ An unfinished Blueprint marker prevents another task from claiming the slot.
 
 ### 5. Smoke, then evaluate every seed
 
-Run `server/slot_run.sh N RUN_TAG SEED --smoke` once, then for each seed in the
-ticket run `server/slot_run.sh N RUN_TAG SEED`. It records the seed's exit
-receipt itself when the evaluation process ends.
+Run `server/slot_run.sh N RUN_TAG SEED --smoke` once per slot. It runs in the
+foreground. The first smoke validates the real CUDA and Candidate-to-Evaluator
+path; the slot state reads `smoke_running`, then `smoke_passed` or
+`smoke_failed`. Binding an implementation record resets it to `implemented`, so
+a revised record is smoke-tested again.
 
-The first smoke validates the real CUDA and Candidate-to-Evaluator path; the
-slot state reads `smoke_running`, then `smoke_passed` or `smoke_failed`. Binding
-an implementation record resets it to `implemented`, so a revised record is
-smoke-tested again. Seeds run one at a time on the slot; the slot belongs to
-this ticket until it is recorded.
+Then drive the formal seeds with:
 
-### 6. Molecular assessment
+`bash server/slot_seeds.sh RUN_TAG`
 
-Both post-run roles need every seed finished first. Run this one before
-`analyze`, so the finding can speak about the chemistry as well as the mechanism:
+A formal `slot_run.sh` launches its seed and returns at once, persisting the
+receipt itself when the run ends, so a seed finishes when its `execution.json`
+appears. The driver watches those receipts and calls `advance` again the moment
+any one lands, which starts that slot's next seed while the others are still
+running. Seeds still run one at a time on a slot, and the slot belongs to this
+ticket until it is recorded; what the driver avoids is making the slots wait for
+each other, which the protocol never asked for. It decides nothing - it runs the
+commands `advance` hands it - and stops at the first step that is not a seed, so
+setup, smoke and finalize stay here.
 
-`python3 src/protocol/graph_policy.py brief --run-tag RUN_TAG --slot N --role molecular`
+Driving the seeds in lockstep instead costs real time: in SPIRAL2 round 80 the
+four slots ran their three seeds as three waves, and the block took 64.6 minutes
+against 42.3 minutes of the slowest slot's own work.
 
-Run the `molecular` subagent once per node. It reads the per-task trajectories,
-describes what the generated molecules are, and names the chemistry they lack.
-Its `transferable_gaps` are task-agnostic by contract, because the optimizer
-they eventually reach never learns which objective it is optimizing.
+`scripts/slot_parse.sh N RUN_TAG SEED EXIT_CODE` re-persists one seed's receipt
+by hand, for a run whose own parse did not finish. It is recovery, not a step.
 
-Write its JSON to the absolute `response_path` in the Molecular brief. The role is skipped for a
-ticket whose seeds all failed, since there are no molecules to read.
+### 6. Analyze
 
-### 7. Analyze
-
-Write the analyze brief after the molecular report exists, so the brief carries
-it:
+The one post-run role, and it needs every seed finished first:
 
 `python3 src/protocol/graph_policy.py brief --run-tag RUN_TAG --slot N --role analyze`
+
+Its brief carries `context.objective_response`: per task, how far the objective
+separated the molecules this node generated, derived by trusted code from the
+trajectories. There is no second agent reading the chemistry. A score delta over
+a set the objective did not separate is not evidence about the mechanism that
+produced it, and these readings are what make that checkable.
 
 Run the `analyze` subagent once per node, across all of its seeds. It measures
 every pre-registered activation observable and returns `mechanism_result`. It
 also writes `finding_summary`, the human-readable finding the dashboard shows.
 It never decides eligibility.
 
-### 8. Record
+### 7. Record
 
 Write the Analyze JSON to its brief's absolute `response_path`, then run
 `server/slot_finalize.sh N RUN_TAG`.
@@ -312,7 +332,7 @@ calls `graph_policy.py record`, releases the Execution Slot, and removes the
 worktree. A durable publication job then exports and pushes the complete node
 branch; upload retries use the archive without evaluation.
 
-### 9. Close the round
+### 8. Close the round
 
 `python3 src/protocol/graph_policy.py close-round --run-tag RUN_TAG`
 
@@ -324,6 +344,14 @@ request-and-response handshake as `plan`. The selector also receives the current
 Curate report while retaining the round's catalog pin. Research-in-Depth batch
 close dispatches Curate but not the Anchor Selector. The close result reports
 any pending historical review; a subsequent plan resumes it before new work.
+
+A campaign with a knowledge tree (`runs/RUN_TAG/policy/knowledge/settings.json`)
+dispatches no round-level Curate and no historical review. Each recorded research
+node was already curated into the tree in node mode, and the round closes only
+after all of them were; its report is assembled from their campaign findings. The
+catalog remains the campaign's internal evidence index: it is still built at the
+close, from Analyze and the ledger, and reads only sources modified since the last
+build. Each plan pins the tree sequence it read beside the catalog version.
 
 Research in Depth uses exploration windows of at most 20 registered improve/ablation
 nodes across all descendants. **Round capacity:** each ordinary round must fill
@@ -396,7 +424,7 @@ epoch.
 
 After a human stops the stage and nominates a node, plan emits one replication
 ticket over the hidden Confirmation Seeds without asking any research agent, and
-no Molecular or Analyze request reads its results. When it is recorded and the
+no Analyze request reads its results. When it is recorded and the
 round closes, the campaign locks and advance publishes the reliability report
 (`graph_policy.py confirm --run-tag RUN_TAG` by hand). No further ticket can be created. A failed
 confirmation requires a new campaign with a fresh hidden seed set.

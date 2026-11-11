@@ -105,6 +105,10 @@ def record_ready(worktree: Path) -> None:
 def sync_node(repo: Path, worktree: Path, run_tag: str, *, addition: str | None = None,
               removal: str | None = None, offline: bool = False) -> None:
     worktree, staging, _, campaign = build_target(repo, worktree, run_tag)
+    marker = read_json(repo / ".slots" / f"{worktree.name}.env") or {}
+    if marker.get("status") == "installing":
+        raise ValueError("the node environment is still installing; change dependencies once "
+                         f".slots/{worktree.name}.env reads ready")
     uv = shutil.which("uv") or str(Path.home() / ".local/bin/uv")
     if not Path(uv).is_file():
         raise ValueError("uv is required")

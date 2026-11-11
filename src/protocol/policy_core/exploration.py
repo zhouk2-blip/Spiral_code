@@ -240,7 +240,8 @@ def check_continuation(position, anchor, view, epoch):
     _check_mechanism_change(position, parent, view, continuation.get('mechanism_change'))
 
 
-#: A numeric retune, and the relations that keep testing the Parent's own mechanism.
+#: A numeric retune (historical records only; new positions refuse it), and the
+#: relations that keep testing the Parent's own mechanism.
 RETUNE = 'parameter_adjustment'
 SAME_MECHANISM = {'extends_parent_mechanism', RETUNE}
 
@@ -280,9 +281,6 @@ def _check_mechanism_change(position, parent, view, change):
         if relation == 'different_mechanism' and tested and targets and targets <= tested:
             raise ProtocolError(f'this position targets only mechanism identities {sorted(targets)} that refuted '
                                 f'Parent {identity} already tested; a new name does not make a different mechanism')
-    if relation == RETUNE and _relation(parent) == RETUNE:
-        raise ProtocolError(f'Parent {identity} was itself a numeric retune; a retune may not follow a retune. '
-                            'Change the mechanism or intervene on an observed obstacle')
 
 
 def parent_record(node):
@@ -298,26 +296,18 @@ def parent_record(node):
             'continuation_relation': _relation(node)}
 
 
-def check_retunes(portfolio, snapshot, view):
-    """A Parent gets one numeric retune; another must change the mechanism or address an obstacle."""
-    earlier = {}
-    for identity, node in view['nodes'].items():
-        if _relation(node) == RETUNE and node.get('parent_id'):
-            earlier.setdefault(node['parent_id'], identity)
-    for identity, ticket in snapshot.get('tickets', {}).items():
-        relation = ((ticket.get('continuation') or {}).get('mechanism_change') or {}).get('relation')
-        if (relation == RETUNE and ticket.get('parent_node_id')
-                and not (ticket.get('status') == 'cancelled' and not ticket.get('execution_started'))):
-            earlier.setdefault(ticket['parent_node_id'], identity)
+def refuse_retunes(portfolio):
+    """A numeric retune is not a research position, on any Parent.
+
+    Research in Depth plans algorithmic or structural changes. A historical node
+    that registered ``parameter_adjustment`` stays readable and may still be a
+    Parent through a mechanism-level change.
+    """
     for index, position in enumerate(portfolio, 1):
         relation = ((position.get('continuation') or {}).get('mechanism_change') or {}).get('relation')
-        if relation != RETUNE:
-            continue
-        parent = position['parent_node_id']
-        if parent in earlier:
-            raise ProtocolError(f'portfolio position {index}: Parent {parent} already had its numeric retune '
-                                f'({earlier[parent]}); retuning numbers again after a result is score-chasing')
-        earlier[parent] = f'portfolio position {index}'
+        if relation == RETUNE:
+            raise ProtocolError(f'portfolio position {index} declares {RETUNE}: a numeric retune is not a research '
+                                'experiment. Plan an algorithmic or structural change to its Parent instead')
 
 
 def contribution_probe(position):

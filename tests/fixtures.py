@@ -180,30 +180,6 @@ def analysis(node_id: str, *, result: str = "confirmed", observables: Sequence[s
 CITABLE_SMILES = ("Clc1cc(N2CCNCC2)c2cc1-2", "CCC(C)(C)Br", "C=CC=C=NC(CC)=C(NO)C")
 
 
-def molecular_digest(task: str = "drd2_docking") -> dict[str, Any]:
-    return {
-        "tasks": [
-            {
-                "task": task,
-                "seeds": ["0"],
-                "molecules_read": 3,
-                "best_molecules": [
-                    {"smiles": CITABLE_SMILES[0], "score": 0.04, "evaluation": 93}
-                ],
-                "worst_molecules": [
-                    {"smiles": CITABLE_SMILES[2], "score": 0.001, "evaluation": 205}
-                ],
-                "final_molecules": [],
-                "initial_molecules": [
-                    {"smiles": CITABLE_SMILES[1], "score": 0.003, "evaluation": 1}
-                ],
-                "string_level_counters": {"ring_closure_rate": 0.29},
-            }
-        ],
-        "tasks_without_trajectories": [],
-    }
-
-
 def molecular_report(node_id: str, **overrides: Any) -> dict[str, Any]:
     report = {
         "node_id": node_id,

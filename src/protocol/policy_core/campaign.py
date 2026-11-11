@@ -987,7 +987,7 @@ def _depth_tickets(
         for position in admitted:
             exploration.check_continuation(position, lineage['anchor'], view, epoch['epoch'])
             exploration.check_ablation(position, view)
-        exploration.check_retunes(admitted, snapshot, view)
+        exploration.refuse_retunes(admitted)
         exploration.check_recoveries(admitted, snapshot, view)
         exploration.check_obstacles(admitted, window)
 
@@ -1018,8 +1018,8 @@ def _depth_tickets(
             )
         for key in ('goal_id', 'approach_id', 'question', 'rationale', 'mechanism_ids',
                     'source_node_ids', 'conditions', 'catalog_version', 'combination',
-                    'intervention_direction', 'parallel_rationale', 'literature_basis', 'continuation',
-                    'ablation_basis'):
+                    'intervention_direction', 'parallel_rationale', 'literature_basis', 'knowledge_basis',
+                    'continuation', 'ablation_basis'):
             if key in position:
                 ticket[key] = copy.deepcopy(position[key])
         if position.get('continuation') and node is not None:

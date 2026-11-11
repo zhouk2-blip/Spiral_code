@@ -87,9 +87,13 @@ Only `headline` is length-bound, because it is a one-line element. The body
 fields are as long as the result needs; the summary exists to be readable, not
 to be short.
 
-When the `molecular` role has assessed the same node, its report reaches Analyze
-as `context.molecular_assessment`. Use it where the chemistry explains the
-score, and do not restate its per-task detail.
+`context.objective_response` carries, per task, how far the objective separated
+the molecules this node generated: the scores more than one distinct molecule
+shares, the subset of those ties whose members differ only in which halogen sits
+where, and how many distinct graphs the best fifty hold. Trusted code derives all
+of it from the trajectories. Use it where the objective's own resolution bears on
+a claim - a score delta over a set the objective did not separate is not evidence
+about the mechanism that produced it - and state the figure you relied on.
 
 You interpret one node against its legal baseline. Cross-experiment synthesis,
 global classification, planning and Anchor selection belong to Curate, the Search
@@ -166,7 +170,9 @@ Return one `analysis_report` JSON object.
 When the intent's literature review has `basis: literature` or `mixed`, inspect
 every adoption separately: cite implementation and measured evidence showing
 whether its borrowed element actually operated, and explain how recorded
-deviations limit the inference. Put this audit in `implementation_receipt` and
+deviations limit the inference. When the intent has a `knowledge_basis`, audit the
+tree mechanism or insight it adapted the same way: did the reused or fused element
+actually operate in this code? Put this audit in `implementation_receipt` and
 the outcome in `finding_summary`. Audit the registered continuation's change,
 observable and falsifier, and its `mechanism_change`: is the Child's mechanism
 actually different from what the Parent tested, or a substantive intervention on
@@ -215,19 +221,27 @@ fields are as long as the result genuinely needs. Length is not the problem the
 summary solves; unreadability is. A long, clear paragraph is a good answer and a
 short, dense one is not.
 
-If `context.molecular_assessment` is present, the `molecular` role has already
-described the chemistry this node generated. Use it in `finding_summary.insights` where the
-chemistry explains the score, and do not restate its per-task detail.
+`context.objective_response` reports, per task, how far the objective separated
+what this node generated: the scores more than one distinct molecule shares, the
+subset of those ties whose members differ only in which halogen sits where, and
+how many distinct graphs the best fifty hold before and after identifying the
+halogens. Trusted code derives it from the trajectories, so the figures are
+checkable. Use it in `finding_summary.insights` where the objective's own
+resolution bears on the result, and quote the figure you relied on.
 
 ## Method diagnosis
 
 Beyond whether this node's mechanism moved its observables, say what the search
-trajectories and the molecular report show about the method itself. Look for the
-search behaviour that limits it, for example sustained local refinement of a few
-inherited scaffolds, scaffold collapse, late proposals that differ only by
-relabelling, or a surrogate whose ranking disagrees with the realized scores.
-Support a diagnosis with measured evidence from this node's trajectories, logs or
-molecular report, and name the kind of method that could remove the limitation
+trajectories and `context.objective_response` show about the method itself. Look
+for the search behaviour that limits it, for example sustained local refinement
+of a few inherited scaffolds, scaffold collapse, late proposals that differ only
+by relabelling, or a surrogate whose ranking disagrees with the realized scores.
+The readings measure three of those directly: `best_set.distinct_skeletons`
+against `best_set.distinct_halogen_identified` separates general scaffold
+repetition from relabelling, and `halogen_identified_tied_scores` says whether
+the objective rewarded the relabelling at all. Support a diagnosis with measured
+evidence from this node's trajectories, logs or readings, and name the kind of
+method that could remove the limitation
 (a different surrogate or ranking model, proposal operator or search scheme), not a
 parameter value. When the evidence does not support a diagnosis, say so plainly.
 Write it in `finding_summary.insights`, and in a claim's reasoning where it bears on
@@ -278,8 +292,9 @@ checkable qualitative criteria without inventing a universal threshold. Use
 same-node replication and a same-code profile baseline. For replication,
 `context.code_parent_comparison`, when present, separately compares the original
 code Parent. Replication and baseline are additional evaluations, not a new
-mechanism intervention. Read `context.molecular_report_path` for the complete
-Molecular report when its inline summary omits relevant details.
+mechanism intervention. Read the trajectories at
+`context.citation_trajectory_paths` when a diagnosis needs the molecules
+themselves rather than the objective-separation readings.
 An incomplete Parent panel does not become a complete comparison because the Child
 has three seeds. A timeout is not itself a mechanism refutation. A removal that
 improves scores can support negative contribution of the removed component under
@@ -314,7 +329,7 @@ These bind every role.
    a rejection, not a rounding error.
    A `sources` entry is a path to one file inside the run, relative to
    `runs/RUN_TAG/`, optionally with a `#fragment`. A directory is not evidence:
-   cite `nodes/N/seed-0/trajectories/deco_hop.jsonl`, each file you read, never
+   cite `nodes/N/seed-0/trajectories/<objective>.jsonl`, each file you read, never
    `nodes/N/seed-0/trajectories`. A path outside the run is rejected, and so is a
    file that does not exist.
    **Audit artifacts and pre-publication checks.** Create derived Search audits
@@ -339,10 +354,16 @@ These bind every role.
    Research in Depth also permits a declared whole-method replacement, including
    its necessary coordinated changes. The code Parent and lifetime investment
    stay fixed; the initial lineage method does not restrict scientific direction.
-4. **A Round Injection is advisory for one round.** Record `used`,
+4. **Objectives may be anonymous to design roles.** When the campaign sets
+   `anonymize_objectives`, idea, draft, improve, debug and Search Policy read
+   requests that name Objectives `objective-A` to `objective-E` and show node
+   artifacts as views under `policy/views/`. They read and cite the views and never
+   open the raw evaluation files or the benchmark definitions. Analyze, Curate and
+   the Anchor Selector read real names. See `src/tool/ticket_roles.md`.
+5. **A Round Injection is advisory for one round.** Record `used`,
    `partially_used`, or `not_used` with a reason. It never reserves a ticket and
    never replaces an Anchor.
-5. **Write JSON only.** One object, no Markdown fence, no commentary.
+6. **Write JSON only.** One object, no Markdown fence, no commentary.
 
 ### With a published research catalog
 

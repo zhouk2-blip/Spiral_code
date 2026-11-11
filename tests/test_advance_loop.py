@@ -89,13 +89,8 @@ class Operator:
                     'first_improvement_direction': 'calibrate the surrogate variance first'}
         if role == 'blueprint':
             return fixtures.blueprint(ticket['lineage_id'])
-        if role in {'molecular', 'analyze'}:
+        if role == 'analyze':
             node_id = context['node_id']
-            if role == 'molecular':
-                tasks = context['molecular_digest']['tasks'][:5]
-                return fixtures.molecular_report(node_id, per_task=[{
-                    **fixtures.molecular_report(node_id)['per_task'][0], 'task': task['task'],
-                    'cited_smiles': [task['best_molecules'][0]['smiles']]} for task in tasks])
             intent = ticket.get('research_intent') or context.get('parent_intent') or {}
             observables = tuple(o['name'] for o in intent.get('activation_observables', [])) or ('acquisition_entropy',)
             failed = item['ticket_id'] in self.failed_tickets()
@@ -122,13 +117,23 @@ class Operator:
                 intent['catalog_selection'] = self.catalog_selection(ticket)
             intent['parallel_rationale'] = 'Each lineage tests its own bound method in parallel.'
             return intent
+        if phase == 'implement':
+            # One request: the plan's intent, implemented at once; trusted code fills the record's identity.
+            intent = self.ticket_answer({**item, 'phase': 'plan'}, brief)
+            record = self.implementation(item, ticket, intent)
+            for key in ('ticket_id', 'intent_hash'):
+                record.pop(key)
+            return {'research_intent': intent, 'implementation_record': record}
+        return self.implementation(item, ticket, ticket['research_intent'])
+
+    def implementation(self, item, ticket, intent):
         # apply: change the Candidate, then describe exactly that change.
         worktree = self.paths.repo / '.worktrees' / f"slot-{item['slot']}"
         self.serial += 1
-        observables = [o['name'] for o in ticket['research_intent']['activation_observables']]
+        observables = [o['name'] for o in intent['activation_observables']]
         with (worktree / 'optimize.py').open('a') as handle:
             handle.write(f'\ndef intervention_{self.serial}(batch):\n    return entropy(batch)\n')
-        return {'ticket_id': ticket['ticket_id'], 'intent_hash': canonical_hash(ticket['research_intent']),
+        return {'ticket_id': ticket['ticket_id'], 'intent_hash': canonical_hash(ticket.get('research_intent')),
                 'status': 'implemented',
                 'changes': [{'path': 'optimize.py', 'locator': f'def intervention_{self.serial}',
                              'summary': 'Adds the batch signal the bound intent registered.'}],
@@ -446,6 +451,183 @@ class AdvanceLoopTest(unittest.TestCase):
         self.assertEqual(h.paths.snapshot.read_bytes(), before)
 
     # -- 3. interruptions, repetition and concurrency ------------------------------
+
+    def test_a_knowledge_tree_round_curates_each_node_before_it_closes(self):
+        from src.protocol.policy_core import knowledge_campaign
+        from tests.test_knowledge_tree import SCENARIO
+        h = self.campaign(managed=True)
+        write_json(h.paths.root / 'knowledge/settings.json', {'tree': 'knowledge/shared', 'scenario_id': SCENARIO['scenario_id'],
+                                                              'read_foreign': True, 'write': True})
+        knowledge_campaign.tree(h.paths.root).register_scenario(SCENARIO)
+        operator = Operator(h)
+        curated = []
+
+        def answer(item):
+            request = read_json(Path(item['request_path']))
+            if item['role'] == 'curate':
+                self.assertEqual(request['context'].get('mode'), 'node', 'no round-level Curate in a tree campaign')
+                context = request['context']
+                node_id = context['node']['node_id']
+                if not curated:
+                    response = {'tree_decision': 'recorded', 'reason': 'A new generative paradigm for the tree.',
+                                'patch': {'reason': 'Record the first lineage root.', 'ops': [
+                                    {'op': 'node.create', 'node': {'id': 'f-generation', 'parent': None,
+                                                                   'name': 'Generative paradigms',
+                                                                   'principle': 'How new molecules are proposed.'}},
+                                    {'op': 'insight.add', 'insight': {
+                                        'id': 'i-first-paradigm', 'node': 'f-generation',
+                                        'statement': 'A latent generative paradigm ran end to end.',
+                                        'polarity': 'open', 'situation': 'Starting a lineage from scratch.',
+                                        'scenario': context['scenario_id'],
+                                        'support': {'campaign': context['campaign'], 'round': context['round'],
+                                                    'node_ids': [node_id]}}}]},
+                                'findings': [{'kind': 'open_question', 'content': 'Which paradigm transfers best?',
+                                              'source_node_ids': [node_id], 'conditions': ['fixture'], 'status': 'open'}]}
+                else:
+                    response = {'tree_decision': 'skipped', 'reason': 'Repeats a paradigm the tree already holds.'}
+                curated.append(item['ticket_id'])
+                write_json(Path(item['response_path']), response)
+                return
+            Operator.answer(operator, item)
+
+        operator.answer = answer
+        # A tree campaign's internal catalog needs no identity selection from improve or draft.
+        real_ticket_answer = operator.ticket_answer
+
+        def without_selection(item, brief):
+            answer = real_ticket_answer(item, brief)
+            if isinstance(answer, dict):
+                answer.pop('catalog_selection', None)
+            return answer
+
+        operator.ticket_answer = without_selection
+        closed = operator.drive_until(lambda result: events(h.paths, 'round_evidence_closed')
+                                      or events(h.paths, 'round_closed'))
+        snapshot = gp.load_snapshot(h.paths)
+        # The close may already have planned round 2; the recorded round-1 tickets are in the event log.
+        research = sorted({e['detail']['ticket_id'] for e in events(h.paths, 'ticket_recorded')
+                           if e['detail']['ticket_id'].startswith('r0001-') and e['detail'].get('node_id')})
+        self.assertTrue(research)
+        self.assertEqual(sorted(curated), research, 'each research node curated once')
+        closed_at = (events(h.paths, 'round_evidence_closed') or events(h.paths, 'round_closed'))[0]['at']
+        for ticket_id in research:
+            record = knowledge_campaign.record(h.paths.root, ticket_id)
+            self.assertEqual(record['status'], 'accepted')
+            self.assertLess(record['accepted_at'], closed_at, 'the round closed after every node was curated')
+        performed = [step['step'] for result in operator.history for step in result['performed']]
+        self.assertEqual(performed.count('curate_node'), len(research))
+        self.assertFalse([p for p in (h.paths.root / 'requests').glob('curate-*.json') if 'curate-node-' not in p.name],
+                         'no round-level Curate request was written')
+        tree = knowledge_campaign.tree(h.paths.root).view()
+        self.assertIn('i-first-paradigm', tree['insights'])
+        self.assertEqual(knowledge_campaign.pinned(h.paths.root, 1), 0, 'round 1 planned against an empty tree')
+        # The round's campaign findings still reach the internal catalog for Search Policy.
+        handoffs = reviews.CatalogStore(h.paths.root).current()['handoffs']
+        self.assertTrue(any(item.get('content') == 'Which paradigm transfers best?' for item in handoffs.values()))
+        self.assertTrue(closed)
+
+    def test_design_roles_read_labelled_objectives_and_the_round_still_closes(self):
+        import re
+        from src.protocol.policy_core import anonymity
+        h = self.campaign(managed=True)
+        write_json(h.paths.root / 'catalog/settings.json', {'anonymize_objectives': True})
+        operator = Operator(h)
+        operator.drive_until(lambda result: events(h.paths, 'round_evidence_closed') or events(h.paths, 'round_closed'))
+        names = re.compile('|'.join(fixtures.TASKS))
+        design = [p for p in (h.paths.root / 'requests').glob('r0001-*.json')
+                  if read_json(p).get('role') in anonymity.DESIGN_ROLES]
+        analysis = [p for p in (h.paths.root / 'requests').glob('r0001-*.json') if read_json(p).get('role') == 'analyze']
+        self.assertTrue(design and analysis)
+        for path in design:
+            self.assertIsNone(names.search(path.read_text()), f'{path.name} names an Objective')
+        self.assertTrue(any(names.search(path.read_text()) for path in analysis), 'Analyze keeps the real names')
+        # Discovery roots have no Parent artifacts; any view written carries labels only.
+        views = h.paths.root / 'views'
+        self.assertFalse(views.is_dir() and any(names.search(p.name) for p in views.rglob('*')))
+
+    def test_a_single_phase_depth_ticket_is_planned_and_implemented_in_one_request(self):
+        h = self.campaign(managed=True)
+        operator = Operator(h)
+        gate = operator.drive({'human'})
+        action = h.repo / 'human.json'
+        write_json(action, {'action': 'select_lineage', 'selected_lineage': Path(gate['human']['dossiers'][0]).stem,
+                            'selection_rationale': 'fixture choice'})
+        gp.human_command(h.paths, action)
+        write_json(h.paths.root / 'catalog/settings.json', {'single_phase_implement': True,
+                                                            'compact_planning_context': True})
+        first = operator.drive_until(lambda result: any(i.get('phase') == 'implement' for i in result['work']))
+        # Planning read every experiment as a status row.
+        planned = [read_json(p)['context'] for p in (h.paths.root / 'requests').glob('search_policy-*.json')]
+        rows = [row for context in planned for row in (context.get('research_state') or {}).get('experiments', {}).values()]
+        self.assertTrue(rows)
+        self.assertTrue(all(set(row) <= {'status', 'node_id', 'goal_revision', 'goal_id', 'approach_id',
+                                         'parent_node_id', 'question'} for row in rows))
+        item = next(i for i in first['work'] if i.get('phase') == 'implement')
+        brief = read_json(Path(item['request_path']))
+        self.assertEqual(brief['payload_kind'], 'implement_response')
+        self.assertTrue(item['response_path'].endswith('-improve-implement.json'))
+        # A focused brief: no pending intents to reconcile, the Parent whole, other nodes compact.
+        context, ticket = brief['context'], brief['ticket']
+        self.assertEqual(context['pending_intents'], [])
+        for node_id, summary in context['evidence_view']['nodes'].items():
+            compact = summary.get('detail_note', '').startswith('Compact:')
+            self.assertEqual(compact, node_id not in {ticket['parent_node_id'],
+                                                      gp.load_snapshot(h.paths)['lineages'][ticket['lineage_id']]['anchor']})
+        self.assertLessEqual(len(context['handoff']), 8)
+        ticket_id = item['ticket_id']
+        operator.drive_until(lambda result: any(e['detail']['ticket_id'] == ticket_id
+                                                for e in events(h.paths, 'ticket_recorded')))
+        requests = h.paths.root / 'requests'
+        self.assertFalse(list(requests.glob(f'{ticket_id}-improve-plan-*.json')), 'no separate plan request')
+        self.assertFalse(list(requests.glob(f'{ticket_id}-improve-apply-*.json')), 'no separate apply request')
+        for name in ('intent_bound', 'implementation_recorded'):
+            self.assertEqual(sum(e['detail']['ticket_id'] == ticket_id for e in events(h.paths, name)), 1, name)
+        self.assertTrue((h.paths.root / 'implement_bindings' / f'{ticket_id}.json').is_file())
+        performed = [(step['step'], step['target']) for result in operator.history for step in result['performed']]
+        self.assertIn(('bind', f'{ticket_id}:improve:implement'), performed)
+
+    def test_smoke_waits_for_a_background_environment_install_and_reports_a_failed_one(self):
+        import os
+        h = self.campaign()
+        operator = Operator(h)
+        due = operator.drive_until(lambda result: any(i.get('step') == 'smoke' for i in result['work']))
+        smoke = next(i for i in due['work'] if i.get('step') == 'smoke')
+        marker = h.paths.slots / f"slot-{smoke['slot']}.env"
+        write_json(marker, {'status': 'installing', 'pid': os.getpid()})
+        installing = operator.advance()
+        self.assertNotIn(smoke['id'], [i['id'] for i in installing['work']])
+        [waiting] = [i for i in installing['waiting'] if i['id'] == f"{smoke['ticket_id']}:environment"]
+        self.assertIn('still installing', waiting['reason'])
+        self.assertFalse(waiting.get('blocked'))
+        for status in ({'status': 'failed'}, {'status': 'installing', 'pid': 2 ** 22 + 12345}):
+            write_json(marker, status)
+            stopped = operator.advance()
+            [item] = [i for i in stopped['waiting'] if i['id'] == f"{smoke['ticket_id']}:environment"]
+            self.assertTrue(item['blocked'], status)
+        write_json(marker, {'status': 'ready'})
+        self.assertIn(smoke['id'], [i['id'] for i in operator.advance()['work']])
+
+    def test_a_refused_node_curation_returns_to_curate_under_the_same_id(self):
+        from src.protocol.policy_core import knowledge_campaign
+        from tests.test_knowledge_tree import SCENARIO
+        h = self.campaign(managed=True)
+        write_json(h.paths.root / 'knowledge/settings.json', {'tree': 'knowledge/shared', 'scenario_id': SCENARIO['scenario_id'],
+                                                              'read_foreign': True, 'write': True})
+        knowledge_campaign.tree(h.paths.root).register_scenario(SCENARIO)
+        operator = Operator(h)
+        first = operator.drive_until(lambda result: any(i.get('step') == 'knowledge' for i in result['work']))
+        item = next(i for i in first['work'] if i.get('step') == 'knowledge')
+        self.assertEqual((item['role'], item['mode']), ('curate', 'node'))
+        write_json(Path(item['response_path']), {'tree_decision': 'skipped', 'reason': 'Skipped yet carries a patch.',
+                                                 'patch': {'reason': 'Should not be here.', 'ops': [{'op': 'node.retire', 'id': 'f-x'}]}})
+        refused = operator.advance()
+        [returned] = [i for i in refused['work'] if i['id'] == item['id']]
+        self.assertIn('skipped node writes nothing', returned['rejection'])
+        self.assertEqual(returned['response_path'], item['response_path'])
+        write_json(Path(item['response_path']), {'tree_decision': 'skipped', 'reason': 'Repeats what the tree holds.'})
+        accepted = operator.advance()
+        self.assertIn(('curate_node', item['id']), [(s['step'], s['target']) for s in accepted['performed']])
+        self.assertEqual(knowledge_campaign.record(h.paths.root, item['ticket_id'])['decision'], 'skipped')
 
     def test_interrupted_cleanup_and_close_resume_once_with_or_without_a_catalog(self):
         for managed in (False, True):

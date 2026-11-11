@@ -63,6 +63,80 @@ class StringCounterTest(unittest.TestCase):
         self.assertEqual(molecules.string_level_counters([]), {})
 
 
+class ObjectiveResponseTest(unittest.TestCase):
+    """How far the objective separated the molecules it was handed."""
+
+    @staticmethod
+    def scored(pairs: list[tuple[str, float | None]]) -> list[dict]:
+        return [
+            {"smiles": smiles, "score": score, "evaluation": index + 1,
+             "source": "optimizer", "seed": "0"}
+            for index, (smiles, score) in enumerate(pairs)
+        ]
+
+    def test_an_unscored_set_reads_nothing_rather_than_dividing_by_zero(self) -> None:
+        self.assertEqual(molecules.objective_response(self.scored([("CCO", None)])), {})
+
+    def test_distinct_molecules_sharing_one_score_are_a_tie(self) -> None:
+        reading = molecules.objective_response(
+            self.scored([("CCO", 0.5), ("c1ccccc1N", 0.5), ("CCCO", 0.7)])
+        )
+        self.assertEqual(reading["distinct_scores"], 2)
+        self.assertEqual(reading["tied_scores"], 1)
+        self.assertEqual(reading["molecules_in_tied_scores"], 2)
+        self.assertEqual(reading["most_shared_score"],
+                         {"score": 0.5, "distinct_molecules": 2})
+
+    def test_one_molecule_scored_twice_is_not_a_tie(self) -> None:
+        reading = molecules.objective_response(
+            self.scored([("CCO", 0.5), ("CCO", 0.5)])
+        )
+        self.assertEqual(reading["tied_scores"], 0)
+        self.assertEqual(reading["scored_molecules"], 2)
+        self.assertEqual(reading["distinct_molecules"], 1)
+
+    def test_a_tie_that_survives_identifying_the_halogens_is_reported_apart(self) -> None:
+        """The objective was handed two different molecules and returned one number."""
+        reading = molecules.objective_response(self.scored([
+            ("c1ccccc1NF", 0.44990), ("c1ccccc1NBr", 0.44990),   # halogen identity only
+            ("CCO", 0.60), ("c1ccccc1N", 0.60),                   # a tie, but not that
+        ]))
+        self.assertEqual(reading["tied_scores"], 2)
+        self.assertEqual(reading["halogen_identified_tied_scores"], 1)
+        self.assertEqual(
+            reading["halogen_identified_examples"],
+            [{"score": 0.44990, "smiles": ["c1ccccc1NBr", "c1ccccc1NF"]}],
+        )
+
+    def test_two_letter_halogens_collapse_with_the_single_letter_ones(self) -> None:
+        self.assertEqual(molecules._halogen_identified("c1ccccc1NCl"),
+                         molecules._halogen_identified("c1ccccc1NI"))
+
+    def test_the_best_set_counts_how_many_distinct_graphs_it_holds(self) -> None:
+        reading = molecules.objective_response(self.scored(
+            [(f"c1ccccc1N{halogen}", 0.9 - 0.001 * index)
+             for index, halogen in enumerate(("F", "Cl", "Br", "I"))]
+            + [("CCCCCCO", 0.5)]
+        ))
+        best = reading["best_set"]
+        self.assertEqual(best["molecules"], 5)
+        self.assertEqual(best["distinct_molecules"], 5)
+        # Four halogen permutations of one scaffold, plus the unrelated molecule.
+        self.assertEqual(best["distinct_halogen_identified"], 2)
+        self.assertEqual(best["score_span"], 0.4)
+
+    def test_the_best_set_is_bounded_by_the_concentration_window(self) -> None:
+        reading = molecules.objective_response(self.scored(
+            [(f"C{'C' * index}O", 0.001 * index) for index in range(molecules.CONCENTRATION + 20)]
+        ))
+        self.assertEqual(reading["best_set"]["molecules"], molecules.CONCENTRATION)
+        self.assertEqual(reading["scored_molecules"], molecules.CONCENTRATION + 20)
+
+    def test_the_digest_carries_the_reading_for_every_task(self) -> None:
+        digest = molecules.task_digest("t", self.scored([("CCO", 0.5), ("c1ccccc1N", 0.5)]))
+        self.assertEqual(digest["objective_response"]["tied_scores"], 1)
+
+
 class DigestTest(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()

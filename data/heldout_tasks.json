@@ -6,12 +6,18 @@
     {
       "slug": "osimetrinib_mpo",
       "family": "guacamol",
-      "direction": "maximize"
+      "direction": "maximize",
+      "aliases": [
+        "osimetrinib"
+      ]
     },
     {
       "slug": "amlodipine_mpo",
       "family": "guacamol",
-      "direction": "maximize"
+      "direction": "maximize",
+      "aliases": [
+        "amlodipine"
+      ]
     }
   ],
   "evaluation_budget": 300,

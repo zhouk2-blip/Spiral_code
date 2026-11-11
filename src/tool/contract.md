@@ -16,9 +16,10 @@ seed panel, or any evaluator internal.
 
 ## Protocol (hard constraints — never violate)
 
-- The benchmark contains five independent maximization objectives, in this fixed
-  order: `zaleplon_mpo`, `deco_hop`, `drd2_docking`, `median_2`, and
-  `sitagliptin_mpo`. It is not a joint multi-objective problem.
+- The benchmark contains five independent maximization objectives, in the fixed
+  order `benchmark_tasks.json` gives. It is not a joint multi-objective problem.
+  The roles that design the optimizer never learn which objectives these are:
+  their requests name them `objective-A` to `objective-E` in that order.
 - The same task-agnostic implementation is restarted as a new process with clean
   state for every objective. Labeled observations never cross tasks.
 - Each task has exactly 300 valid unique oracle calls: 10 fixed initial
@@ -90,7 +91,8 @@ seed panel, or any evaluator internal.
   inheritable checkpoint, continued read-only by a Child of the same code
   ancestry. A hash still proves which bytes were used, not that they never saw
   benchmark answers. Oracle-fitted state stays in its Objective Session.
-- Smoke uses the deterministic fake oracle and a minimal derived budget, and is
+- Smoke uses the deterministic fake oracle and one suggestion batch per
+  Objective (the ten initial observations plus one batch), and is
   never a research score. A failed smoke is an execution failure, not an
   isolation certificate.
 - The oracle budget an evaluation runs under is the campaign's frozen
@@ -170,7 +172,11 @@ observable and falsifier, true `testable_adjustment` and
 the Parent tested. A refuted mechanism ends that intervention's prediction, not
 its approach and not the scored code: its node may still be a Parent through a
 different mechanism or an intervention on the obstacle it showed, never the same
-mechanism extended, retuned or renamed. Each Child tests one frozen intervention;
+mechanism extended, retuned or renamed. Every Research in Depth position is an
+algorithmic or structural change; changing only numeric settings, hard-coding
+constants or molecule or substructure lists, a filter or gate so candidates contain
+or avoid a particular element or substructure, or a rule tailored to one Objective
+is local tuning, not a research experiment. Each Child tests one frozen intervention;
 technical failure, insufficient evidence, no score improvement and a refuted
 mechanism are recorded separately. Ending an approach or goal needs a `stop_basis`
 whose evidence covers the direction, not one Child's falsifier. An ablation
@@ -191,7 +197,7 @@ however high the window's best score rises. Return `selection_evidence` with
 below the formal Anchor or the highest-scoring candidate also needs
 `score_tradeoff` and a concrete `follow_up_test`. Mechanism potential is a
 legitimate reason for that choice when measured evidence supports it: a
-mechanism that activated, observable, search-behavior or molecular changes in
+mechanism that activated, observable, search-behavior or generated-output changes in
 the intended direction, or a Curate structural-limitation lesson it addresses.
 Plausibility alone is not. Every claim cites supplied evidence. Fallback uses mean, source complexity and node ID. There is no
 two-Anchor trial or potential candidate; such actions are refused. See
@@ -254,9 +260,7 @@ two-Anchor trial or potential candidate; such actions are refused. See
 
 - New worktrees use the current framework and inherit the Parent's evaluated
   complete Candidate bundle and lock directly from its archive. Historical Git branch names
-  are provenance, not a dependency for Child creation. See
-  [experiment publication](../../docs/experiment-publication.md) for publication and
-  restoration commands, including recovery after a failed push.
+  are provenance, not a dependency for Child creation.
 
 - Before moving a staging directory or removing a worktree, `slot_finalize.sh`
   persists one Finalization Marker holding the run tag, slot, ticket, node, and
@@ -264,12 +268,12 @@ two-Anchor trial or potential candidate; such actions are refused. See
 - Finalization is idempotent. Re-entry uses the marker's original identity,
   reconciles whether staging or the published artifact exists, and continues
   rather than recomputing an outcome from a partially removed worktree.
-- After successful archive publication and `record`, finalization writes a durable
-  upload job, releases the worktree, and launches the publisher in its independent
-  directory. The publisher exports a complete `node/RUN_TAG/TICKET_ID` branch and
-  pushes it with an explicit observed lease. Network failures remain queued;
-  `python3 gitpush/publish_experiments.py retry` retries publication only, without
-  evaluating or recording the experiment again.
+- After successful archive publication and `record`, finalization releases the
+  worktree and ends. It pushes nothing: the archive under `runs/RUN_TAG/nodes/` is
+  the experiment's record, and the campaign site, republished at round close, is
+  the only automatic publication. Exporting an experiment to a
+  `node/RUN_TAG/TICKET_ID` branch is a manual operator command, described in
+  [experiment publication](../../docs/experiment-publication.md).
 - `graph_policy.py sync` consumes a marker only after artifact publication.
   Malformed or conflicting marker identity fails closed.
 
@@ -372,7 +376,7 @@ log with exactly this stable block:
 ```text
 ---
 status: ok
-task_scores: zaleplon_mpo=<float> deco_hop=<float> drd2_docking=<float> median_2=<float> sitagliptin_mpo=<float>
+task_scores: <objective>=<float> (one entry per objective, in benchmark order)
 oracle_calls: 1500
 val_score: <float>
 seed: <int>

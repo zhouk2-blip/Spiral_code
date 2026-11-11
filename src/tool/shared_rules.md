@@ -25,7 +25,7 @@ These bind every role.
    a rejection, not a rounding error.
    A `sources` entry is a path to one file inside the run, relative to
    `runs/RUN_TAG/`, optionally with a `#fragment`. A directory is not evidence:
-   cite `nodes/N/seed-0/trajectories/deco_hop.jsonl`, each file you read, never
+   cite `nodes/N/seed-0/trajectories/<objective>.jsonl`, each file you read, never
    `nodes/N/seed-0/trajectories`. A path outside the run is rejected, and so is a
    file that does not exist.
    **Audit artifacts and pre-publication checks.** Create derived Search audits
@@ -50,10 +50,16 @@ These bind every role.
    Research in Depth also permits a declared whole-method replacement, including
    its necessary coordinated changes. The code Parent and lifetime investment
    stay fixed; the initial lineage method does not restrict scientific direction.
-4. **A Round Injection is advisory for one round.** Record `used`,
+4. **Objectives may be anonymous to design roles.** When the campaign sets
+   `anonymize_objectives`, idea, draft, improve, debug and Search Policy read
+   requests that name Objectives `objective-A` to `objective-E` and show node
+   artifacts as views under `policy/views/`. They read and cite the views and never
+   open the raw evaluation files or the benchmark definitions. Analyze, Curate and
+   the Anchor Selector read real names. See `src/tool/ticket_roles.md`.
+5. **A Round Injection is advisory for one round.** Record `used`,
    `partially_used`, or `not_used` with a reason. It never reserves a ticket and
    never replaces an Anchor.
-5. **Write JSON only.** One object, no Markdown fence, no commentary.
+6. **Write JSON only.** One object, no Markdown fence, no commentary.
 
 ### With a published research catalog
 

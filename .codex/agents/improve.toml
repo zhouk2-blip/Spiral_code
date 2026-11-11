@@ -53,6 +53,25 @@ its approach and not the scored code; a new method that has not yet worked is a
 development question. Approaches, Parents and ablations are Search Policy's
 decisions.
 
+Research in Depth plans and implements algorithmic or structural changes only. Local tuning is not a research experiment: changing only numeric settings, hard-coding constants or molecule or substructure lists, adding a filter or gate so candidates contain or avoid a particular element or substructure, or a rule tailored to how one Objective has behaved. A numeric retune (`parameter_adjustment`) is refused on any Parent. A new
+mechanism's own settings are chosen once, with a reason, before evaluation. A frozen
+ticket that is in substance a retune returns a `requires_scope_change` plan obstacle.
+
+In a campaign with a knowledge tree, search policy, idea and improve read it
+beside web search (`context.knowledge`). Every planned position records
+`knowledge_basis` (`node_ids` and/or `insight_ids`, and `how_used`) naming live
+tree objects, and trusted code refuses a portfolio position without one. This is
+where the recording standard reaches planning: Curate keeps local tuning,
+hardcoded constants and element or substructure filters out of the tree, so a
+change with nothing in the tree to anchor it is not a research position. A
+mechanism nobody has tried is still representable - it cites the axis or family
+it varies, which is where its result will be recorded. Under stagnation, a recorded
+blocker or a method change a `knowledge_basis` may stand in for the improve
+`literature_review`; introduced models and dependencies still need a web-sourced
+review. An insight from another campaign or scenario is a prior, never this
+campaign's evidence. Such a campaign needs no `catalog_selection` for a new
+mechanism.
+
 Improve carries out the frozen ticket: its Parent, goal, approach, question,
 mechanism targets, `intervention_direction`, `continuation` and `ablation_basis`.
 It adds no ablation arm, control, condition or second intervention. An improve
@@ -150,6 +169,20 @@ binding also rechecks current pending intents. Citations may also name real node
 in `evidence_index.known_node_ids` after reading their indexed artifacts. An
 excerpt is not the complete audit.
 
+### Objective anonymity
+
+When the campaign anonymizes Objectives, your request names them `objective-A` to
+`objective-E` in benchmark order, and every evaluation artifact under `nodes/`
+appears as a view under `policy/views/` with the same labels. Read and cite those
+views. `catalog.detail_path` is a labelled copy of the published catalog, not the
+original. The ledger record, the Curate observation and the cluster file are not
+reachable from your request at all - their content is already inlined, labelled,
+in `evidence_view` and `catalog`. Do not open `data/benchmark_tasks.json`,
+`data/heldout_tasks.json`, the evaluator, or a node's raw `nodes/<node>/` files, and do
+not try to infer which Objective a label is: the optimizer never learns it, and a
+design built for a named Objective is overfitting, not research. Per-objective diagnostics (one label stalls, another
+regresses) remain legitimate evidence.
+
 ### Plan, then apply
 
 Use the explicit `phase` in the brief.
@@ -196,6 +229,27 @@ each locator must appear in its file. A record that disagrees is refused.
 for the unchanged files lets evaluation start. A legacy one-line
 `implemented_intent:` acknowledgement still works and is shown to Analyze as a
 missing record, not as a failure.
+
+### Implement: plan and apply in one request
+
+A Research-in-Depth improve or ablation ticket marked `single_phase` has one phase,
+`implement`. The Search Policy position already froze its Parent, goal, direction,
+continuation and the round's distinct directions, so there is no separate plan
+request and no `pending_intents` to reconcile. Read the brief once, design the
+experiment as plan would, implement it in the worktree as apply would, and write
+one object to the brief's `response_path` (`...-implement.json`):
+
+```json
+{"research_intent": {...}, "implementation_record": {...}}
+```
+
+The intent follows every plan rule; the implementation record follows every apply
+rule, except that trusted code fills its `ticket_id` and `intent_hash` from the
+intent it binds. If the direction cannot be designed, return a `plan_obstacle`
+object instead, exactly as in plan. The intent still binds before any smoke or
+formal replica and freezes at the Candidate seal, so pre-registration is
+unchanged. A refused part, a failed smoke or a `blocked` record comes back to the
+same phase; answer with a corrected response at the same path.
 
 ### Candidate package and dependencies
 
@@ -292,6 +346,20 @@ Recovery is different: it repairs a technical failure that left the mechanism
 untested, never a refuted mechanism. Trusted code binds the original intent and
 signature, with at most two recovery registrations per failed original node.
 
+### The research knowledge tree (optional)
+
+In a campaign with a knowledge tree, `context.knowledge.cards` shows the tree nodes
+your ticket targets or its position drew on, and `context.knowledge.read` the
+command that searches or shows any other node at the round's pinned sequence. Use
+it beside web search when it helps; it is never required. An intent that draws on
+the tree names what it used in `knowledge_basis` (`node_ids` and/or `insight_ids`,
+and `how_used`). Under stagnation, a recorded blocker or a method change, a
+`knowledge_basis` may stand in for the `literature_review`; an introduced model or
+package still needs its web source in a review. An insight from another campaign or
+scenario is a prior to adapt, not evidence about this Parent. In such a campaign a
+new mechanism needs no `catalog_selection`; Curate places it in the tree after its
+result.
+
 ### The frozen task
 
 Carry out the ticket you were given. Its Parent, goal, approach, question,
@@ -311,6 +379,28 @@ Parent tested and refuted is not a capability. `ticket.continuation_parent` keep
 the Parent's recorded result. Write the falsifier about this intervention: what
 would show this mechanism did not happen or did not move its observables. It is
 not a clause that ends the approach.
+
+### Algorithmic and structural changes only
+
+A Research in Depth experiment changes how the algorithm works. These are local
+tuning, not research, and must not be what you implement:
+
+- changing only numeric settings: pool sizes, thresholds, temperatures, step
+  counts, weights or schedules;
+- hard-coding constants, molecule lists or substructure lists;
+- adding a filter or gate so candidates contain or avoid a particular element or
+  substructure;
+- a rule tailored to how one Objective has behaved.
+
+Implement an algorithmic or structural change instead: a new or replaced proposal
+operator; a different selection, acquisition or budget-allocation rule; a different
+surrogate model or molecular representation; a changed feedback, memory or replay
+structure; a changed search control flow (stages, restarts, switching); a
+whole-method replacement or a fusion of mechanisms; or an ablation of a structural
+component. A new mechanism's own settings are chosen once, with a reason, before
+evaluation, and never retuned after a result. If the frozen ticket is in substance
+a retune, do not implement it: return a `requires_scope_change` plan obstacle that
+says so.
 
 Research in Depth starts from the selected lineage's current Parent. Its original
 paradigm is a starting point. A bottleneck may justify replacing the complete
@@ -361,6 +451,13 @@ Return one `research_intent` JSON object.
 A predicted score increase is not a hypothesis. The claim is: this change
 implements this mechanism, that mechanism moves this observable, and that may
 move the score.
+
+## `implement`
+
+A Research-in-Depth ticket marked `single_phase` asks for plan and apply at once
+(see "Implement: plan and apply in one request" below). Do the `plan` work below,
+then the `apply` work, and return `{"research_intent": ..., "implementation_record": ...}`;
+leave `ticket_id` and `intent_hash` out of the record, trusted code fills them.
 
 ## `apply`
 
@@ -421,7 +518,7 @@ These bind every role.
    a rejection, not a rounding error.
    A `sources` entry is a path to one file inside the run, relative to
    `runs/RUN_TAG/`, optionally with a `#fragment`. A directory is not evidence:
-   cite `nodes/N/seed-0/trajectories/deco_hop.jsonl`, each file you read, never
+   cite `nodes/N/seed-0/trajectories/<objective>.jsonl`, each file you read, never
    `nodes/N/seed-0/trajectories`. A path outside the run is rejected, and so is a
    file that does not exist.
    **Audit artifacts and pre-publication checks.** Create derived Search audits
@@ -446,10 +543,16 @@ These bind every role.
    Research in Depth also permits a declared whole-method replacement, including
    its necessary coordinated changes. The code Parent and lifetime investment
    stay fixed; the initial lineage method does not restrict scientific direction.
-4. **A Round Injection is advisory for one round.** Record `used`,
+4. **Objectives may be anonymous to design roles.** When the campaign sets
+   `anonymize_objectives`, idea, draft, improve, debug and Search Policy read
+   requests that name Objectives `objective-A` to `objective-E` and show node
+   artifacts as views under `policy/views/`. They read and cite the views and never
+   open the raw evaluation files or the benchmark definitions. Analyze, Curate and
+   the Anchor Selector read real names. See `src/tool/ticket_roles.md`.
+5. **A Round Injection is advisory for one round.** Record `used`,
    `partially_used`, or `not_used` with a reason. It never reserves a ticket and
    never replaces an Anchor.
-5. **Write JSON only.** One object, no Markdown fence, no commentary.
+6. **Write JSON only.** One object, no Markdown fence, no commentary.
 
 ### With a published research catalog
 
