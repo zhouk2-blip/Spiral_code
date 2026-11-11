@@ -6,11 +6,13 @@ deterministic protocol keeps the experiments comparable, auditable, and
 recoverable.
 
 This `agent/root` branch contains the research framework, with no tracked
-`runs/` data. Each `node/<RUN_TAG>/<TICKET_ID>` branch opens directly onto that
-experiment's complete server archive, source-derived method diagram, scores,
-analysis and logs. The [experiments index](https://github.com/zhouk2-blip/SPIRAL_expeiment/tree/experiments)
-links every run, Algorithm Node and ticket branch.
-For incremental publishing, restoration and recovery, see
+`runs/` data. Experiment archives stay on the server under
+`runs/<RUN_TAG>/nodes/`; the only thing published automatically is the
+[static research site](#viewing-a-campaign), republished at every round close.
+Earlier experiments were also exported as
+`node/<RUN_TAG>/<TICKET_ID>` branches, linked from the
+[experiments index](https://github.com/zhouk2-blip/SPIRAL_expeiment/tree/experiments);
+that export is now a manual command, see
 [experiment publication](docs/experiment-publication.md).
 For catalog maintenance and persistent research, see
 [research operations](docs/research-operations.md) and the
@@ -204,8 +206,8 @@ scrontab scripts/publish_site.scrontab       # log: .scratch/publish_site.log
 ```
 
 Once the `site/` checkout exists, every successful round close (through
-`advance` or `close-round`) also runs `publish_site.sh`, so the page follows the campaign round by round as
-the experiment branches do; its outcome is reported as `site_publication` and
+`advance` or `close-round`) also runs `publish_site.sh`, so the page follows the
+campaign round by round; its outcome is reported as `site_publication` and
 logged to `.scratch/publish_site.log`. A failed publish never fails the close.
 `SPIRAL_SITE_PUBLISH=0` disables it. An export that only restamps `generated_at`
 is discarded, so nothing commits unless the record moved; a commit whose push

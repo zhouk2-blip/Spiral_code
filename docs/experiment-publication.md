@@ -2,7 +2,12 @@
 
 `agent/root` contains the research framework: scheduler, evaluator, schemas,
 role prompts, tests and tools. Its tracked tree contains no `runs/` data.
-Every finalized experimental ticket is published to
+
+Publication is manual. Finalization archives and records an experiment on the
+server and pushes nothing; the campaign site is the only automatic publication.
+Run the commands below only when an experiment archive should also be on GitHub.
+
+A published experimental ticket lives at
 `node/<RUN_TAG>/<TICKET_ID>`. Opening that branch shows the complete corresponding
 server archive at the repository root. `experiments` is an additional run/node
 index and archive aggregate, not a substitute for the ticket branches.
@@ -26,7 +31,7 @@ python3 -B scripts/publish_experiments.py --run-tag SPIRAL2 \
 # Backfill every finalized archive in every server run.
 python3 -B scripts/publish_experiments.py publish
 
-# Resume post-finalization jobs after an SSH/network failure or interruption.
+# Inspect or drain the jobs left queued from when finalization uploaded automatically.
 python3 -B scripts/publish_experiments.py queue-status
 python3 -B scripts/publish_experiments.py retry
 
@@ -46,21 +51,17 @@ for node branch commits and aggregate indexes. `--refresh-docs` regenerates meth
 recompressing unchanged artifacts. Publication never runs the evaluator, calls
 an oracle, changes an Anchor or advances a campaign.
 
-## Automatic handoff and recovery
+## Queue and recovery
 
-The normal sequence is evaluation, Molecular/Analyze reports, durable server
-archive, successful `graph_policy.record`, durable publication job, worktree
-cleanup, independent publisher, explicit branch push. The trigger lives in
-`scripts/node_archive.py:_finalize`, invoked by `scripts/slot_finalize.sh`.
-Jobs are stored in `.experiment-publish/queue/RUN/TICKET.json`; the independent
-worker writes `.experiment-publish/automatic.log`. It holds no experiment slot
-or finalization lock. Finalization waits for the separate publisher process
-after releasing these resources, so a command wrapper cannot silently reap a
-detached worker when the parent command exits.
+Finalization (`scripts/node_archive.py:_finalize`, invoked by
+`scripts/slot_finalize.sh`) used to queue one upload job per ticket and launch
+the publisher. It no longer does either, so new experiments are never queued.
+Jobs from that period remain in `.experiment-publish/queue/RUN/TICKET.json`
+and `.experiment-publish/automatic.log` keeps the old worker's output.
 A failed upload remains `pending` with its error and attempt count. Interrupted
 `publishing` jobs are retryable. `retry` exits nonzero when jobs remain pending.
 The queue and publication locks prevent workers from modifying the same export
-repository concurrently. Archiving and result recording finish before contacting GitHub.
+repository concurrently.
 
 The publisher uses `.experiment-publish/repository`, a separate Git repository.
 It does not switch the framework checkout or an active experiment worktree.
@@ -139,7 +140,7 @@ New Child worktrees start detached from the current framework. They inherit the
 Parent source and lock from the server archive, verified against its evaluated
 code hash, without relying on mutable GitHub branches. New source commits are
 retained locally as `refs/archive/RUN/NODE/TICKET`. Resumable finalization keeps
-its marker until archive, recording and durable queue handoff succeed. Later
+its marker until archive and recording succeed. Later
 replication reports are stored as `attempts/TICKET/`; previously absent seed
 folders are added, while existing reports and repeated-seed attempts survive.
 

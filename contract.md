@@ -260,9 +260,7 @@ two-Anchor trial or potential candidate; such actions are refused. See
 
 - New worktrees use the current framework and inherit the Parent's evaluated
   complete Candidate bundle and lock directly from its archive. Historical Git branch names
-  are provenance, not a dependency for Child creation. See
-  [experiment publication](docs/experiment-publication.md) for publication and
-  restoration commands, including recovery after a failed push.
+  are provenance, not a dependency for Child creation.
 
 - Before moving a staging directory or removing a worktree, `slot_finalize.sh`
   persists one Finalization Marker holding the run tag, slot, ticket, node, and
@@ -270,12 +268,12 @@ two-Anchor trial or potential candidate; such actions are refused. See
 - Finalization is idempotent. Re-entry uses the marker's original identity,
   reconciles whether staging or the published artifact exists, and continues
   rather than recomputing an outcome from a partially removed worktree.
-- After successful archive publication and `record`, finalization writes a durable
-  upload job, releases the worktree, and launches the publisher in its independent
-  directory. The publisher exports a complete `node/RUN_TAG/TICKET_ID` branch and
-  pushes it with an explicit observed lease. Network failures remain queued;
-  `python3 scripts/publish_experiments.py retry` retries publication only, without
-  evaluating or recording the experiment again.
+- After successful archive publication and `record`, finalization releases the
+  worktree and ends. It pushes nothing: the archive under `runs/RUN_TAG/nodes/` is
+  the experiment's record, and the campaign site, republished at round close, is
+  the only automatic publication. Exporting an experiment to a
+  `node/RUN_TAG/TICKET_ID` branch is a manual operator command, described in
+  [experiment publication](docs/experiment-publication.md).
 - `graph_policy.py sync` consumes a marker only after artifact publication.
   Malformed or conflicting marker identity fails closed.
 

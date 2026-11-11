@@ -1,7 +1,6 @@
 """Complete node branches are tested against local bare remotes, never an oracle."""
 import json
 import os
-import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -220,18 +219,6 @@ class ExperimentBranchesTest(unittest.TestCase):
         self.assertEqual(retried['jobs'][0]['attempts'], 2)
         self.assertEqual(publish.call_args.args[0].node_id, [nid])
         self.assertEqual(queue.retry(self.repo, self.work, self.args)['jobs'], [])
-
-    def test_automatic_worker_is_awaited_in_its_own_directory(self):
-        script = self.repo / 'scripts/publish_experiments.py'
-        script.parent.mkdir()
-        script.write_text('# test worker\n')
-        self.work.mkdir()
-        with patch.object(queue.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1)) as run:
-            outcome = queue.launch(self.repo)
-        self.assertTrue(outcome['launched'])
-        self.assertEqual(outcome['exit_code'], 1)
-        self.assertEqual(run.call_args.kwargs['cwd'], self.work)
-        self.assertEqual(run.call_args.args[0][-1], 'retry')
 
 
 if __name__ == '__main__':

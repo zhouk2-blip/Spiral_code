@@ -90,17 +90,13 @@ class NodeArchiveTest(unittest.TestCase):
         self.assertEqual(actual_git(self.repo, 'show', ref + ':optimize.py'), source.decode().strip())
         actual_git(self.repo, 'worktree', 'remove', '--force', str(wt))
         with patch.object(node_archive.graph_policy, 'assemble_command') as assembler, \
-             patch.object(node_archive.graph_policy, 'record_command') as recorder, \
-             patch.object(node_archive.publication_queue, 'launch', return_value={'launched': True}) as launched:
+             patch.object(node_archive.graph_policy, 'record_command') as recorder:
             self.assertTrue(node_archive.finalize(self.repo, 'demo', 0)['already_recorded'])
             assembler.assert_not_called()
             recorder.assert_not_called()
-            launched.assert_called_once_with(self.repo)
         self.assertFalse((self.repo / '.slots/slot-0.finalized.json').exists())
-        queued = read_json(self.repo / '.experiment-publish/queue/demo/ticket-1.json')
-        self.assertEqual(queued['node_id'], nid)
-        self.assertEqual(queued['status'], 'pending')
-        self.assertEqual(queued['attempts'], 0)
+        # Finalization ends on the server: no experiment upload is queued or launched.
+        self.assertFalse((self.repo / '.experiment-publish').exists())
 
     def test_deregistered_cleanup_debris_recovers_without_reassembly_or_recording(self):
         nid, archive = self.archive('def main():\n    return 42\n')
@@ -136,15 +132,13 @@ class NodeArchiveTest(unittest.TestCase):
         self.assertTrue(wt.exists())
         self.assertTrue((self.repo / '.slots/slot-0.finalized.json').exists())
         with patch.object(node_archive.graph_policy, 'assemble_command') as assembler, \
-             patch.object(node_archive.graph_policy, 'record_command') as recorder, \
-             patch.object(node_archive.publication_queue, 'launch', return_value={'launched': True}):
+             patch.object(node_archive.graph_policy, 'record_command') as recorder:
             self.assertTrue(node_archive.finalize(self.repo, 'demo', 0)['already_recorded'])
             assembler.assert_not_called()
             recorder.assert_not_called()
         self.assertFalse(wt.exists())
         self.assertFalse((self.repo / '.slots/slot-0.finalized.json').exists())
         self.assertEqual(digest(result_path), original)
-        self.assertEqual(read_json(self.repo / '.experiment-publish/queue/demo/ticket-debris.json')['attempts'], 0)
 
     def test_cleanup_rejects_symlinks_and_foreign_git_metadata(self):
         wt = self.repo / '.worktrees/slot-0'

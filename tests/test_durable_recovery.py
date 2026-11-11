@@ -183,8 +183,7 @@ class RecoveryScenarios:
         self.assertEqual(len(self.events('ticket_recorded')), 1)
         self.assertFalse(worktree.exists())
         self.assertEqual(self.pending(), [])
-        queue = list((self.h.repo / '.experiment-publish/queue/campaign').glob('*.json'))
-        self.assertEqual([read_json(q)['node_id'] for q in queue], [outcome['node_id']])
+        self.assertFalse((self.h.repo / '.experiment-publish').exists())
 
     def write(self, name, payload):
         path = self.h.repo / name; write_json(path, payload); return path

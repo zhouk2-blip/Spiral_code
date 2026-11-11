@@ -298,8 +298,9 @@ Retry `slot_finalize.sh N RUN_TAG` after interrupted finalization. The accepted
 replica records its run-relative `artifact_ref`; same-seed recovery can point to
 `nodes/NODE/attempts/TICKET/seed-N` while preserving the first archive. Recording
 the identical result again does not count another attempt. Keep both the archive
-and `policy/recordings/` receipts when moving a run. Publication retries remain
-separate from evaluation, as described in [experiment publication](experiment-publication.md).
+and `policy/recordings/` receipts when moving a run. Finalization pushes nothing;
+exporting an archive to GitHub is the manual command in
+[experiment publication](experiment-publication.md).
 
 A Blueprint needs no Candidate worktree or environment. If its binding is
 interrupted, repeat the original `bind-blueprint --run-tag RUN_TAG --ticket

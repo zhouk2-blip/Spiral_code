@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Archive-backed inheritance, resumable finalization and queued publication."""
+"""Archive-backed inheritance and resumable finalization."""
 from __future__ import annotations
 
 import argparse
@@ -18,7 +18,6 @@ from scripts import graph_policy
 from scripts.policy_core import ProtocolError, read_json, write_json
 from scripts.policy_core.evidence import compute_code_hash
 from scripts.policy_core.publication import digest
-from scripts.policy_core import publication_queue
 import candidate_bundle
 
 
@@ -84,18 +83,14 @@ def publish_local(staging: Path, node: Path, ticket_id: str):
 
 
 def finalize(repo: Path, run_tag: str, slot: int):
+    """Archive and record on the server. Nothing here contacts GitHub: the
+    archive under runs/ is the experiment's record, and the site is the only
+    thing published automatically (at round close)."""
     paths = graph_policy.Paths(repo, run_tag)
     paths.slots.mkdir(parents=True, exist_ok=True)
     with (paths.slots / f'slot-{slot}.archive.lock').open('a+b') as lock:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-        outcome = _finalize(paths, slot)
-    # Recording already released the execution slot. Also release the local
-    # finalization lock before waiting for the independent upload process.
-    launched = publication_queue.launch(repo)
-    queued = read_json(repo / '.experiment-publish/queue' / run_tag /
-                       (outcome['publication']['ticket_id'] + '.json'), {})
-    outcome['publication'].update(launched, status=queued.get('status', 'pending'))
-    return outcome
+        return _finalize(paths, slot)
 
 
 def _remove_finalized_worktree(repo: Path, slot: int):
@@ -188,16 +183,12 @@ def _finalize(paths, slot):
         outcome = {'node_id': marker['node_id'], 'already_recorded': True}
     else:
         outcome = graph_policy.record_command(paths, marker['ticket_id'], result_path)
-    # This durable handoff follows successful recording and precedes cleanup.
-    # It never waits for SSH and is idempotent if finalization is resumed.
-    job = publication_queue.enqueue(repo, paths.run_tag, marker['ticket_id'], marker['node_id'], result_path)
     _remove_finalized_worktree(repo, slot)
     ticket_file.unlink(missing_ok=True)
     (paths.slots / f'slot-{slot}.state').unlink(missing_ok=True)
     for suffix in ('env', 'env.log'):
         (paths.slots / f'slot-{slot}.{suffix}').unlink(missing_ok=True)
     marker_path.unlink(missing_ok=True)
-    outcome['publication'] = {'status': job['status'], 'ticket_id': marker['ticket_id']}
     return outcome
 
 
@@ -215,8 +206,6 @@ def main():
         inherit(args.parent, args.worktree)
     else:
         print(finalize(REPO, args.run_tag, args.slot))
-        print('Archive recorded and publication queued. Retry uploads without evaluation: '
-              'python3 -B scripts/publish_experiments.py retry')
 
 
 if __name__ == '__main__':

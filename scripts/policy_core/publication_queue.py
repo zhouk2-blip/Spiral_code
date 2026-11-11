@@ -1,10 +1,12 @@
-"""Durable post-record publication jobs, independent of experiment slots."""
+"""Durable experiment publication jobs for the manual publisher.
+
+Finalization no longer queues or launches an upload; these jobs are drained
+only by an operator running `publish_experiments.py retry`.
+"""
 from __future__ import annotations
 
 import copy
 import fcntl
-import subprocess
-import sys
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -37,27 +39,6 @@ def enqueue(repo, run_tag, ticket_id, node_id, result_path):
                'status': 'pending', 'attempts': 0}
         write_json(path, job)
         return job
-
-
-def launch(repo):
-    """Run the worker after slot release, in an independent working directory.
-
-    Wait for the subprocess: execution wrappers may reap detached descendants
-    when their parent command exits. An interrupted worker leaves its durable
-    publishing/pending job available to retry without evaluating again.
-    """
-    work = repo / '.experiment-publish'
-    script = repo / 'scripts/publish_experiments.py'
-    if not script.is_file():
-        return {'launched': False, 'reason': 'publisher script unavailable; durable job remains pending'}
-    try:
-        with (work / 'automatic.log').open('ab') as log:
-            process = subprocess.run([sys.executable, '-B', '-u', str(script), '--repo', str(repo), 'retry'],
-                cwd=work, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                start_new_session=True, close_fds=True)
-        return {'launched': True, 'exit_code': process.returncode}
-    except OSError as exc:
-        return {'launched': False, 'reason': str(exc)}
 
 
 def status(work):
