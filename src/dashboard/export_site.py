@@ -78,7 +78,7 @@ INSPECTOR_NODE_KEYS = (
     "per_task",
     "seed_scores",
 )
-# Raw protocol records the page never reads; the experiment branches keep them.
+# Raw protocol records the page never reads; the server archive keeps them.
 RAW_DETAIL_KEYS = ("research_intent", "activation_evidence", "observation")
 
 

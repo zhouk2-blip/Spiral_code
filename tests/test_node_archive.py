@@ -5,13 +5,10 @@ from gitpush import node_archive
 from src.protocol.policy_core import ProtocolError, read_json, write_json
 from src.protocol.policy_core.evidence import compute_code_hash, node_id_for
 from src.protocol.policy_core import file_sha256
-from tests import test_publication as publication_tests
+from tests.archive_fixture import ArchiveFixture
 
 
-class NodeArchiveTest(unittest.TestCase):
-    setUp = publication_tests.PublicationTest.setUp
-    archive = publication_tests.PublicationTest.archive
-
+class NodeArchiveTest(ArchiveFixture, unittest.TestCase):
     def test_child_inherits_final_source_without_historical_git_branch(self):
         _, parent = self.archive('def main():\n    return 42\n')
         child = self.repo / '.worktrees/child'
@@ -93,8 +90,6 @@ class NodeArchiveTest(unittest.TestCase):
             assembler.assert_not_called()
             recorder.assert_not_called()
         self.assertFalse((self.repo / '.slots/slot-0.finalized.json').exists())
-        # Finalization ends on the server: no experiment upload is queued or launched.
-        self.assertFalse((self.repo / '.experiment-publish').exists())
 
     def test_deregistered_cleanup_debris_recovers_without_reassembly_or_recording(self):
         nid, archive = self.archive('def main():\n    return 42\n')

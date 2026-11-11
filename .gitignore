@@ -17,7 +17,6 @@ knowledge/
 .resources/
 .candidate-cache/
 .candidate-assets/
-.experiment-publish/
 
 # static export of the dashboard (src/dashboard/export_site.py)
 site/

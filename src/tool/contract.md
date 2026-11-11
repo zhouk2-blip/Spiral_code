@@ -270,10 +270,8 @@ two-Anchor trial or potential candidate; such actions are refused. See
   rather than recomputing an outcome from a partially removed worktree.
 - After successful archive publication and `record`, finalization releases the
   worktree and ends. It pushes nothing: the archive under `runs/RUN_TAG/nodes/` is
-  the experiment's record, and the campaign site, republished at round close, is
-  the only automatic publication. Exporting an experiment to a
-  `node/RUN_TAG/TICKET_ID` branch is a manual operator command, described in
-  [experiment publication](../../docs/experiment-publication.md).
+  the experiment's record and stays on the server. The campaign site,
+  republished at round close, is the only publication.
 - `graph_policy.py sync` consumes a marker only after artifact publication.
   Malformed or conflicting marker identity fails closed.
 

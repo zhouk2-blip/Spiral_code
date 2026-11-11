@@ -7,13 +7,8 @@ recoverable.
 
 This `agent/root` branch contains the research framework, with no tracked
 `runs/` data. Experiment archives stay on the server under
-`runs/<RUN_TAG>/nodes/`; the only thing published automatically is the
-[static research site](#viewing-a-campaign), republished at every round close.
-Earlier experiments were also exported as
-`node/<RUN_TAG>/<TICKET_ID>` branches, linked from the
-[experiments index](https://github.com/zhouk2-blip/SPIRAL_expeiment/tree/experiments);
-that export is now a manual command, see
-[experiment publication](docs/experiment-publication.md).
+`runs/<RUN_TAG>/nodes/` and are never pushed anywhere; the only thing published
+is the [static research site](#viewing-a-campaign), republished at every round close.
 For catalog maintenance and persistent research, see
 [research operations](docs/research-operations.md) and the
 [SPIRAL2 semantic review](docs/SPIRAL2-catalog-review-2026-09-23.md).
@@ -62,7 +57,7 @@ src/                     source code
 data/                    GuacaMol / PMO benchmark and held-out tasks, the DRD2 oracle model
   guacamol/              corpus written by src/evaluator/prepare.py (git-ignored)
 server/                  MSI / Slurm: submission, bootstrap, slot lifecycle, held-out runs
-gitpush/                 publication: the site (automatic), experiment branches and restoration (manual)
+gitpush/                 node_archive.py (inheritance and finalization on the server) and the site publisher
 config/                  campaign settings and research settings
 docs/                    operating notes, audits; docs/design/ holds the design-process record
 schemas/ tests/ .claude/ .codex/

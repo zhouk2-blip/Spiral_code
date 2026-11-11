@@ -5,8 +5,7 @@ for the current catalog version, complete processing coverage and remaining scie
 
 Research-maintenance snapshot: 2026-09-22. The implementation was initially
 prepared against `0d091a16070d19c45d5b7e1a22d3077df046531e` and subsequently
-published on `agent/root`. GitHub archive publishing is documented separately in
-[experiment publication](experiment-publication.md).
+published on `agent/root`. GitHub archive publishing, since removed, was documented separately.
 
 The resumed session found an implementation and complete catalog already present.
 It added coverage for interrupted review publication, round closure, pinned

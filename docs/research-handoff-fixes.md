@@ -101,4 +101,4 @@ New controls require normal campaign authorization.
 Use [research operations](research-operations.md#per-ticket-handoff-and-recovery)
 for immutable briefs, canonical reports, Blueprint retry and result recovery.
 The existing archive-to-node-branch automatic publication remains enabled;
-[publication retry](experiment-publication.md) does not rerun experiments.
+publication retry does not rerun experiments. (Experiment publication has since been removed.)

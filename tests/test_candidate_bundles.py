@@ -21,8 +21,9 @@ from src.protocol import graph_policy
 from gitpush import node_archive
 from src.protocol.policy_core import ProtocolError, read_json, write_json
 from src.protocol.policy_core.evidence import compute_code_hash
-from src.protocol.policy_core import evidence, publication
-from tests import fixtures, test_publication, test_research_handoffs
+from src.protocol.policy_core import evidence
+from tests import fixtures, test_research_handoffs
+from tests.archive_fixture import ArchiveFixture
 
 
 class CandidateBundleTest(unittest.TestCase):
@@ -385,51 +386,7 @@ class CandidateGraphTest(unittest.TestCase):
         self.assertEqual(bundle.code_hash(archived / 'optimize.py', b'lock'), code)
 
 
-class CandidatePublicationTest(unittest.TestCase):
-    setUp = test_publication.PublicationTest.setUp
-    archive = test_publication.PublicationTest.archive
-
-    def bundle_archive(self, value, parent=None):
-        old_id, directory = self.archive(f'old_fixture = {value}\n', parent)
-        (directory / 'optimize.py').write_text('from external.model import value\n')
-        (directory / 'external').mkdir()
-        (directory / 'external/model.py').write_text(f'value = {value}\n')
-        write_json(directory / 'external/cache/config.json', {'bias': value})
-        (directory / 'requirements.in').write_text('model-package\n')
-        code = bundle.code_hash(directory / 'optimize.py', b'lock')
-        node_id = evidence.node_id_for(code)
-        result = read_json(directory / 'result.json')
-        write_json(directory / 'result.json', {**result, 'code_hash': code})
-        write_json(directory / 'assembled.json', {'node_id': node_id})
-        metadata_path = self.run / 'policy/nodes' / (old_id + '.json')
-        metadata = read_json(metadata_path)
-        metadata_path.unlink()
-        write_json(metadata_path.with_name(node_id + '.json'), {**metadata, 'node_id': node_id, 'code_hash': code})
-        replicas = self.run / 'policy/replicas' / old_id
-        replicas.rename(replicas.with_name(node_id))
-        destination = directory.with_name(node_id)
-        directory.rename(destination)
-        return node_id, destination
-
-    def test_external_only_changes_are_published_and_parent_diff_is_complete(self):
-        parent_id, _ = self.bundle_archive(1)
-        child_id, child = self.bundle_archive(2, parent_id)
-        inventory = publication.inventory(self.repo)['runs']['demo']
-        self.assertEqual({row['node_id'] for row in inventory['nodes']}, {parent_id, child_id})
-        row = next(row for row in inventory['nodes'] if row['node_id'] == child_id)
-        exported = self.repo / 'export'
-        publication.build_node(self.repo, row, exported, self.repo / 'cache')
-        output = exported / 'runs/demo/nodes' / child_id
-        diff = (output / 'parent.diff').read_text()
-        self.assertIn('external/model.py', diff)
-        self.assertIn('-value = 1', diff)
-        self.assertIn('+value = 2', diff)
-        self.assertTrue((exported / 'runs/demo/nodes' / child_id / 'external/model.py').exists())
-        self.assertTrue((output / 'external/cache/config.json').exists())
-        (child / 'external/model.py').write_text('value = 99\n')
-        remaining = publication.inventory(self.repo)['runs']['demo']['nodes']
-        self.assertEqual([row['node_id'] for row in remaining], [parent_id])
-
+class CandidateArchiveTest(ArchiveFixture, unittest.TestCase):
     def test_finalization_versions_owned_config_even_when_framework_ignores_it(self):
         (self.repo / '.gitignore').write_text('data/\n__pycache__/\n')
         node_archive.git(self.repo, 'add', '.gitignore')
