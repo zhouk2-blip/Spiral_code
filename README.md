@@ -62,7 +62,7 @@ src/                     source code
 data/                    GuacaMol / PMO benchmark and held-out tasks, the DRD2 oracle model
   guacamol/              corpus written by src/evaluator/prepare.py (git-ignored)
 server/                  MSI / Slurm: submission, bootstrap, slot lifecycle, held-out runs
-gitpush/                 automatic publication: experiment branches, restoration, the site
+gitpush/                 publication: the site (automatic), experiment branches and restoration (manual)
 config/                  campaign settings and research settings
 docs/                    operating notes, audits; docs/design/ holds the design-process record
 schemas/ tests/ .claude/ .codex/
@@ -242,6 +242,10 @@ override the checkout, the repository, the branch and the masthead title.
 ```bash
 python3 -m unittest discover -s tests -t . -v
 python3 src/tool/sync_agents.py --check
+
+# Inside a Slurm allocation, hide the job from the tests: the protocol reads the
+# live allocation through either variable and would size the fixtures by it.
+env -u SLURM_JOB_ID -u SLURM_JOBID python3 -m unittest discover -s tests -t .
 ```
 
 The test tree needs no third-party package. Each `.claude/agents/<role>.md` is that
