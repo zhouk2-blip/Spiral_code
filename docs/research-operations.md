@@ -283,8 +283,8 @@ bindings. Keep these journals when moving a run. They hold the frozen
 responses, including superseded intent revisions. See
 [handoff boundaries](handoff-boundaries.md).
 
-Molecular and Analyze write to the absolute `response_path` in their briefs.
-Assemble reads these canonical responses and archives them. Legacy staging
+Analyze writes to the absolute `response_path` in its brief.
+Assemble reads this canonical response and archives it. Legacy staging
 reports remain accepted, but conflicting response/staging copies are rejected.
 Do not retry by changing report copies or fabricating a completed result.
 

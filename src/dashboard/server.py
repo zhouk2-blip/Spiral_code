@@ -287,7 +287,6 @@ def project_node(
         "finding_summary": activation.get("finding_summary") or None,
         "finding": finding_text(activation),
         "implementation_receipt": str(activation.get("implementation_receipt") or ""),
-        "molecular": record.get("molecular_assessment") or None,
         "pair": signature,
         "method_name": method_name,
         "method_thesis": str(proposal.get("method_thesis") or ""),

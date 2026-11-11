@@ -301,16 +301,16 @@ def build_ticket_histories(repo, export, work, mapping, selected_nodes=None):
         for entry in entries:
             tid = entry['ticket_id']
             responses = repo / 'runs' / tag / 'policy/responses'
-            candidates = [responses / (tid + '-analyze.json'), responses / (tid + '-molecular.json')]
+            candidates = [responses / (tid + '-analyze.json')]
             if entry['kind'] in {'replication', 'baseline'}:
-                for pattern in (tid + '-analyze.audit.*', tid + '-audit.*', tid + '-molecular.audit.*'):
+                for pattern in (tid + '-analyze.audit.*', tid + '-audit.*'):
                     candidates.extend(sorted(responses.glob(pattern)))
             for source in sorted(set(candidates)):
                 if not source.is_file():
                     continue
                 if source.is_symlink():
                     raise ProtocolError('ticket history source is a symlink: ' + str(source))
-                if source.name in {tid + '-analyze.json', tid + '-molecular.json'}:
+                if source.name == tid + '-analyze.json':
                     report = read_json(source, {})
                     if report.get('node_id') and report['node_id'] != nid:
                         skipped.append(
@@ -461,14 +461,12 @@ def branch_documents(export, entry, mapping, repository_url, restore_source):
     history = read_json(node / 'ticket-history/index.json', {})
     if history:
         heading += [
-            '[Surviving ticket-specific Analyze/Molecular reports and supplementary evaluations](ticket-history/README.md) '
+            '[Surviving ticket-specific Analyze reports and supplementary evaluations](ticket-history/README.md) '
             'are preserved separately from the root archive reports.',
             '',
         ]
         for file in history.get('files', []):
-            if file['ticket_id'] == entry['ticket_id'] and file['path'].endswith(
-                ('/analyze.json', '/molecular.json')
-            ):
+            if file['ticket_id'] == entry['ticket_id'] and file['path'].endswith('/analyze.json'):
                 heading += [
                     '- This ticket: '
                     + ' · '.join(

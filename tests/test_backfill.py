@@ -48,7 +48,6 @@ class BackfillTest(unittest.TestCase):
         node = read_json(path)
         node["research_intent"].pop("approach", None)
         (node.get("activation_evidence") or {}).pop("finding_summary", None)
-        node.pop("molecular_assessment", None)
         write_json(path, node)
 
     def _publish_trajectories(self, node_id: str) -> None:

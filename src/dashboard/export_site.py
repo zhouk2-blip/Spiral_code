@@ -11,7 +11,7 @@ zip file can serve; nothing in it needs Python.
 Static mode is a presentation of the research record, not an operations view.
 Build slots, resource pools, event streams, integrity findings, run logs, and
 implementation receipts are stripped here so the published page centres on the
-discovery tree, the best lineage, each node's method, and its molecular result.
+discovery tree, the best lineage, and each node's method and finding.
 
 Like the experiment archive, the record is split per node. ``state.json`` holds
 only what draws, searches and labels the tree; everything the inspector shows
@@ -65,7 +65,6 @@ OPERATIONAL_DETAIL_KEYS = {
 }
 # Read only by the inspector, so they travel in the node's own file.
 INSPECTOR_NODE_KEYS = (
-    "molecular",
     "implementation_receipt",
     "finding_summary",
     "observed_bottleneck",

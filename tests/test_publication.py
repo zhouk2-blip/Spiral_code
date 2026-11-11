@@ -69,7 +69,6 @@ class PublicationTest(unittest.TestCase):
         self.assertEqual(len(run['nodes']), 1)
         self.assertEqual(run['nodes'][0]['status'], 'buggy')
         self.assertEqual(run['unpublished'][0]['ticket_id'], 'pending')
-        self.assertIn('molecular.json', run['nodes'][0]['missing_optional'])
         self.assertEqual(len(run['nodes'][0]['excluded']), 4)
         (node / 'optimize.py').write_text('tampered = True\n')
         self.assertEqual(publication.inventory(self.repo)['runs']['demo']['nodes'], [])

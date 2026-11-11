@@ -373,7 +373,6 @@ def completed_result(
     research_intent: Mapping[str, Any],
     replicas: Sequence[Mapping[str, Any]],
     analysis: Mapping[str, Any] | None = None,
-    molecular: Mapping[str, Any] | None = None,
     profile_epoch: int | None = None,
     candidate_bundle_identity: bytes = b"",
     candidate_source_complexity: int | None = None,
@@ -395,7 +394,6 @@ def completed_result(
         "research_intent": dict(research_intent),
         "replicas": [dict(item) for item in replicas],
         "analysis": dict(analysis) if analysis else None,
-        "molecular": dict(molecular) if molecular else None,
         "seeds": sorted({int(item["seed"]) for item in replicas}),
     }
 

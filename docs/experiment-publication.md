@@ -121,7 +121,7 @@ attempts, and `publication-record.json` identifies its particular ticket. Some
 historical publishers overwrote root reports during replication. When the
 original report no longer exists, the README states the gap and does not present
 cumulative evidence as the exclusive result of the earlier ticket.
-Surviving ticket-specific Analyze and Molecular responses are additionally
+Surviving ticket-specific Analyze responses are additionally
 published under `ticket-history/TICKET/`, including supplemental replication
 audits. Its index records original policy paths and SHA-256 hashes. These
 responses remain distinct from the raw node `result.json`; a missing assembled
@@ -147,7 +147,7 @@ folders are added, while existing reports and repeated-seed attempts survive.
 ## Branch contents, scores and restoration
 
 The branch root contains actual `optimize.py`, `requirements.lock`, `result.json`,
-`assembled.json`, `analysis.json`, `molecular.json` when available, actual
+`assembled.json`, `analysis.json` when available, actual
 `seed-N/` and `smoke/` directories, original source references, comparisons,
 source-map, Parent diff, subsequent attempts and additive evidence snapshots.
 Missing reports and incomplete seed/control panels are explicit. Scores come

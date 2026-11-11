@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from . import anonymity, literature, molecules
+from . import anonymity, literature
 from .catalog import LAYERS, check_search_source
 from .campaign import validate_anchor_decision
 from .exploration import check_end_decision

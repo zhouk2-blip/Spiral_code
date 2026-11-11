@@ -67,7 +67,6 @@ class ExportSiteTest(unittest.TestCase):
         live = server.collect_node_detail(self.repo, "view", node_id)
         self.assertEqual(detail["tasks"], live["tasks"])
         self.assertEqual(detail["replicas"], live["replicas"])
-        self.assertEqual(detail["molecular"], live["molecular"])
 
     def test_inspector_fields_live_in_the_node_file_not_the_tree_index(self) -> None:
         node_id = self._finalize_one_node()

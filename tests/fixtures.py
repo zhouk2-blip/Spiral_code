@@ -176,57 +176,8 @@ def analysis(node_id: str, *, result: str = "confirmed", observables: Sequence[s
     }
 
 
-#: Molecules a digest fixture shows, so a test can quote them legitimately.
+#: Molecules the trajectory fixtures contain.
 CITABLE_SMILES = ("Clc1cc(N2CCNCC2)c2cc1-2", "CCC(C)(C)Br", "C=CC=C=NC(CC)=C(NO)C")
-
-
-def molecular_report(node_id: str, **overrides: Any) -> dict[str, Any]:
-    report = {
-        "node_id": node_id,
-        "headline": "Acyclic allene-rich molecules with almost no aromatic content",
-        "overall_character": (
-            "The optimizer proposes long acyclic chains carrying cumulated double "
-            "bonds, while its own best molecules are small aromatic amines."
-        ),
-        "chemistry_quality": {
-            "ring_systems": "sparse",
-            "aromaticity": "absent",
-            "synthetic_plausibility": "implausible",
-            "drug_likeness": "weak",
-            "structural_diversity": "narrow",
-        },
-        "per_task": [
-            {
-                "task": "drd2_docking",
-                "generated_character": (
-                    "Mostly acyclic chains of forty to ninety characters carrying "
-                    "cumulated double bonds and no ring closure."
-                ),
-                "score_gradient_reading": (
-                    "The highest-scoring molecule is a small chlorinated aromatic "
-                    "carrying a piperazine; the lowest are open chains."
-                ),
-                "missing_features": ["fused aromatic ring systems", "basic amine centres"],
-                "liabilities": ["cumulated double bonds a chemist would reject"],
-                "cited_smiles": [CITABLE_SMILES[0], CITABLE_SMILES[2]],
-            }
-        ],
-        "transferable_gaps": [
-            {
-                "gap": "the generator emits almost no closed ring systems",
-                "evidence": (
-                    "Ring closure appears in under a third of proposals, while the "
-                    "best-scoring molecules all carry rings."
-                ),
-                "generator_implication": (
-                    "A proposal step that cannot close rings cannot reach the "
-                    "chemistry its own reward signal prefers."
-                ),
-            }
-        ],
-    }
-    report.update(overrides)
-    return report
 
 
 def summary(

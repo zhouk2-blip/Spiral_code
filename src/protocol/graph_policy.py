@@ -1728,7 +1728,6 @@ def _assemble(paths, slot):
     check_candidate_changes(paths, snapshot, ticket, intent)
     implementation = _assembled_implementation(ticket, staging, source.parent)
     analysis, _ = handoffs.report(paths, ticket, 'analyze')
-    molecular, _ = handoffs.report(paths, ticket, 'molecular')
     result = execution.completed_result(
         ticket,
         source=source.read_bytes(),
@@ -1736,7 +1735,6 @@ def _assemble(paths, slot):
         research_intent=intent,
         replicas=replicas,
         analysis=analysis,
-        molecular=molecular,
         profile_epoch=epoch,
         candidate_bundle_identity=candidate_bundle.extension_identity(source),
         candidate_source_complexity=candidate_bundle.source_complexity(source),
@@ -1746,11 +1744,10 @@ def _assemble(paths, slot):
         result['implementation_record'] = implementation
     node_id = evidence.node_id_for(result['code_hash'], epoch)
     handoffs.archive_replica_refs(paths, result, ticket['ticket_id'], node_id)
-    # Preserve canonical responses in the archive too; consumers used the same
-    # conflict-checked report resolver, so these copies cannot silently diverge.
-    for name, value in (('analysis', analysis), ('molecular', molecular)):
-        if value is not None:
-            write_json(staging / f'{name}.json', value)
+    # Preserve the canonical response in the archive too; consumers used the same
+    # conflict-checked report resolver, so this copy cannot silently diverge.
+    if analysis is not None:
+        write_json(staging / 'analysis.json', analysis)
     write_json(staging / "result.json", result)
     return {
         "ticket_id": ticket["ticket_id"],
@@ -2409,7 +2406,6 @@ def _refresh_observation(
         return
     activation = node.get("activation_evidence") or {}
     observation["finding_summary"] = activation.get("finding_summary")
-    observation["molecular_assessment"] = node.get("molecular_assessment")
     observation["research_intent"] = node["research_intent"]
     observation["activation_evidence"] = node.get("activation_evidence")
     validate_payload("curate_observation", observation, label=f"{node_id} observation")

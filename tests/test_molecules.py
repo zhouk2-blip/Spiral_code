@@ -1,4 +1,4 @@
-"""The molecular digest: what the agent is shown, and what it may quote."""
+"""The molecular digest: what one node generated, read deterministically."""
 from __future__ import annotations
 
 import json
@@ -181,12 +181,6 @@ class DigestTest(unittest.TestCase):
             [self.root / "seed-0"], tasks=["zaleplon_mpo", "deco_hop"]
         )
         self.assertEqual([item["task"] for item in digest["tasks"]], ["zaleplon_mpo", "deco_hop"])
-
-    def test_citable_molecules_are_exactly_what_the_digest_showed(self) -> None:
-        digest = molecules.node_digest([self.root / "seed-0"], tasks=["deco_hop"])
-        quoted = molecules.citable_smiles(digest)
-        self.assertIn(digest["tasks"][0]["best_molecules"][0]["smiles"], quoted)
-        self.assertNotIn("c1ccccc1NCCOCCO", quoted)
 
     def test_a_directory_without_trajectories_is_skipped_quietly(self) -> None:
         digest = molecules.node_digest([self.root / "seed-9"], tasks=["deco_hop"])

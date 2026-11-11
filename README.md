@@ -111,12 +111,9 @@ forensic trail of hashes, paths, and line numbers, kept as the audit record.
 what changed, what happened, and what it means. Only the headline is
 length-bound; the summary exists to be readable, not to be short.
 
-`molecular` is the one role that reasons about output rather than method. It
-reads the per-task trajectories of proposed SMILES, describes what the algorithm
-actually generated, and names the chemistry it lacks. Its `per_task` blocks are
-descriptive and name their task for the human reader. Its `transferable_gaps`
-feed `improve` and may not name any benchmark objective, because the optimizer
-never learns which one it is solving.
+No agent reads the generated molecules. Trusted code derives, per task, how far
+the objective separated what the node produced, and Analyze receives it as
+`context.objective_response`.
 
 The Research Intent carries the matching half. Its `approach` states, before the
 run, how the method this node builds on works and what this node does
@@ -206,7 +203,7 @@ python3 src/dashboard/export_site.py --out site --inline             # local fil
 The export runs the same projections as the live server once and writes them as
 JSON next to a copy of the frontend, so the two never diverge. It keeps the
 discovery tree, the best lineage, each node's method and provenance, the finding,
-the molecular feature, and the five-task result. It strips the operations plane:
+and the five-task result. It strips the operations plane:
 build slots, resource pools, events, integrity findings, run logs, and
 implementation receipts (`--keep-logs` retains the bounded log tails). Like the
 experiment archive, the record is split per node: `data/RUN_TAG/state.json` holds

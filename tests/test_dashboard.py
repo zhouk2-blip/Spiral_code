@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from src.dashboard import server
+from src.protocol.policy_core import validate_payload
 from tests import fixtures
 
 
@@ -329,24 +330,17 @@ class DashboardTest(unittest.TestCase):
             server.finding_text({"finding_summary": {"headline": "only a headline"}}), ""
         )
 
-    def test_the_molecular_assessment_reaches_the_node_projection(self) -> None:
+    def test_a_record_from_the_retired_molecular_role_stays_valid_and_unshown(self) -> None:
+        """Older nodes carry a `molecular_assessment`; it is tolerated, never projected."""
         node_path = next((self.campaign.ledger.nodes_dir).glob("n-*.json"))
         record = json.loads(node_path.read_text())
-        record["molecular_assessment"] = fixtures.molecular_report(record["node_id"])
+        record["molecular_assessment"] = {"node_id": record["node_id"], "headline": "legacy"}
+        validate_payload("algorithm_node", record, label="legacy node")
         node_path.write_text(json.dumps(record))
 
         snapshot = server.collect_snapshot(self.repo, "view")
-        projected = next(
-            node for node in snapshot["nodes"] if node["id"] == record["node_id"]
-        )
-        self.assertEqual(
-            projected["molecular"]["chemistry_quality"]["aromaticity"], "absent"
-        )
-        self.assertTrue(projected["molecular"]["transferable_gaps"])
-
-    def test_a_node_without_a_molecular_assessment_projects_none(self) -> None:
-        snapshot = server.collect_snapshot(self.repo, "view")
-        self.assertTrue(all("molecular" in node for node in snapshot["nodes"]))
+        self.assertTrue(snapshot["nodes"])
+        self.assertTrue(all("molecular" not in node for node in snapshot["nodes"]))
 
 
     def seeded_detail(self, *, extra_seed: int | None = None) -> dict:

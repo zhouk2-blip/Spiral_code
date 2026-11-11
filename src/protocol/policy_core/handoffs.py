@@ -96,15 +96,14 @@ def trajectories(directories):
 
 
 def report(paths, ticket, role):
-    """One report contract for brief, Analyze and assemble, with legacy import.
+    """One Analyze report contract for brief, Analyze and assemble, with legacy import.
 
     A staging-only report remains readable. If both copies exist they must be
     identical; choosing a different copy in different consumers is forbidden.
     """
     canonical = response_path(paths.root, ticket['ticket_id'], role)
     root = staging(paths, ticket)
-    filename = 'analysis.json' if role == 'analyze' else 'molecular.json'
-    legacy = root / filename if root else None
+    legacy = root / 'analysis.json' if root else None
     first = read_json(canonical)
     second = read_json(legacy) if legacy else None
     if first is not None and second is not None and canonical_hash(first) != canonical_hash(second):

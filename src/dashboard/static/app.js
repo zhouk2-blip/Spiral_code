@@ -126,12 +126,6 @@ const elements = {
   candidateFindingHeadline: document.getElementById("candidate-finding-headline"),
   candidateReceiptWrap: document.getElementById("candidate-receipt-wrap"),
   candidateReceipt: document.getElementById("candidate-receipt"),
-  molecularHeadline: document.getElementById("candidate-molecular-headline"),
-  molecularChips: document.getElementById("candidate-molecular-chips"),
-  molecularCharacter: document.getElementById("candidate-molecular-character"),
-  molecularGaps: document.getElementById("candidate-molecular-gaps"),
-  molecularTasksWrap: document.getElementById("candidate-molecular-tasks-wrap"),
-  molecularTasks: document.getElementById("candidate-molecular-tasks"),
   seedTableBody: document.getElementById("seed-table-body"),
   taskTableBody: document.getElementById("task-table-body"),
   taskTableNote: document.getElementById("task-table-note"),
@@ -346,103 +340,6 @@ function renderFinding(node) {
   const receipt = String(node.implementation_receipt || "");
   elements.candidateReceiptWrap.hidden = !receipt;
   elements.candidateReceipt.textContent = receipt;
-}
-
-const CHEM_CHIPS = [
-  ["ring_systems", "rings"],
-  ["aromaticity", "aromatic"],
-  ["synthetic_plausibility", "synthesis"],
-  ["drug_likeness", "drug-like"],
-  ["structural_diversity", "diversity"],
-];
-
-//: What the algorithm actually generated, in words. The transferable gaps are
-//: the part a later Research Intent may act on, so they lead.
-function renderMolecular(molecular) {
-  elements.molecularChips.replaceChildren();
-  elements.molecularGaps.replaceChildren();
-  elements.molecularTasks.replaceChildren();
-
-  if (!molecular) {
-    elements.molecularHeadline.textContent =
-      "No molecular assessment for this node.";
-    elements.molecularCharacter.textContent = "";
-    elements.molecularTasksWrap.hidden = true;
-    return;
-  }
-
-  elements.molecularHeadline.textContent = molecular.headline || "—";
-  elements.molecularCharacter.textContent = molecular.overall_character || "";
-
-  const quality = molecular.chemistry_quality || {};
-  CHEM_CHIPS.forEach(([key, label]) => {
-    const value = quality[key];
-    if (!value) return;
-    const chip = document.createElement("span");
-    chip.className = `chem-chip chem-${String(value).replace(/_/g, "-")}`;
-    chip.textContent = `${label}: ${value}`;
-    elements.molecularChips.append(chip);
-  });
-
-  (molecular.transferable_gaps || []).forEach((gap) => {
-    const item = document.createElement("div");
-    item.className = "gap-item";
-    const title = document.createElement("strong");
-    title.textContent = gap.gap || "";
-    item.append(title);
-    [gap.evidence, gap.generator_implication].forEach((text) => {
-      if (!text) return;
-      const line = document.createElement("p");
-      line.textContent = String(text);
-      item.append(line);
-    });
-    elements.molecularGaps.append(item);
-  });
-
-  const tasks = molecular.per_task || [];
-  elements.molecularTasksWrap.hidden = !tasks.length;
-  tasks.forEach((task) => {
-    const block = document.createElement("div");
-    block.className = "molecular-task";
-
-    const name = document.createElement("h5");
-    name.textContent = task.task || "";
-    block.append(name);
-
-    [task.generated_character, task.score_gradient_reading].forEach((text) => {
-      if (!text) return;
-      const line = document.createElement("p");
-      line.textContent = String(text);
-      block.append(line);
-    });
-
-    [
-      ["Missing", task.missing_features],
-      ["Liabilities", task.liabilities],
-    ].forEach(([label, values]) => {
-      if (!Array.isArray(values) || !values.length) return;
-      const heading = document.createElement("p");
-      heading.className = "inspector-note";
-      heading.textContent = label;
-      block.append(heading);
-      const list = document.createElement("ul");
-      list.className = "gap-bullets";
-      values.forEach((value) => {
-        const entry = document.createElement("li");
-        entry.textContent = String(value);
-        list.append(entry);
-      });
-      block.append(list);
-    });
-
-    if (Array.isArray(task.cited_smiles) && task.cited_smiles.length) {
-      const smiles = document.createElement("pre");
-      smiles.className = "smiles-list";
-      smiles.textContent = task.cited_smiles.join("\n");
-      block.append(smiles);
-    }
-    elements.molecularTasks.append(block);
-  });
 }
 
 function renderMethodReferences(references) {
@@ -1011,7 +908,6 @@ function renderNodeSections(node) {
   renderApproach(node);
   renderMethodChange(node);
   renderFinding(node);
-  renderMolecular(node.molecular);
 }
 
 async function renderInspector() {
@@ -1058,7 +954,6 @@ async function renderInspector() {
   renderNodeSections({ ...node, ...(cached || {}) });
   if (STATIC_SITE && !cached) {
     elements.candidateFindingHeadline.textContent = "Loading…";
-    elements.molecularHeadline.textContent = "Loading…";
   }
   renderCandidateChecks(node.checks || []);
 
@@ -1092,7 +987,6 @@ async function renderInspector() {
       elements.candidateLog.textContent = `Could not load logs: ${error.message}`;
       if (STATIC_SITE) {
         elements.candidateFindingHeadline.textContent = `Could not load this node: ${error.message}`;
-        elements.molecularHeadline.textContent = "";
       }
     }
   }
@@ -1563,7 +1457,7 @@ function applyStaticMode() {
   }
   if (footerRole) footerRole.textContent = "Static export of the campaign record";
   elements.inspectorEmpty.textContent =
-    "Select a node to examine its method, finding, molecular feature, and five-task result.";
+    "Select a node to examine its method, finding, and five-task result.";
   updateRunOptions(STATIC_SITE.run_tags || [], STATIC_SITE.default_run);
 }
 

@@ -237,7 +237,7 @@ def context(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str, Any],
         'ticket_id', 'kind', 'round', 'parent_node_id', 'objective', 'question', 'mechanism_ids',
         'intervention_direction', 'continuation', 'knowledge_basis', 'ablation_basis') if ticket.get(key) is not None}
     paths = {name: f'nodes/{ident}/{file}' for name, ident, file in (
-        ('analysis', node_id, 'analysis.json'), ('molecular', node_id, 'molecular.json'),
+        ('analysis', node_id, 'analysis.json'),
         ('source', node_id, 'optimize.py'), ('parent_source', parent_id, 'optimize.py'))
         if ident and (run / 'nodes' / str(ident) / file).is_file()}
     return agents.context_for(

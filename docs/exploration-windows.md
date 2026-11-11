@@ -192,7 +192,7 @@ gate. `mean_leader` is descriptive, not a threshold. The selector returns
 `selection_evidence` (observed facts, untested hypotheses, evidence nodes); a
 choice below the formal Anchor or the highest-scoring candidate also states its
 `score_tradeoff` and `follow_up_test`. Mechanism potential backed by measured
-evidence (an activated mechanism, search-behavior or molecular changes, or a
+evidence (an activated mechanism, search-behavior or generated-output changes, or a
 Curate structural-limitation lesson it addresses) is a legitimate reason for
 such a choice; plausibility alone is not. Fallback is highest mean, then lower
 source complexity, then node ID; an empty pool promotes nothing and requires

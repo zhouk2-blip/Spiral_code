@@ -27,9 +27,9 @@ CLOSED_TEXT_LIMIT = 300
 FOCUSED_RELATED = 8
 #: Who receives the single-phase brief. ``single_phase`` is a property of the
 #: ticket, but the brief's narrowing is a property of its reader: the roles that
-#: write the code work from the bound intent and need little else. The roles that
-#: later judge what that code did - molecular and analyze - read the same ticket
-#: and need the evidence whole, or they re-read it from the archive themselves.
+#: write the code work from the bound intent and need little else. Analyze, which
+#: later judges what that code did, reads the same ticket and needs the evidence
+#: whole, or it re-reads it from the archive itself.
 BRIEF_ROLES = frozenset({'improve', 'draft', 'debug'})
 
 
@@ -86,10 +86,7 @@ def node_summary(node: Mapping[str, Any], limit: int = 800) -> dict[str, Any]:
         for m in activation.get('observable_measurements', [])]
     for key in ('possible_failure_causes', 'applicability_conditions'):
         summary['activation_evidence'][key] = excerpt(activation.get(key, [])[:5], 400)
-    molecular = node.get('molecular_assessment') or {}
-    summary['molecular_assessment'] = {'headline': excerpt(molecular.get('headline'), 400),
-        'transferable_gaps': excerpt(molecular.get('transferable_gaps', [])[:8], 300)}
-    summary['detail_note'] = 'Compact summary; full intent, all observables, conditions, chemistry and audit text remain in the indexed node.'
+    summary['detail_note'] = 'Compact summary; full intent, all observables, conditions and audit text remain in the indexed node.'
     return summary
 
 
@@ -174,9 +171,8 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
     planning = role == 'search_policy' and config['compact_planning_context']
     context = copy.deepcopy({k: v for k, v in raw.items()
                              if k not in {'evidence_view', 'node_dossiers', 'curate_view'}})
-    for field in ('blueprint', 'molecular_assessment'):
-        if context.get(field):
-            context[field] = excerpt(context[field], config['context_text_limit'])
+    if context.get('blueprint'):
+        context['blueprint'] = excerpt(context['blueprint'], config['context_text_limit'])
     view = view or raw.get('evidence_view') or {}
     nodes = view.get('nodes', {})
     store = CatalogStore(policy)

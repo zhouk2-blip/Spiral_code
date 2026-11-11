@@ -108,7 +108,7 @@ class ResearchHandoffTest(unittest.TestCase):
         write_json(Path(ab['response_path']), analysis)
         gp.assemble_command(self.paths, 0)
         result = read_json(st / 'result.json')
-        self.assertEqual(result['analysis'], analysis); self.assertIsNone(result['molecular'])
+        self.assertEqual(result['analysis'], analysis)
         outcome = self.finish()
         replica = read_json(self.paths.root / 'replicas' / outcome['node_id'] / 'seed-0.json')
         self.assertTrue(Path(replica['logs_and_artifacts']).is_dir())

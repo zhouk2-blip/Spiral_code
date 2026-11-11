@@ -192,12 +192,6 @@ class Ledger:
                 report.get("retained_mechanisms") or node.get("retained_mechanisms") or []
             )
 
-        molecular = completed_result.get("molecular")
-        if molecular is not None:
-            node["molecular_assessment"] = validate_payload(
-                "molecular_report", dict(molecular), label="molecular report"
-            )
-
         self._refresh(node, snapshot)
         write_evidence(self.nodes_dir / f"{node_id}.json", node)
         return node_id
@@ -291,7 +285,6 @@ class Ledger:
             "research_intent": node["research_intent"],
             "implementation_receipt": activation.get("implementation_receipt"),
             "finding_summary": activation.get("finding_summary"),
-            "molecular_assessment": node.get("molecular_assessment"),
             "activation_evidence": node.get("activation_evidence"),
             "mechanism_result": node.get("mechanism_result") or "inconclusive",
             "replica_scores": {
@@ -509,7 +502,6 @@ class Ledger:
             "evaluations": [],
             "aggregate_score": None,
             "activation_evidence": None,
-            "molecular_assessment": None,
             "mechanism_result": None,
             "anchor_eligibility": None,
             "retained_mechanisms": list(result.get("retained_mechanisms") or []),

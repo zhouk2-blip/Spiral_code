@@ -200,9 +200,9 @@ class ReviewContextTest(unittest.TestCase):
     def test_a_single_phase_brief_narrows_only_the_roles_that_write_the_code(self):
         """``single_phase`` is the ticket's property; the brief is its reader's.
 
-        molecular and analyze read the same ticket after the code has run and
-        must judge it on the whole evidence, so the brief's narrowing must not
-        reach them - otherwise they re-read the archive themselves.
+        Analyze reads the same ticket after the code has run and must judge it
+        on the whole evidence, so the brief's narrowing must not reach it -
+        otherwise it re-reads the archive itself.
         """
         base = {'ticket_id': 't1', 'lineage_id': 'L01', 'parent_node_id': 'n-aaaaaaaaaaaa',
                 'catalog_version': self.store.current()['version']}

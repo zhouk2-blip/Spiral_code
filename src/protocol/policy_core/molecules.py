@@ -5,14 +5,10 @@ writes, per task, the full trajectory of proposed SMILES with the score each one
 received. This module reads those trajectories and builds the **molecular
 digest**: a bounded, deterministic excerpt of what the algorithm generated.
 
-The digest is what the ``molecular`` role is shown and, exactly as with every
-other role, it is what the protocol validates that role's citations against. A
-molecule quoted as evidence must appear here; a molecule the agent invents is
-rejected.
+Trusted code reads the digest to derive how far each objective separated what
+the node generated (`objective_response`), which is what reaches Analyze.
 
-This module extracts and counts. It never interprets. Judging whether the
-chemistry is any good is the agent's job, and keeping the two apart is what
-makes the agent's prose checkable against something.
+This module extracts and counts. It never interprets.
 
 No RDKit. The orchestrator runs without third-party packages, so the structural
 counters here are honest string-level readings of the SMILES text, named so that
@@ -57,9 +53,8 @@ def string_level_counters(molecules: Sequence[str]) -> dict[str, Any]:
     """Deterministic SMILES-text readings of a molecule set.
 
     These are text heuristics, not RDKit perception, and the key names say so.
-    They exist to give the ``molecular`` role a quantitative anchor and to let a
-    reader check its prose: an agent claiming rich ring systems over a set whose
-    ``ring_closure_rate`` is zero is visibly wrong.
+    They give a reader a quantitative anchor: a claim of rich ring systems over a
+    set whose ``ring_closure_rate`` is zero is visibly wrong.
     """
     total = len(molecules)
     if not total:
@@ -279,19 +274,3 @@ def objective_readings(digest: Mapping[str, Any]) -> dict[str, Any]:
         "tasks_without_trajectories": list(digest.get("tasks_without_trajectories") or []),
     }
 
-
-def citable_smiles(digest: Mapping[str, Any]) -> set[str]:
-    """Every molecule the digest actually showed, which is what may be quoted."""
-    quoted: set[str] = set()
-    for task in digest.get("tasks") or []:
-        for key in ("best_molecules", "worst_molecules", "final_molecules", "initial_molecules"):
-            for item in task.get(key) or []:
-                smiles = str(item.get("smiles") or "")
-                if smiles:
-                    quoted.add(smiles)
-    return quoted
-
-
-def digest_tasks(digest: Mapping[str, Any]) -> set[str]:
-    """The task names the digest covers."""
-    return {str(task.get("task") or "") for task in digest.get("tasks") or []}

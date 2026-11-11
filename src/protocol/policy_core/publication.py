@@ -169,7 +169,7 @@ def inventory(repo: Path, run_tags: list[str] | None = None) -> dict[str, Any]:
                     'excluded': excluded,
                     'missing_optional': [
                         name
-                        for name in ('analysis.json', 'molecular.json', 'smoke')
+                        for name in ('analysis.json', 'smoke')
                         if not (node / name).exists()
                     ],
                 }
@@ -617,7 +617,7 @@ def describe_node(repo, row, destination):
         '- [Final source symbol index](source-map.json) · [Comparison data](comparison.json)',
         '',
     ]
-    for name in ('analysis.json', 'molecular.json', 'smoke'):
+    for name in ('analysis.json', 'smoke'):
         lines.append(
             f'- [{name}]({name}{"/" if name=="smoke" else ""})'
             if (node / name).exists()
