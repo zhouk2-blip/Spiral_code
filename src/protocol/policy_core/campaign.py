@@ -48,7 +48,7 @@ _SETTING_DEFAULTS: dict[str, Any] = {
     "discovery_lineage_budget": 16,
     "discovery_top_k": 8,
     "discovery_finalist_count": 4,
-    "discovery_improvement_budget": 8,
+    "discovery_improvement_budget": 12,
     "discovery_improvement_wave_size": 4,
     "suggestion_batch_size_by_stage": {
         "discovery": 10,

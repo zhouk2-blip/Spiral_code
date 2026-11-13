@@ -31,7 +31,7 @@ A. Discovery
    free improvement of the finalists
      no Blueprint and no Layer: each Child makes one change of its own choosing
      four siblings per wave, three seeds per Child, the Anchor selected after each wave
-     at most 8 Children per finalist (discovery_improvement_budget)
+     at most 12 Children per finalist (discovery_improvement_budget)
                   |
    human gate: choose one lineage and record why
                   |

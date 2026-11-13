@@ -655,7 +655,7 @@ class CampaignStateMachineTest(unittest.TestCase):
         self.assertEqual(settings["discovery_lineage_budget"], 16)
         self.assertEqual(settings["discovery_top_k"], 8)
         self.assertEqual(settings["discovery_finalist_count"], 4)
-        self.assertEqual(settings["discovery_improvement_budget"], 8)
+        self.assertEqual(settings["discovery_improvement_budget"], 12)
         self.assertEqual(settings["discovery_improvement_wave_size"], 4)
         self.assertEqual(settings["finetune_wave_size"], 4)
         self.assertEqual(settings["finetune_max_children"], 24)

@@ -11,7 +11,7 @@
   "discovery_lineage_budget": 16,
   "discovery_top_k": 8,
   "discovery_finalist_count": 4,
-  "discovery_improvement_budget": 8,
+  "discovery_improvement_budget": 12,
   "discovery_improvement_wave_size": 4,
 
   "search_seeds": [0, 1, 2],

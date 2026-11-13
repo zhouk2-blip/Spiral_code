@@ -394,7 +394,7 @@ Continuing after failed confirmation requires a new campaign with a fresh hidden
 discovery_lineage_budget = 16
 discovery_top_k = 8
 discovery_finalist_count = 4
-discovery_improvement_budget = 8
+discovery_improvement_budget = 12
 discovery_improvement_wave_size = 4
 ```
 
@@ -1114,7 +1114,7 @@ This is an explicit cooperative-Candidate trust model. Separate environments pre
 discovery_lineage_budget = 16
 discovery_top_k = 8
 discovery_finalist_count = 4
-discovery_improvement_budget = 8      # Children per finalist; 0 disables free improvement
+discovery_improvement_budget = 12     # Children per finalist; 0 disables free improvement
 discovery_improvement_wave_size = 4
 
 search_seeds = [0, 1, 2]
