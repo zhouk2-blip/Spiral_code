@@ -414,6 +414,17 @@ class CampaignStateMachineTest(unittest.TestCase):
         self.assertIsNotNone(snapshot["saturation_notice"])
         self.assertEqual(snapshot["campaign_status"], "discovery")
 
+    def test_a_human_may_turn_on_seed_concurrency_for_a_running_campaign(self) -> None:
+        snapshot = self.campaign.snapshot
+        self.assertNotIn("slot_seed_concurrency", snapshot["settings"])
+        updated = campaign.apply_human_action(
+            snapshot, {"action": "adjust_budget", "budget_updates": {"slot_seed_concurrency": 3}})
+        self.assertEqual(updated["settings"]["slot_seed_concurrency"], 3)
+        self.assertNotEqual(updated["settings_hash"], snapshot["settings_hash"])
+        with self.assertRaises(CampaignError):
+            campaign.apply_human_action(
+                snapshot, {"action": "adjust_budget", "budget_updates": {"slot_seed_concurrency": 0}})
+
     def test_a_human_may_not_adjust_a_frozen_evaluation_rule(self) -> None:
         with self.assertRaises(CampaignError) as raised:
             campaign.apply_human_action(

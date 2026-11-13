@@ -300,6 +300,10 @@ slot's boundary and the GPU each slot is given stay what they were. Every seed
 keeps its own staging directory, session root, log and receipt, and a seed that
 fails does not stop the others. The seeds share one GPU, so a Candidate whose
 three seeds do not fit in its memory together needs a smaller setting.
+A campaign frozen without the setting takes it at a settled round boundary
+through the human action `adjust_budget` with
+`{"budget_updates": {"slot_seed_concurrency": 3}}`; the seeds launched after
+that boundary run together, and evidence already recorded is untouched.
 
 Measured on SPIRAL2 node `n-6a2f134b12dc` (one A40): its three seeds took 36.1
 minutes of computation one after another and 16.5 minutes together, no seed ran

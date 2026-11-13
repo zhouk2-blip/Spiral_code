@@ -1851,6 +1851,9 @@ def _human_adjust_budget(snapshot: dict[str, Any], action: Mapping[str, Any]) ->
         "development_max_children_per_lineage",
         "deep_research_soft_round_budget",
         "assigned_gpu_ids",
+        # How a slot runs a ticket's seeds, not what they are evaluated on: it
+        # applies to the seeds launched after the boundary.
+        "slot_seed_concurrency",
     }
     unknown = sorted(set(updates) - adjustable)
     if unknown:
