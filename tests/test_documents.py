@@ -12,7 +12,13 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 AGENT_DIR = REPO_ROOT / ".claude" / "agents"
-SHARED_RULES = [REPO_ROOT / "src" / "tool" / "shared_rules.md", REPO_ROOT / "src" / "tool" / "ticket_roles.md"]
+ROLE_RULES = sorted((REPO_ROOT / "src" / "tool" / "roles").glob("*.md"))
+SHARED_RULES = [REPO_ROOT / "src" / "tool" / "shared_rules.md", REPO_ROOT / "src" / "tool" / "ticket_roles.md",
+                *ROLE_RULES]
+#: The sections every agent prompt has, in this order.
+PROMPT_SECTIONS = ("# Role", "# Read first", "# Input", "# Do", "# Output", "# Never")
+#: A prompt is a page a person reads; field rules belong in the files it names.
+PROMPT_LINE_LIMIT = 200
 REFERENCE = re.compile(r"`([A-Za-z0-9_./-]+\.(?:md|py|json))`")
 
 
@@ -105,21 +111,56 @@ class DocumentReferenceTest(unittest.TestCase):
 
 
 class AgentPromptTest(unittest.TestCase):
-    """Each agent file is a complete prompt; shared rules reach it as generated blocks."""
+    """Each agent prompt says what the role is for and what it hands over.
 
-    def test_every_agent_carries_the_rules_its_role_shares(self) -> None:
+    Rules several roles share, and a role's field rules, are written once under
+    `src/tool/` and named under "Read first"; nothing is copied into a prompt.
+    """
+
+    def agents(self) -> list[Path]:
         agents = sorted(AGENT_DIR.glob("*.md"))
         self.assertTrue(agents)
-        for path in agents:
+        return agents
+
+    def section(self, text: str, heading: str) -> str:
+        start = text.index(f"\n{heading}")
+        end = text.find("\n# ", start + 1)
+        return text[start:end if end != -1 else len(text)]
+
+    def test_every_agent_has_the_same_readable_shape(self) -> None:
+        for path in self.agents():
             text = path.read_text(encoding="utf-8")
-            sources = ["src/tool/shared_rules.md"]
-            if path.stem in {"draft", "improve", "debug"}:
-                sources.append("src/tool/ticket_roles.md")
-            for source in sources:
-                self.assertIn(f"<!-- BEGIN {source}:", text, f"{path.name} lacks the {source} block")
-                self.assertIn(f"<!-- END {source} -->", text, f"{path.name} lacks the {source} block")
-            self.assertIn("## Contract", text, f"{path.name} lacks its own contract")
+            headings = [line for line in text.splitlines() if line.startswith("# ")]
+            order = [next((h for h in headings if h.startswith(s)), None) for s in PROMPT_SECTIONS]
+            self.assertNotIn(None, order, f"{path.name} lacks one of {PROMPT_SECTIONS}")
+            self.assertEqual(order, [h for h in headings if h in order],
+                             f"{path.name} does not keep the sections in order")
+            self.assertLessEqual(len(text.splitlines()), PROMPT_LINE_LIMIT,
+                                 f"{path.name} outgrew a readable prompt; move field rules to src/tool/roles/")
+            self.assertNotIn("<!-- BEGIN", text, f"{path.name} still carries a copied block")
             self.assertNotIn("agent_contracts/", text, f"{path.name} still points at a separate contract")
+
+    def test_every_agent_states_its_handoff(self) -> None:
+        """The Role section shows who hands the role its work and who receives the answer."""
+        for path in self.agents():
+            role = self.section(path.read_text(encoding="utf-8"), "# Role")
+            self.assertIn("```text", role, f"{path.name} does not draw its handoff")
+            self.assertIn("──▶", role, f"{path.name} does not draw its handoff")
+
+    def test_every_agent_names_the_rules_it_must_read(self) -> None:
+        for path in self.agents():
+            read_first = self.section(path.read_text(encoding="utf-8"), "# Read first")
+            required = ["src/tool/shared_rules.md"]
+            if path.stem in {"draft", "improve", "debug"}:
+                required.append("src/tool/ticket_roles.md")
+            if (REPO_ROOT / "src" / "tool" / "roles" / path.name).is_file():
+                required.append(f"src/tool/roles/{path.name}")
+            for source in required:
+                self.assertIn(f"`{source}`", read_first, f"{path.name} does not tell its agent to read {source}")
+
+    def test_every_role_reference_belongs_to_an_agent(self) -> None:
+        for path in ROLE_RULES:
+            self.assertTrue((AGENT_DIR / path.name).is_file(), f"{path.name} has no agent that reads it")
 
 
 if __name__ == "__main__":

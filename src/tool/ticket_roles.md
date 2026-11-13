@@ -1,60 +1,67 @@
 # Rules shared by draft, improve and debug
 
-This file is copied into the draft, improve and debug agent files between
-generated markers by `src/tool/sync_agents.py`. Edit it here, never inside an
-agent file. Each agent file keeps only its own role's responsibility.
+The draft, improve and debug prompts list this file under **Read first**, after
+`src/tool/shared_rules.md`. It holds what the three roles that write code share:
+the phases of a ticket, the implementation record, and the Candidate package.
+What a brief contains and Objective anonymity are in `src/tool/shared_rules.md`.
 
-### The brief
+## The phases of a ticket
 
-Start with the task and direct evidence in one brief; follow its history index
-when needed. Before dispatching you the orchestrator runs
+Your brief names one `phase`. Each phase is one request and one answer.
 
-```bash
-python3 src/protocol/graph_policy.py brief --run-tag RUN_TAG --slot N --role ROLE
+| `phase` | You return | Bound by | Then |
+| --- | --- | --- | --- |
+| `plan` | a `research_intent` (or a `plan_obstacle`); no source edits | `graph_policy.py bind-intent` | a fresh `apply` brief |
+| `apply` | the edited Candidate bundle and an `implementation_record` | `graph_policy.py bind-implementation` | smoke, then every seed, then Analyze |
+| `implement` | both at once, for a `single_phase` ticket | `graph_policy.py bind-implement` | smoke, then every seed, then Analyze |
+
+## The Research Intent
+
+The intent is a **causal claim**, not a score target: this change implements this
+mechanism, that mechanism moves this observable, and that may move the score.
+"Increase score" alone is refused.
+
+```json
+{
+  "observed_bottleneck": "the behaviour in the Parent's evidence you respond to, cited by node",
+  "approach": {
+    "method_basis": "what this node builds on and how that algorithm works",
+    "novelty": "the one mechanism added and what distinguishes it"
+  },
+  "mechanism": "the one thing that changes about how the method works",
+  "mechanism_signature": "a short stable name for that mechanism",
+  "implementation_change": "how the mechanism enters the code",
+  "activation_observables": [
+    {"name": "...", "expected_direction": "increase | decrease | change | unchanged", "measurement": "how it is measured"}
+  ],
+  "expected_score_effect": {"direction": "increase | non_inferior | decrease", "minimum_mean_effect": 0.0},
+  "falsifier": "the observation that would show the mechanism did not happen",
+  "applicability_conditions": ["where this result should and should not transfer"],
+  "used_evidence_node_ids": ["nodes from context.evidence_view.nodes"],
+  "oracle_suggestion_batch_size": 10
+}
 ```
 
-and gives you the immutable request path in the command's `brief` field. Read
-that file first. The per-slot brief is only a changing convenience alias. Write
-your JSON to the `response_path` the brief names.
+- `approach` is what a human reads first on the dashboard. Write both fields for
+  a person: no hashes, no file paths, no line numbers, no bare node ids where a
+  phrase would do. `mechanism` and `implementation_change` stay precise.
+- `activation_observables` are the intermediate quantities that must move if the
+  mechanism actually ran. Analyze measures every one of them.
+- `expected_score_effect.minimum_mean_effect` is at least
+  `context.minimum_mean_effect`. It comes from frozen stage policy after noise
+  calibration; you do not invent it.
+- `oracle_suggestion_batch_size` equals `stage_profile.suggestion_batch_size`.
+- A ticket that carries `goal_id`, `approach_id`, `question`, `mechanism_ids`,
+  `source_node_ids`, `conditions`, `rationale`, `catalog_version`,
+  `intervention_direction`, `continuation` or `combination` has frozen them:
+  preserve them in the intent unchanged. `direction` is one of add, modify,
+  remove, validate or combination. Signatures remain legacy aliases, not identity.
+- `parallel_rationale` explains deliberate overlap with an intent in
+  `context.pending_intents`.
+- In a campaign joined to a knowledge tree, `knowledge_basis` names what the
+  change builds on (see `src/tool/shared_rules.md`).
 
-| Field | What it gives you |
-| --- | --- |
-| `ticket`, `stage_profile` | Frozen task, Parent, seeds and evaluation conditions; research links include goal, approach, question, rationale, sources, conditions and catalog version |
-| `focus.parent`, `focus.anchor` | Node identity and `evidence_ref` into `context.evidence_view.nodes`; follow the reference for score and behavior evidence |
-| `focus.siblings`, `focus.lineage_history_ids` | Same-Parent children, separately from the full lineage history |
-| `focus.active_layer`, `focus.artifacts.blueprint` | Finetune scope and frozen interfaces, when applicable |
-| `focus.artifacts` | Candidate source and published Parent summaries, logs and trajectories; missing artifacts must be reported |
-| `context.parent_intent`, `context.bound_intent` | Original Parent intent and any already bound task intent |
-| `context.evidence_view` | Relevant compact node and legacy cluster summaries; long audit records are indexed |
-| `context.evidence_index` | Valid citation IDs, exact path templates, catalog version and guidance for reading full evidence on demand; search seeds only |
-| `context.knowledge` | In a campaign joined to a knowledge tree, what to read first: mechanisms, insights and counterexamples, each insight's support (campaign, round, experiment node IDs), and `trace`, the command that follows a support to its experiment |
-| `context.catalog` | With a knowledge tree: the background experiment index, as its pinned version and its on-demand `query` and `locate` commands; nothing of it is inlined. Without one: specific mechanisms, relevant support and counterexamples, applicability conditions and contribution gaps |
-| `context.task_research`, `context.research_state` | Task rationale and, in Research in Depth, persistent goals, approaches, prior attempts, investment and review conditions |
-| `context.pending_intents` | Bound, unfinished same-round work; explain complementary or deliberate overlapping interventions |
-| `context.handoff` | Open questions, removable mechanisms and lessons with their source and status |
-
-Validation uses the role contract, frozen task identity and catalog version;
-binding also rechecks current pending intents. Citations may also name real nodes
-in `evidence_index.known_node_ids` after reading their indexed artifacts. An
-excerpt is not the complete audit.
-
-### Objective anonymity
-
-When the campaign anonymizes Objectives, your request names them `objective-A` to
-`objective-E` in benchmark order, and every evaluation artifact under `nodes/`
-appears as a view under `policy/views/` with the same labels. Read and cite those
-views. `catalog.detail_path` is a labelled copy of the published catalog, not the
-original, and the catalog's `query` and `locate` commands label their output and
-hand you views in the same way. The ledger record, the Curate observation and the
-cluster file are not reachable from your request at all - their content is already
-inlined, labelled, in `evidence_view` and `catalog`, and `locate` serves a labelled
-copy of an experiment's record. Do not open `data/benchmark_tasks.json`,
-`data/heldout_tasks.json`, the evaluator, or a node's raw `nodes/<node>/` files, and do
-not try to infer which Objective a label is: the optimizer never learns it, and a
-design built for a named Objective is overfitting, not research. Per-objective diagnostics (one label stalls, another
-regresses) remain legitimate evidence.
-
-### Plan, then apply
+## Plan, then apply
 
 Use the explicit `phase` in the brief.
 
@@ -101,7 +108,7 @@ for the unchanged files lets evaluation start. A legacy one-line
 `implemented_intent:` acknowledgement still works and is shown to Analyze as a
 missing record, not as a failure.
 
-### Implement: plan and apply in one request
+## Implement: plan and apply in one request
 
 A Research-in-Depth improve or ablation ticket marked `single_phase` has one phase,
 `implement`. The Search Policy position already froze its Parent, goal, direction,
@@ -122,7 +129,7 @@ formal replica and freezes at the Candidate seal, so pre-registration is
 unchanged. A refused part, a failed smoke or a `blocked` record comes back to the
 same phase; answer with a corrected response at the same path.
 
-### Candidate package and dependencies
+## Candidate package and dependencies
 
 The worktree owns `optimize.py`, `external/`, its model-asset manifest and
 dependency declaration. Read `docs/candidate-bundles.md` before introducing
@@ -132,7 +139,26 @@ replicas. Models and dependencies introduced relative to the code Parent are
 registered in the intent's `new_assets` and `new_dependencies`; the same check
 runs at binding and before the Candidate is sealed.
 
-### Preparation inputs
+## Candidate runtime rules
+
+- `optimize.py prepare --corpus PATH --artifact-dir DIR --seed INT --device cuda`
+  may use the unlabeled corpus, bundled implementation/configuration and permitted
+  registered model assets, and must publish reusable state without task labels.
+- `optimize.py run --artifact-dir DIR --device cuda` speaks JSONL on
+  stdin/stdout; stderr is diagnostics only.
+- Every `suggest` message contains exactly the batch size the evaluator
+  announces in `init`. Read it from the protocol; never hard-code 10.
+- Seed every RNG from the seed in `init`. Never assume 0.
+- Route tensor work to logical `cuda:0`. Device choice is not yours.
+- Install only into `<worktree>/runs/staging/.venv`, and only through
+  `src/candidate/candidate_dependency.sh`.
+- The JSONL protocol, offline runtime, task agnosticism, candidate-side
+  canonicalization and duplicate rejection, and bounded valid fallbacks all stay
+  intact through every change.
+- Seeds, oracle budget and timeouts arrive in `stage_profile`. Never read or set
+  them yourself.
+
+## Preparation inputs
 
 An optional `preparation_inputs.json` asks for a controlled, sandboxed
 preparation whose artifact can later be inherited; see `docs/candidate-bundles.md`.
@@ -145,7 +171,7 @@ plan, register each in the intent's `preparation_inputs` with `load` (`full` or
 checkpoint unlabeled yourself; eligibility comes only from the trusted
 preparation record.
 
-### Mechanism identity in plan
+## Mechanism identity in plan
 
 In a campaign joined to a knowledge tree, classification is neither yours nor the
 catalog's. Name the tree node or insight your change builds on in
@@ -169,7 +195,7 @@ wording, layer names or equal scores. Preserve the frozen ticket target, questio
 source evidence and conditions. A repair that preserves the method normally
 reuses its identity with an implementation variant.
 
-### Freeze rules
+## Freeze rules
 
 A bound intent may be revised only before formal evaluation; each revision is
 journaled and the earlier one is kept. The Candidate seal before the first formal

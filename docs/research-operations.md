@@ -265,10 +265,11 @@ evidence each round and revises classification and synthesis in a scoped
 historical review when evidence calls for one; Search Policy maintains goals and
 routes.
 
-Authoritative prompts are `.claude/agents/*.md`, with the shared rules in
-`src/tool/shared_rules.md` and `src/tool/ticket_roles.md`. Run sync_agents.py after
-editing any of them; it fills the generated blocks and projects the role files
-and integrity guard into `.codex`, not hooks.json.
+Authoritative prompts are `.claude/agents/*.md`. Each is one page (role and
+handoff, read first, input, do, output, never) and names the rules it needs:
+`src/tool/shared_rules.md`, `src/tool/ticket_roles.md` and the role's field rules
+in `src/tool/roles/`. Run sync_agents.py after editing a prompt; it projects the
+role files and integrity guard into `.codex`, not hooks.json.
 Inactive Layer preservation is a prompt/Analyze obligation beyond the program's
 checks of observable ownership, interfaces and wave budget; no semantic equivalence
 proof of arbitrary code is claimed.

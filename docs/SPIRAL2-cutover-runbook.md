@@ -54,7 +54,7 @@
    python3 src/protocol/knowledge_tree.py migrate-prepare --run-tag SPIRAL2 --scenario-id mol-denovo-300 --out migration/SPIRAL2
    ```
 
-4. 对每个 `migration/SPIRAL2/requests/<family>.json`，用迁移模式运行 Curate（见 `.claude/agents/curate.md` 的 “Migration mode” 一节），把回答写到 `migration/SPIRAL2/responses/<family>.json`。这 12 个请求互相独立，可以并行运行。
+4. 对每个 `migration/SPIRAL2/requests/<family>.json`，用迁移模式运行 Curate（见 `src/tool/roles/curate.md` 的 “Migration mode” 一节），把回答写到 `migration/SPIRAL2/responses/<family>.json`。这 12 个请求互相独立，可以并行运行。
 5. 生成筛选报告，**由人审核**：
 
    ```bash

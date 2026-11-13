@@ -278,7 +278,8 @@ proposal is bound. In Research in Depth a plan may return a structured
 ticket, frees its slot and refunds its window position, and the next
 `search_policy` request lists it in `plan_obstacles` for an
 `obstacle_dispositions` decision. The shared rules for draft, improve and debug
-are in `src/tool/ticket_roles.md`, copied into each of those agent files.
+are in `src/tool/ticket_roles.md`, which each of those agent files names under
+"Read first".
 
 After `bind-intent`, dispatch apply with the fresh immutable `brief` path returned
 by that command. It contains the normalized bound intent; keep the earlier plan

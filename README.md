@@ -81,7 +81,8 @@ src/                     source code
   candidate/             Candidate environments, assets, snapshots and the wheelhouse
   dashboard/             live dashboard and the static site export
   tool/                  what the orchestrator and agents read: program.md, contract.md, shared agent rules,
-                         method catalogues; sync_agents.py assembles the agent prompts
+                         role field rules (roles/), method catalogues; sync_agents.py projects
+                         the agent prompts into .codex
 data/                    GuacaMol / PMO benchmark and held-out tasks, the DRD2 oracle model
 oracle                   link to data/oracle: the scoring library opens oracle/*.pkl from the repository root
   guacamol/              corpus written by src/evaluator/prepare.py (git-ignored)
@@ -100,8 +101,9 @@ schemas/ tests/ .claude/ .codex/
 | `docs/design/context.md` | The vocabulary companion to that specification. |
 | `src/tool/contract.md` | The hard benchmark protocol and the `optimize.py` contract. |
 | `src/tool/program.md` | The orchestrator loop that drives one campaign. |
-| `.claude/agents/<role>.md` | Each research role's complete prompt: what it receives, must return and may not do. |
-| `src/tool/shared_rules.md`, `src/tool/ticket_roles.md` | Rules several roles share, copied into their agent files by `src/tool/sync_agents.py`. |
+| `.claude/agents/<role>.md` | Each research role's prompt, one readable page: its role and handoff, what it reads first, its input, what it does, its output, and what it never does. |
+| `src/tool/shared_rules.md`, `src/tool/ticket_roles.md` | Rules several roles share, written once and named under each prompt's "Read first". |
+| `src/tool/roles/<role>.md` | The field rules trusted code checks that role's answer against (improve, analyze, curate, search_policy). |
 | `schemas/research_protocol.schema.json` | Every payload, in one versioned artifact. |
 | `runs/RUN_TAG/policy/blueprints/` | The workflow decomposition and refinement plan of the node Finetune selected, produced by the `blueprint` role. There is no generic workflow document; the Blueprint replaces it. |
 | `src/tool/smiles_method.md`, `src/tool/cross_domain_black_box_methods.md` | Method catalogues the Idea role mines. |
@@ -283,13 +285,13 @@ python3 src/tool/sync_agents.py --check
 env -u SLURM_JOB_ID -u SLURM_JOBID python3 -m unittest discover -s tests -t .
 ```
 
-The test tree needs no third-party package. Each `.claude/agents/<role>.md` is that
-agent's complete prompt: its contract and working procedure, plus generated
-blocks holding the rules several roles share. Those rules are written once in
-`src/tool/shared_rules.md` (every role) and `src/tool/ticket_roles.md` (draft,
-improve, debug); edit them there, never inside the generated blocks.
-`sync_agents.py` fills the blocks, then projects the agent files and
-`.claude/hooks/guard.py` into `.codex/`.
+The test tree needs no third-party package. Each `.claude/agents/<role>.md` is one
+readable page with the same six sections: Role (with the handoff drawn), Read
+first, Input, Do, Output and Never. Everything longer is written once under
+`src/tool/` and named under "Read first": `src/tool/shared_rules.md` (every
+role), `src/tool/ticket_roles.md` (draft, improve, debug) and
+`src/tool/roles/<role>.md` (a role's field rules). Nothing is copied into a prompt. `sync_agents.py` projects the agent
+files and `.claude/hooks/guard.py` into `.codex/`.
 
 ## Campaign artifacts
 
