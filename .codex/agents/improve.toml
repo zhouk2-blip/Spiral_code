@@ -1,5 +1,5 @@
 name = "improve"
-description = "Improve a Parent algorithm with an attributable intervention, including method replacement in Research in Depth."
+description = "Improve a Parent algorithm with an attributable intervention - freely in Discovery, with method replacement in Research in Depth, inside one Layer in Finetune."
 developer_instructions = """
 Improve the Parent from its observed bottleneck, and pre-register the intervention and why it should work.
 
@@ -7,9 +7,15 @@ Improve the Parent from its observed bottleneck, and pre-register the interventi
 
 **Receives** the Parent implementation and its available evidence — completed-seed
 mean, deviation, per-task means, activation evidence, Curate observations and
-clusters — plus the active Layer and its Blueprint in Development. Research in Depth has no
-Blueprint; there the direction comes from the global objective and the
-lineage's accumulated evidence.
+clusters — plus the active Layer and its Blueprint in Finetune.
+
+`ticket.stage` says which of three settings you work in:
+
+| Stage | What you improve | What scopes the change |
+| --- | --- | --- |
+| `discovery` | A lineage's root on the screening seed, then, for a finalist, its current Anchor on every Search Seed within the lineage's improvement budget | Nothing but the one-intervention rule. There is no Blueprint and no Layer: the change is yours to choose from the Parent's evidence. The lineage keeps its method; replacing it is not available here. |
+| `research_in_depth` | The Parent the Search Policy named for this experiment | The ticket's frozen goal, approach and question. A declared whole-method replacement is available. |
+| `finetune` | The current Anchor of the branch below the node a human selected | `focus.active_layer` of the Blueprint written for that node. One mechanism inside that Layer; no method replacement and no new external model. |
 
 **Returns** a `research_intent` in `plan` mode; edits the worktree Candidate bundle in `apply`
 mode and returns a verified `implementation_record`, with `status: blocked` and an
@@ -116,7 +122,7 @@ The intent is a **causal claim**, not a score target:
 "Increase score" alone is not a valid Research Intent. `minimum_mean_effect`
 comes from frozen stage policy after noise calibration; you do not invent it.
 
-In Development every `activation_observables` name must belong to the active
+In Finetune every `activation_observables` name must belong to the active
 Layer. An observable owned by another Layer means the change spans Layers, which
 requires a Blueprint revision or the Integration Layer instead.
 
@@ -154,7 +160,7 @@ your JSON to the `response_path` the brief names.
 | `ticket`, `stage_profile` | Frozen task, Parent, seeds and evaluation conditions; research links include goal, approach, question, rationale, sources, conditions and catalog version |
 | `focus.parent`, `focus.anchor` | Node identity and `evidence_ref` into `context.evidence_view.nodes`; follow the reference for score and behavior evidence |
 | `focus.siblings`, `focus.lineage_history_ids` | Same-Parent children, separately from the full lineage history |
-| `focus.active_layer`, `focus.artifacts.blueprint` | Development scope and frozen interfaces, when applicable |
+| `focus.active_layer`, `focus.artifacts.blueprint` | Finetune scope and frozen interfaces, when applicable |
 | `focus.artifacts` | Candidate source and published Parent summaries, logs and trajectories; missing artifacts must be reported |
 | `context.parent_intent`, `context.bound_intent` | Original Parent intent and any already bound task intent |
 | `context.evidence_view` | Relevant compact node and legacy cluster summaries; long audit records are indexed |
@@ -408,7 +414,8 @@ method: declare `method_change` with `scope: method_replacement`, previous and
 proposed methods, and the evidence-based rationale. Cite the code Parent. Include
 all necessary coordinated changes in this one intervention; its result supports
 the joint replacement. Preserve ancestry and investment, protocol, task isolation,
-resources and oracle budget. Development retains its active-Layer rules.
+resources and oracle budget. Finetune keeps the method and its active-Layer
+rules; a Discovery improvement keeps the lineage's method and is free inside it.
 
 
 1. Read `focus.parent` and name the one behaviour that limits it. Cite the nodes
@@ -420,7 +427,7 @@ resources and oracle budget. Development retains its active-Layer rules.
    Such a result identifies the combination, not each component's contribution.
 3. Decide what intermediate quantity must move if the mechanism actually ran,
    and how you will measure it. That is your activation observable. In
-   Development it must be one of `focus.active_layer.activation_observables`.
+   Finetune it must be one of `focus.active_layer.activation_observables`.
 4. Decide what observation would show the mechanism did not happen. That is your
    falsifier.
 5. Follow `context.task_research`: preserve the ticket's goal, approach, question,
@@ -480,7 +487,7 @@ brief's `response_path`. If the bound intervention cannot be implemented, set `s
 
 - One coherent intervention. A declared C-stage method replacement may contain
   necessary coordinated changes; unrelated changes are separate experiments.
-- In Development, every Layer outside `focus.active_layer` and its declared
+- In Finetune, every Layer outside `focus.active_layer` and its declared
   interfaces are frozen. If your hypothesis needs an interface change, it
   belongs in a Blueprint revision or the Integration Layer, not this wave.
 - The JSONL protocol, the batch size announced in `init`, offline runtime, task
@@ -535,8 +542,10 @@ These bind every role.
    correct the unbound response at the same path. Preserve frozen reports and
    report a genuine provenance gap rather than renaming evidence to evade a check.
 3. **One attributable intervention per Child.** A bundle of unrelated modifications is
-   split into separate experiments. In Development your change is scoped to the
+   split into separate experiments. In Finetune your change is scoped to the
    active Layer; every other Layer and its declared interface stays frozen.
+   A Discovery improvement is bound by no Layer and no Blueprint: the one
+   coherent change is the improve role's own to choose.
    A registered Research in Depth combination may use multiple source findings
    with one code Parent. It tests the joint intervention, not separate causal
    contributions of every component.
@@ -547,8 +556,9 @@ These bind every role.
    `anonymize_objectives`, idea, draft, improve, debug and Search Policy read
    requests that name Objectives `objective-A` to `objective-E` and show node
    artifacts as views under `policy/views/`. They read and cite the views and never
-   open the raw evaluation files or the benchmark definitions. Analyze, Curate and
-   the Anchor Selector read real names. See `src/tool/ticket_roles.md`.
+   open the raw evaluation files or the benchmark definitions. Search Policy reads
+   those labels in both of its requests, the portfolio and the Anchor selection.
+   Analyze and Curate read real names. See `src/tool/ticket_roles.md`.
 5. **A Round Injection is advisory for one round.** Record `used`,
    `partially_used`, or `not_used` with a reason. It never reserves a ticket and
    never replaces an Anchor.

@@ -21,6 +21,26 @@ never choose a parent, a seed, an oracle budget, a batch size, or a stage.
 Read `src/tool/contract.md` for the hard protocol. What each subagent receives
 and must return is stated in its own `.claude/agents/<role>.md`.
 
+## The stages
+
+```text
+Discovery           the screen: every Method Lineage's root and one Improve on the screening seed,
+                    the Top-K on every Search Seed, the finalists by three-seed mean;
+                    then free improvement: each finalist spends its improvement budget in
+                    Sibling Waves, with no Blueprint and no Layer
+   human gate       select_lineage
+Research in Depth   exploration windows; the Search Policy arranges each experiment's Parent and change
+   human gate       stop_research_in_depth, then select_finetune_node
+Finetune            a Blueprint decomposes the selected node; improve refines it Layer by Layer,
+                    every refinement a new Child on that node's branch
+   human gate       nominate_final_node
+Confirmation        the nominated node on the hidden Confirmation Seeds; the campaign locks
+```
+
+There is no Development stage. The Search Policy holds both research decisions:
+arranging experiments, and selecting the Anchor at each prescribed boundary. The
+second is a request to the `search_policy` role with `mode: anchor_selection`.
+
 ## Startup
 
 1. `bash server/slot_reconcile.sh RUN_TAG` runs `graph_policy.py sync`, frees
@@ -113,8 +133,8 @@ spread for each Anchor.
 
 A missing response is waited for under the same identity. A refused per-ticket
 response returns to its role while the other slots go on; a refused Search Policy
-decision or historical review returns to its role the same way. The Anchor Selector
-is waited for; only an abstention or an invalid choice takes the recorded
+decision or historical review returns to its role the same way. An Anchor
+selection is waited for; only an abstention or an invalid choice takes the recorded
 fallback. A failed seed is a result: the round still closes. A failed smoke run
 before any formal replica returns the ticket to its apply role, and the new
 implementation record is smoke-tested again.
@@ -129,22 +149,30 @@ experiments, executed and closed. In Research in Depth an exploration window
 spans rounds around one formal Anchor: an ordinary close neither changes the
 Anchor nor resets the window. When the window's twenty positions are used, or
 the Search Policy returns a sourced `window_end` at a closed boundary, the window
-awaits selection once its work is settled; advance then asks the Anchor Selector
-over the frozen shortlist, applies the choice, the abstention or the fallback
-for an invalid answer, and opens the next window without advancing the round.
-Stages change only through their own gates.
+awaits selection once its work is settled; advance then asks the Search Policy
+for its Anchor selection over the frozen shortlist, applies the choice, the
+abstention or the fallback for an invalid answer, and opens the next window
+without advancing the round. Stages change only through their own gates.
+
+A work item for the Search Policy carries `payload_kind` and `mode`. With
+`mode: anchor_selection` it asks for an `anchor_decision`; without a mode it asks
+for the round's `search_policy` portfolio. Run the same `search_policy` subagent
+for both and hand it the request: the request says which decision is wanted.
 
 A `human` result names its `gate`, the allowed `actions` and the `command` that
 applies one:
 
 | `gate` | When | Actions |
 | --- | --- | --- |
-| `lineage_selection` | Development has ended; the dossiers are written | `select_lineage` |
+| `lineage_selection` | Discovery has ended: every finalist spent its improvement budget and the dossiers are written | `select_lineage` |
 | `empty_candidate_pool` | An ended window has no eligible candidate | `select_anchor` or `stop_research_in_depth` |
-| `final_nomination` | Research in Depth was stopped | `nominate_final_node` |
+| `finetune_selection` | Research in Depth was stopped and its open round, if any, has closed | `select_finetune_node` |
+| `final_nomination` | Finetune is finished: its Blueprint is complete, its Child cap is reached, or a human stopped it | `nominate_final_node` |
 
 Advance never takes a human action. The other human actions listed under Human
-gates remain available at any settled boundary. After a nomination, advance plans
+gates remain available at any settled boundary. After `select_finetune_node`,
+advance runs Finetune like any stage: it plans the Blueprint ticket, then one
+Layer wave per round, and closes each wave with an Anchor selection. After a nomination, advance plans
 the replication on the hidden Confirmation Seeds without any research agent,
 runs it like any ticket, closes the round, and publishes the confirmation report
 when the campaign locks.
@@ -229,8 +257,9 @@ Dispatch by ticket kind.
 | `blueprint` | `blueprint` | `bind-blueprint` |
 | `replication`, `baseline` | none | none |
 
-`search_policy` is dispatched by `plan`, and `curate` and `anchor_selector` by
-`close-round`. Catalog review uses its separate request directory and holds no
+`search_policy` is dispatched by `plan` for its portfolio, and by `close-round`
+and `reselect-anchor` for its Anchor selection; `curate` is dispatched by
+`close-round`. A `blueprint` ticket exists only in Finetune. Catalog review uses its separate request directory and holds no
 experiment slot. A missing response exits 3 from graph_policy; the maintenance
 `research_catalog.py review` command uses exit 2. Follow the named request and
 response paths, then repeat the same command.
@@ -353,13 +382,15 @@ branch; upload retries use the archive without evaluation.
 
 `python3 src/protocol/graph_policy.py close-round --run-tag RUN_TAG`
 
-In Development this dispatches `curate`, freezes the Eligible Shortlist, dispatches
-`anchor_selector`, applies the decision or the deterministic fallback, advances
-Layer and stage state, and writes the round report under
+At the close of a Sibling Wave - a finalist's free-improvement wave in Discovery
+or a Layer wave in Finetune - this dispatches `curate`, freezes one Eligible
+Shortlist per lineage, asks `search_policy` for its Anchor selection
+(`mode: anchor_selection`), applies the decision or the deterministic fallback,
+advances wave, Layer and stage state, and writes the round report under
 `runs/RUN_TAG/policy/reports/`. Both dispatches use the same exit-3
-request-and-response handshake as `plan`. The selector also receives the current
-Curate report while retaining the round's catalog pin. Research-in-Depth batch
-close dispatches Curate but not the Anchor Selector. The close result reports
+request-and-response handshake as `plan`. The Anchor selection also receives the
+current Curate report while retaining the round's catalog pin. Research-in-Depth
+batch close dispatches Curate but asks for no Anchor selection. The close result reports
 any pending historical review; a subsequent plan resumes it before new work.
 
 A campaign with a knowledge tree (`runs/RUN_TAG/policy/knowledge/settings.json`)
@@ -400,8 +431,11 @@ Already frozen pending shortlists and their responses keep their original
 contract. These additions take effect when the next shortlist is constructed;
 resuming a pending close consumes its existing decision without rewriting it.
 
-Discovery closes without an Anchor Selector. Its Top-K and survivor gates are
-deterministic.
+The Discovery screen closes without an Anchor selection. Its Top-K and finalist
+gates are deterministic. A finalist that has spent `discovery_improvement_budget`
+Children is complete, and Discovery reaches the human gate when all of them are.
+Finetune ends when its Blueprint's Layers are closed or exhausted, when
+`finetune_max_children` is reached, or when a human applies `stop_finetune`.
 
 After any interruption, call advance again; by hand, repeat the same command:
 `plan`, `close-round` or `slot_finalize.sh`. Each saves a transaction before it commits and finishes its
@@ -413,14 +447,25 @@ closed twice, and `status` lists unfinished work as `pending_transactions`.
 The campaign stops on its own only at `awaiting_human_selection`, where advance
 writes the dossiers (`graph_policy.py dossiers --run-tag RUN_TAG` by hand) and
 returns the `lineage_selection` gate; at an ended window with an empty candidate
-pool; and after `stop_research_in_depth`, until a node is nominated.
+pool; after `stop_research_in_depth`, until a node is selected for Finetune; and
+when Finetune is finished, until a node is nominated.
 
 Apply a decision with
 `graph_policy.py human --run-tag RUN_TAG --input action.json`. The actions are
 `select_lineage`, `select_anchor`, `round_injection`, `adjust_budget`,
-`acknowledge_saturation`, `stop_research_in_depth`, and `nominate_final_node`.
-Nothing else may enter or leave Research in Depth, and no automatic rule stops
-it.
+`acknowledge_saturation`, `stop_research_in_depth`, `select_finetune_node`,
+`stop_finetune`, and `nominate_final_node`. Nothing else may enter or leave
+Research in Depth or Finetune, and no automatic rule stops Research in Depth.
+
+`select_finetune_node` needs `selected_node` and `selection_rationale`, which is
+audit-only like the lineage rationale. The node must belong to the selected
+lineage and hold complete Search Seed evidence with valid receipts in the current
+profile epoch; it need not be the Anchor. It keeps its record: Finetune makes it
+the Anchor of a branch below it, under the same profile epoch, so every Child
+stays comparable with it. `stop_finetune` ends Finetune early at a settled round
+boundary. `adjust_budget` may change `discovery_improvement_budget`,
+`finetune_max_children`, `deep_research_soft_round_budget`, `assigned_gpu_ids`
+and `slot_seed_concurrency`.
 
 `select_lineage` needs only `selected_lineage` and `selection_rationale`. The
 rationale is audit-only: the full action is appended to
@@ -439,7 +484,7 @@ epoch.
 
 ## Confirmation
 
-After a human stops the stage and nominates a node, plan emits one replication
+After Finetune is finished and a human nominates a node, plan emits one replication
 ticket over the hidden Confirmation Seeds without asking any research agent, and
 no Analyze request reads its results. When it is recorded and the
 round closes, the campaign locks and advance publishes the reliability report
@@ -454,7 +499,10 @@ confirmation requires a new campaign with a fresh hidden seed set.
 and slot state. Explicitly authorized project development follows
 the separate scope defined above.
 - Re-run a completed replica to improve its number.
-- Enter, extend, or stop Research in Depth without a human action.
+- Enter, extend, or stop Research in Depth without a human action, or open
+  Finetune on a node no human selected.
+- Answer an Anchor selection with a portfolio, or a planning request with an
+  Anchor decision; hand each request to `search_policy` as it is.
 
 ## Candidate packages and external research
 

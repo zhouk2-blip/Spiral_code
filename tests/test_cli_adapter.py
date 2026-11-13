@@ -196,7 +196,7 @@ class CliAdapterTest(unittest.TestCase):
         self.run_cli("plan", "--run-tag", self.run_tag)
         reserved = self.run_cli("next", "--run-tag", self.run_tag, "--slot", "0")
 
-        # A Development ticket needs all three Search Seeds; supply only one.
+        # A free-improvement ticket needs all three Search Seeds; supply only one.
         reserved["ticket"]["seeds"] = [0, 1, 2]
         reserved["ticket"]["research_intent"] = fixtures.intent()
         (self.repo / ".slots" / "slot-0.ticket.json").write_text(json.dumps(reserved))

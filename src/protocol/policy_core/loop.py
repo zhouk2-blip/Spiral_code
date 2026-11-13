@@ -247,9 +247,19 @@ def _boundary(port: Port, snapshot):
             return 'write_dossiers', f"round-{snapshot['round']}", port.dossiers, None
         human = {'gate': 'lineage_selection', 'actions': ['select_lineage'],
                  'dossiers': sorted(str(path) for path in paths.dossiers.glob('*.json'))}
-    elif status == 'confirmation_pending' and not snapshot.get('nominated_node'):
+    elif status == 'awaiting_finetune_selection':
+        # Research in Depth was stopped: a human names the node Finetune refines.
         lineage = exploration.selected_lineage(snapshot) or {}
-        human = {'gate': 'final_nomination', 'actions': ['nominate_final_node'], 'formal_anchor': lineage.get('anchor')}
+        human = {'gate': 'finetune_selection', 'actions': ['select_finetune_node'],
+                 'selected_lineage': lineage.get('lineage_id'), 'formal_anchor': lineage.get('anchor')}
+    elif status == 'awaiting_final_nomination' or (status == 'confirmation_pending'
+                                                   and not snapshot.get('nominated_node')):
+        # Finetune is finished. A campaign stopped before Finetune existed waits
+        # here too, under the status it was stopped with.
+        lineage = exploration.selected_lineage(snapshot) or {}
+        human = {'gate': 'final_nomination', 'actions': ['nominate_final_node'],
+                 'formal_anchor': lineage.get('anchor'),
+                 'finetune_base_node': (snapshot.get('finetune') or {}).get('base_node')}
     window = _window(snapshot)
     if window and window['status'] == 'awaiting_selection':
         frozen = read_json(port.selection_path(snapshot))

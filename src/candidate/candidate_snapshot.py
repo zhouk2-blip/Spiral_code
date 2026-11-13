@@ -21,7 +21,7 @@ def seal(worktree: Path, stage: str, cache: Path) -> dict:
     if state and (state.get("status") != "ready" or state.get("lock_sha256") != bundle.file_digest(lock)
                   or state.get("declaration_sha256") != bundle.file_digest(worktree / "requirements.in")):
         raise ValueError("node environment declaration changed or its build is incomplete; sync dependencies first")
-    bundle.verify_assets(source, cache, allowed=stage in {"research_in_depth", "confirmation"})
+    bundle.verify_assets(source, cache, allowed=stage in {"research_in_depth", "finetune", "confirmation"})
     current = {"schema_version": 1, "code_hash": bundle.code_hash(source, lock.read_bytes()),
                "candidate_bundle": bundle.manifest(source), "lock_sha256": bundle.file_digest(lock)}
     path = staging / "candidate-seal.json"
@@ -36,7 +36,7 @@ def seal(worktree: Path, stage: str, cache: Path) -> dict:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("worktree", type=Path)
-    parser.add_argument("stage", choices=("discovery", "development", "research_in_depth", "confirmation"))
+    parser.add_argument("stage", choices=("discovery", "research_in_depth", "finetune", "confirmation"))
     parser.add_argument("asset_cache", type=Path)
     args = parser.parse_args()
     try:

@@ -46,7 +46,7 @@ class EndToEndCampaignTest(unittest.TestCase):
         served = 0
         for path in sorted((self.paths.root / "requests").glob("*.json")):
             request = read_json(path)
-            if request['role'] not in {'curate', 'anchor_selector', 'search_policy'}:
+            if request['role'] not in {'curate', 'search_policy'}:
                 continue
             target = Path(request["response_path"])
             if target.is_file():
@@ -67,7 +67,8 @@ class EndToEndCampaignTest(unittest.TestCase):
                             'kind': 'new_experiment', 'question': 'What is the isolated fixture contribution?',
                             'next_action': 'Use a controlled synthetic comparison.'}]} for nid in nodes}}}
             return report
-        if role == "anchor_selector":
+        if agents.selecting_anchor(role, context):
+            # The Search Policy's other decision: the Anchor, over the frozen shortlist.
             return fixtures.anchor_decision()
         if role == "search_policy":
             anchor = self.deep_anchor(context)
@@ -253,8 +254,29 @@ class EndToEndCampaignTest(unittest.TestCase):
         self.assertEqual(snapshot["campaign_status"], "research_in_depth")
 
         write_json(action, {"action": "stop_research_in_depth"})
-        graph_policy.human_command(self.paths, action)
-        final = graph_policy.load_snapshot(self.paths)["lineages"][lineage]["anchor"]
+        gate = graph_policy.human_command(self.paths, action)
+        self.assertEqual(gate["campaign_status"], "awaiting_finetune_selection")
+        base = graph_policy.load_snapshot(self.paths)["lineages"][lineage]["anchor"]
+        write_json(action, {"action": "select_finetune_node", "selected_node": base,
+                            "selection_rationale": "the cleanest deep-research result, with headroom to refine"})
+        gate = graph_policy.human_command(self.paths, action)
+        self.assertEqual((gate["stage"], gate["campaign_status"]), ("finetune", "finetune"))
+        self.assertEqual(gate["finetune"]["base_node"], base)
+
+        # Finetune: the Blueprint round, then one wave per Layer, each closed by an Anchor selection.
+        closed = self.run_rounds(8, until="awaiting_final_nomination")
+        self.assertEqual(closed["campaign_status"], "awaiting_final_nomination")
+        snapshot = graph_policy.load_snapshot(self.paths)
+        self.assertEqual(snapshot["finetune"]["completion_reason"], "blueprint_complete")
+        self.assertEqual(snapshot["lineages"][lineage]["layer_status"],
+                         {"generator": "closed", "acquisition": "closed", "integration": "closed"})
+        view = self.paths.ledger().view("campaign", snapshot)
+        refined = [n for n in view["nodes"].values() if n["stage"] == "finetune"]
+        self.assertEqual(len(refined), 6)
+        self.assertTrue(all(n["profile_epoch"] == view["nodes"][base]["profile_epoch"] for n in refined))
+        self.assertIn(base, {n["parent_id"] for n in refined}, "the first wave branches from the selected node")
+
+        final = snapshot["lineages"][lineage]["anchor"]
         write_json(action, {"action": "nominate_final_node", "nominated_node": final})
         graph_policy.human_command(self.paths, action)
 
@@ -319,13 +341,18 @@ class EndToEndCampaignTest(unittest.TestCase):
                 f"{path.name} exposes the Selection Rationale to anything that reads it",
             )
 
-    def test_the_selector_payload_matches_the_specified_fields(self) -> None:
-        # Discovery, then the Blueprint round, then one wave that produces Children.
-        self.run_rounds(5)
-        request = next(
-            read_json(path)
-            for path in sorted((self.paths.root / "requests").glob("anchor_selector-*.json"))
-        )
+    def anchor_requests(self) -> list[dict[str, Any]]:
+        """Every request that asked the Search Policy for an Anchor selection."""
+        requests = [read_json(path) for path in sorted((self.paths.root / "requests").glob("search_policy-*.json"))]
+        return [request for request in requests if request["context"].get("mode") == "anchor_selection"]
+
+    def test_the_anchor_selection_payload_matches_the_specified_fields(self) -> None:
+        # The Discovery screen, then one free-improvement wave that produces Children.
+        self.run_rounds(4)
+        self.assertFalse(sorted((self.paths.root / "requests").glob("anchor_selector-*.json")),
+                         "there is no separate Anchor Selector role")
+        request = self.anchor_requests()[0]
+        self.assertEqual((request["role"], request["payload_kind"]), ("search_policy", "anchor_decision"))
         context = request["context"]
         for field in ("current_anchor", "eligible_shortlist", "stage", "global_objective", "evidence_view"):
             self.assertIn(field, context, f"the selector payload is missing {field}")
@@ -334,8 +361,12 @@ class EndToEndCampaignTest(unittest.TestCase):
         self.assertTrue(context["evidence_view"]["clusters"])
         for retired in ("node_dossiers", "curate_view"):
             self.assertNotIn(retired, context)
-        self.assertIsNotNone(context["active_layer"], "Development populates the active Layer")
+        self.assertEqual(context["stage"], "discovery")
+        self.assertIsNone(context["active_layer"], "no Layer governs a Discovery improvement wave")
         self.assertNotIn("selection_rationale", context)
+        # An Anchor selection is not asked to plan: it carries no portfolio inputs.
+        for planning in ("exploration_window", "execution_slot_count", "allowed_oracle_batches", "plan_obstacles"):
+            self.assertNotIn(planning, context)
 
     def test_an_agent_may_not_invent_human_guidance(self) -> None:
         context = agents.context_for("search_policy", evidence_view={"nodes": {}, "clusters": {}})
@@ -402,12 +433,12 @@ class EndToEndCampaignTest(unittest.TestCase):
             except agents.PendingAgentDecision:
                 for path in sorted((self.paths.root / "requests").glob("*.json")):
                     request = read_json(path)
-                    if request['role'] not in {'curate', 'anchor_selector', 'search_policy'}:
+                    if request['role'] not in {'curate', 'search_policy'}:
                         continue
                     target = Path(request["response_path"])
                     if target.is_file():
                         continue
-                    if request["role"] == "anchor_selector":
+                    if agents.selecting_anchor(request["role"], request["context"]):
                         # A node that was never offered.
                         write_json(target, fixtures.anchor_decision(
                             action="select_anchor", selected_anchor="n-ffffffffffff"))
@@ -441,7 +472,7 @@ class EndToEndCampaignTest(unittest.TestCase):
         # Curate is answered; the shortlist is frozen and committed.
         graph_policy.close_round_command(self.paths)
         snapshot = graph_policy.load_snapshot(self.paths)
-        self.assertEqual(snapshot["round"], 1, "Discovery closes without an Anchor Selector")
+        self.assertEqual(snapshot["round"], 1, "the Discovery screen closes without an Anchor selection")
 
     def test_every_per_ticket_role_gets_a_brief_it_can_act_on(self) -> None:
         """The brief must name the evidence and the paths the contracts promise."""
@@ -487,19 +518,46 @@ class EndToEndCampaignTest(unittest.TestCase):
             for field in ("research_intent", "mechanism_result", "anchor_eligibility"):
                 self.assertIn(field, observation)
 
-    def test_a_development_brief_carries_the_blueprint_and_active_layer(self) -> None:
-        self.run_rounds(3)
+    def reach_finetune(self) -> str:
+        """Drive the campaign to an open Finetune on the baselined Anchor; returns the lineage."""
+        self.run_rounds(12, until="awaiting_human_selection")
+        lineage = graph_policy.dossiers_command(self.paths)["dossiers"][0]
+        action = self.repo / "human.json"
+        write_json(action, {"action": "select_lineage", "selected_lineage": lineage,
+                            "selection_rationale": "it holds the cleanest attribution"})
+        graph_policy.human_command(self.paths, action)
+        self.run_rounds(1)  # the profile epoch and its Anchor baseline
+        write_json(action, {"action": "stop_research_in_depth"})
+        graph_policy.human_command(self.paths, action)
+        base = graph_policy.load_snapshot(self.paths)["lineages"][lineage]["anchor"]
+        write_json(action, {"action": "select_finetune_node", "selected_node": base,
+                            "selection_rationale": "refine the baselined Anchor"})
+        graph_policy.human_command(self.paths, action)
+        return lineage
+
+    def test_a_finetune_brief_carries_the_blueprint_and_active_layer(self) -> None:
+        lineage = self.reach_finetune()
+        base = graph_policy.load_snapshot(self.paths)["finetune"]["base_node"]
         work_plan = self.settle(graph_policy.plan_command)
-        for position, _ticket in enumerate(work_plan["tickets"]):
-            graph_policy.next_command(self.paths, position % 2)
-            self.evaluate(position % 2, 0.5)
+        self.assertEqual([t["kind"] for t in work_plan["tickets"]], ["blueprint"])
+        graph_policy.next_command(self.paths, 0)
+        request = read_json(Path(graph_policy.brief_command(self.paths, 0)["brief"]))
+        self.assertEqual(request["role"], "blueprint")
+        self.assertEqual(request["context"]["finetune"], {"base_node": base, "current_anchor": base})
+        self.assertEqual(request["context"]["planning_budget"]["remaining_children"], 6,
+                         "Finetune plans inside its own budget, whatever the lineage spent before")
+        self.assertEqual(request["focus"]["parent"]["node_id"], base, "the Blueprint decomposes the selected node")
+        self.evaluate(0, 0.5)
         self.settle(graph_policy.close_round_command)
 
         self.settle(graph_policy.plan_command)
         graph_policy.next_command(self.paths, 0)
         brief = read_json(Path(graph_policy.brief_command(self.paths, 0)["brief"]))
+        self.assertEqual((brief["ticket"]["stage"], brief["ticket"]["lineage_id"]), ("finetune", lineage))
+        self.assertEqual(brief["ticket"]["parent_node_id"], base)
+        self.assertFalse(brief["context"]["allow_method_replacement"], "Finetune refines; it does not replace the method")
         blueprint = brief["context"]["blueprint"]
-        self.assertIsNotNone(blueprint, "an improve brief in Development carries the Blueprint")
+        self.assertIsNotNone(blueprint, "an improve brief in Finetune carries the Blueprint")
         self.assertEqual(
             blueprint["development_order"], ["generator", "acquisition", "integration"]
         )
@@ -509,17 +567,22 @@ class EndToEndCampaignTest(unittest.TestCase):
         self.assertTrue(layer["frozen_interfaces"])
         self.assertTrue(layer["activation_observables"])
 
-    def test_an_improve_brief_carries_the_parent_evidence_and_its_paths(self) -> None:
-        self.run_rounds(3)  # through the Discovery pair into Development
-        work_plan = self.settle(graph_policy.plan_command)
-        blueprint_tickets = [t for t in work_plan["tickets"] if t["kind"] == "blueprint"]
-        self.assertTrue(blueprint_tickets)
-        for position, _ticket in enumerate(work_plan["tickets"]):
-            graph_policy.next_command(self.paths, position % 2)
+        # The wave closes with the Search Policy's Anchor selection, scoped to the active Layer.
+        for position, _ticket in enumerate(graph_policy.load_snapshot(self.paths)["tickets"]):
+            if position:
+                graph_policy.next_command(self.paths, position % 2)
             self.evaluate(position % 2, 0.5)
         self.settle(graph_policy.close_round_command)
+        selections = [request["context"] for request in self.anchor_requests()
+                      if request["context"]["stage"] == "finetune"]
+        self.assertEqual(len(selections), 1)
+        self.assertEqual(selections[0]["active_layer"]["layer_id"], "generator")
 
-        self.settle(graph_policy.plan_command)
+    def test_an_improve_brief_carries_the_parent_evidence_and_its_paths(self) -> None:
+        self.run_rounds(3)  # through the Discovery screen into the finalists' free improvement
+        work_plan = self.settle(graph_policy.plan_command)
+        self.assertEqual({t["kind"] for t in work_plan["tickets"]}, {"improve"},
+                         "no Blueprint round stands before a finalist's improvement")
         graph_policy.next_command(self.paths, 0)
         brief = read_json(Path(graph_policy.brief_command(self.paths, 0)["brief"]))
         self.assertEqual(brief["role"], "improve")
@@ -534,11 +597,9 @@ class EndToEndCampaignTest(unittest.TestCase):
         self.assertTrue(brief['focus']['lineage_history_ids'])
         for nid in brief['focus']['siblings']:
             self.assertEqual(read_json(self.paths.root / 'nodes' / f'{nid}.json')['parent_id'], parent['node_id'])
-        self.assertIsNotNone(brief["focus"]["active_layer"], "Development scopes one Layer")
-        self.assertIn(
-            brief["focus"]["active_layer"]["layer_id"],
-            brief["focus"]["layer_status"],
-        )
+        self.assertIsNone(brief["focus"]["active_layer"], "Discovery improvement is free of any Layer")
+        self.assertIsNone(brief["context"]["blueprint"])
+        self.assertEqual(brief["ticket"]["seeds"], [0, 1, 2])
         seeds = brief["focus"]["artifacts"]["parent_evaluations"]
         self.assertEqual([entry["seed"] for entry in seeds], ["0", "1", "2"])
         for entry in seeds:

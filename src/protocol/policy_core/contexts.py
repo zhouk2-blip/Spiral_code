@@ -7,6 +7,7 @@ from typing import Any, Mapping
 
 from . import TERMINAL_TICKET_STATES, canonical_hash, read_json
 from .catalog import CatalogStore, contribution_status, excerpt, settings, resolve_reference
+from .campaign import setting as campaign_setting
 from .research import ResearchStore
 from . import anonymity
 from . import catalog_maintenance as maintenance
@@ -165,10 +166,13 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
                     snapshot: Mapping[str, Any], ticket: Mapping[str, Any] | None = None,
                     view: Mapping[str, Any] | None = None) -> dict[str, Any]:
     ticket = ticket or {}; config = settings(policy)
+    # The Search Policy's Anchor selection judges a frozen shortlist. It reads
+    # that shortlist's candidates, not the planning state its portfolio reads.
+    asked = 'anchor_selection' if raw.get('mode') == 'anchor_selection' and role == 'search_policy' else role
     focused = bool(ticket.get('single_phase')) and role in BRIEF_ROLES
     related_limit = FOCUSED_RELATED if focused else config['context_related_nodes']
     # Planning keeps its breadth but reads history compactly; full records stay indexed.
-    planning = role == 'search_policy' and config['compact_planning_context']
+    planning = asked == 'search_policy' and config['compact_planning_context']
     context = copy.deepcopy({k: v for k, v in raw.items()
                              if k not in {'evidence_view', 'node_dossiers', 'curate_view'}})
     if context.get('blueprint'):
@@ -177,7 +181,7 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
     nodes = view.get('nodes', {})
     store = CatalogStore(policy)
     version = ticket.get('catalog_version')
-    if not version and role in {'curate', 'anchor_selector'} and raw.get('mode') != 'historical_review':
+    if not version and asked in {'curate', 'anchor_selection'} and raw.get('mode') != 'historical_review':
         round_number = (snapshot.get('active_plan') or {}).get('round')
         if round_number is not None:
             version = read_json(store.round_path(round_number), {}).get('version')
@@ -188,14 +192,14 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
     parent = ticket.get('parent_node_id') or ticket.get('node_id') or raw.get('current_anchor')
     explicit = list(ticket.get('source_node_ids', [])) + list((ticket.get('research_intent') or {}).get('used_evidence_node_ids', []))
     selected = list(dict.fromkeys([parent, ticket.get('follow_up_of')] + explicit))
-    if role == 'search_policy':
+    if asked == 'search_policy':
         selected += list(raw.get('exploration_window', {}).get('node_ids', []))
     goal_mechanisms = set()
     direction = snapshot.get('research_direction') or {}
     # One research snapshot per context build; a later build re-reads changed state.
     research = ResearchStore(policy, direction['selected_lineage'], config) if direction.get('selected_lineage') else None
-    persistent = research.load() if research and (role == 'search_policy' or snapshot.get('stage') == 'research_in_depth') else None
-    if role == 'search_policy' and persistent is not None:
+    persistent = research.load() if research and (asked == 'search_policy' or snapshot.get('stage') == 'research_in_depth') else None
+    if asked == 'search_policy' and persistent is not None:
         open_goals = {gid: g for gid,g in persistent['goals'].items() if g['status'] in {'open','blocked'}}
         goal_sources = [nid for g in open_goals.values() for nid in g.get('sources', [])]
         for route in persistent['approaches'].values():
@@ -204,7 +208,7 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
                 goal_sources.extend(route.get('sources', []))
         selected += list(dict.fromkeys(goal_sources))[:config['context_related_nodes']]
         goal_mechanisms.update(mid for g in open_goals.values() for c in g['criteria'] for mid in c.get('mechanism_ids', []))
-    if role == 'anchor_selector':
+    if asked == 'anchor_selection':
         selected += list(raw.get('eligible_shortlist', {}).get('candidates', []))
     if role == 'idea':
         # One bounded finding for each distinct bound method, with full history indexed.
@@ -333,12 +337,16 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
         'note': 'Per-ticket stage_profile is authoritative; opening deep research explicitly chooses a profile then requires its baseline.'}
     if role == 'blueprint':
         lineage = snapshot.get('lineages', {}).get(lineage_id, {})
-        cap = snapshot['settings']['development_max_children_per_lineage']
-        wave = snapshot['settings']['development_wave_size']
+        # Finetune's own budget: what the lineage spent before it is not charged here.
+        record = snapshot.get('finetune') or {}
+        cap = campaign_setting(snapshot['settings'], 'finetune_max_children')
+        wave = campaign_setting(snapshot['settings'], 'finetune_wave_size')
         spent = sum(lineage.get('layer_waves', {}).values())
+        used = int(record.get('children_used', 0))
         context['planning_budget'] = {'child_cap': cap, 'wave_size': wave,
-            'children_used': lineage.get('children_used', 0), 'waves_used': spent,
-            'remaining_children': cap - lineage.get('children_used', 0), 'remaining_waves': cap // wave - spent}
+            'children_used': used, 'waves_used': spent,
+            'remaining_children': cap - used, 'remaining_waves': cap // wave - spent}
+        context['finetune'] = {'base_node': record.get('base_node'), 'current_anchor': lineage.get('anchor')}
     if role in {'idea', 'draft'}:
         context['bound_methods'] = [excerpt({k: m[k] for k in ('method_name', 'method_thesis', 'method_tags',
             'differentiation', 'first_improvement_direction', 'references') if k in m}, 400)
@@ -385,14 +393,14 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
             'Ended, answered and achieved goals and approaches appear here as summaries; their full '
             'records are in this revision, and new goals and approaches may be added without limit.')
         context['research_state']['review_due'] = research.review_due(state)
-        if role == 'search_policy':
+        if asked == 'search_policy':
             context['bottleneck_review_recommended'] = bottleneck_due(context['research_state'])
         context['research_state']['review_settings'] = {k: config[k] for k in ('progress_review_interval_actions', 'stagnation_review_actions',
             'max_goal_dependency_depth')}
     if role in anonymity.DESIGN_ROLES and anonymity.enabled(policy):
         _withhold_raw_stores(context, policy, snapshot, version)
     from . import knowledge_campaign
-    tree_view = knowledge_campaign.reader_context(policy, snapshot, ticket, role, (release or {}).get('entries', {}))
+    tree_view = knowledge_campaign.reader_context(policy, snapshot, ticket, asked, (release or {}).get('entries', {}))
     if tree_view is not None:
         context['knowledge'] = tree_view
     return context

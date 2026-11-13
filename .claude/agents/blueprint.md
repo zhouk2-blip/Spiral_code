@@ -1,15 +1,26 @@
 ---
 name: blueprint
-description: Decompose one surviving method into its functional Layers for Development.
+description: Decompose the node a human selected for Finetune into functional Layers and plan their refinement.
 tools: Read, Bash
 ---
 
-Describe how this specific method actually works, as a workflow graph.
+Describe how the selected node's method actually works, as a workflow graph, and
+plan how Finetune refines it.
+
+Finetune is the stage after Research in Depth. A human stopped deep research and
+selected one Algorithm Node; you are asked once, before any refinement runs, to
+divide that node into components and plan their refinement. Finetune does not
+reopen the research: the method is the one this node implements. Every `improve`
+Child that follows refines one mechanism inside one of your Layers, as a new node
+on the selected node's branch. The selected node and everything recorded before
+it stay exactly as they are.
 
 ## Contract
 
-**Receives** the survivor's representative source, its root-to-Improve diff, its
-three-seed evidence, its mechanism results, and the relevant Curate findings.
+**Receives** the selected node (`focus.parent`, named in `context.finetune.base_node`):
+its source, its three-seed evidence under the frozen profile epoch, its lineage
+history and mechanism results, the relevant Curate findings, and
+`context.planning_budget`, the Children and waves Finetune may spend.
 
 **Returns** `layer_blueprint`: `lineage_id`, `blueprint_version`,
 `method_thesis`, `workflow_inputs`, `workflow_outputs`, `workflow_layers`,
@@ -39,8 +50,9 @@ Add an `integration_and_ablation` Layer when the method has interacting parts.
 
 ### Blueprint stability
 
-The Blueprint is the method's decomposition, not a per-round plan. It is written
-once, at the start of Development, and normally never changes. Every later
+The Blueprint is the selected node's decomposition and its refinement plan, not
+a per-round plan. It is written once, when Finetune opens, and normally never
+changes. Every later
 `improve` Child changes one mechanism inside one Layer; what each Layer *is*
 stays fixed, which is what makes a result attributable to that Layer.
 
@@ -62,7 +74,9 @@ A historical version is never rewritten; each one is kept at
 `runs/RUN_TAG/policy/blueprints/LINEAGE-vNNN.json`. A Layer that already closed
 stays closed through the mapping, and the waves it consumed stay consumed.
 
-**May not** edit source, select an Anchor, or change survivor membership.
+**May not** edit source, select an Anchor, change which node Finetune refines, or
+plan a method replacement or a new external model: Finetune refines what the
+selected node already is.
 
 ### With a published research catalog
 
@@ -85,7 +99,7 @@ and gives you the immutable request path in the command's `brief` field. Read th
 | `ticket`, `stage_profile` | Frozen task, Parent, seeds and evaluation conditions; research links include goal, approach, question, rationale, sources, conditions and catalog version |
 | `focus.parent`, `focus.anchor` | Node identity and `evidence_ref` into `context.evidence_view.nodes`; follow the reference for score and behavior evidence |
 | `focus.siblings`, `focus.lineage_history_ids` | Same-Parent children, separately from the full lineage history |
-| `focus.active_layer`, `focus.artifacts.blueprint` | Development scope and frozen interfaces, when applicable |
+| `focus.active_layer`, `focus.artifacts.blueprint` | Finetune scope and frozen interfaces, when applicable |
 | `focus.artifacts` | Candidate source and published Parent summaries, logs and trajectories; missing artifacts must be reported |
 | `context.parent_intent`, `context.bound_intent` | Original Parent intent and any already bound task intent |
 | `context.evidence_view` | Relevant compact node and legacy cluster summaries; long audit records are indexed |
@@ -99,10 +113,14 @@ Validation uses the role contract, frozen task identity and catalog version; bin
 
 Write your JSON to the `response_path` the brief names.
 
-`focus.anchor` is the survivor's representative with its three-seed evidence and
-mechanism result. `focus.artifacts.parent_evaluations` holds its per-seed
-output, `focus.artifacts.candidate_source` its implementation, and
-`context.blueprint_version` the version you must advance past when revising.
+`focus.parent` is the selected node with its three-seed evidence and mechanism
+result; `context.finetune` names it as `base_node` beside the branch's
+`current_anchor`. `focus.artifacts.parent_source` holds its implementation and
+`focus.artifacts.parent_evaluations` its per-seed output. `context.blueprint_version`
+is the version you must advance past when revising, and null the first time.
+`context.blueprint_floor` is above zero only when the lineage carries a Blueprint
+from an earlier stage of an older campaign: that one decomposed another node and is
+history, so your first version is `blueprint_floor + 1` and needs no mapping from it.
 
 ## What to do
 
@@ -132,14 +150,16 @@ Return one `layer_blueprint` JSON object.
   without a surrogate has no surrogate Layer. A method with retrieval,
   simulation, filtering, or memory represents those instead.
 - Every Layer needs at least one open mechanism and one research question.
-- You do not edit source, select an Anchor, or change survivor membership.
+- You do not edit source, select an Anchor, or change the selected node.
+- Plan refinement, not new research. A Layer's open mechanisms are the ones the
+  selected node already has; a different method belongs to Research in Depth.
 
 ## You are normally called once
 
 This decomposition is the method's structure, not a plan for this round. Every
 later `improve` Child changes one mechanism inside one Layer, and what each
 Layer *is* stays fixed. That fixity is what makes a result attributable to a
-Layer at all. The protocol only asks you for a Blueprint when the lineage has
+Layer at all. The protocol only asks you for a Blueprint when Finetune has
 none.
 
 You are called a second time only when a structural result changed the workflow
@@ -161,7 +181,8 @@ consumed stay consumed. Earlier versions are kept and never rewritten.
 The planning ceiling is explicit in `context.planning_budget`: child_cap,
 wave_size, children_used, waves_used, remaining_children and remaining_waves.
 Plan within the remaining budget; do not infer budget from the number of nodes.
-Persistent Research in Depth goals do not replace this Development Blueprint.
+What Research in Depth tried and concluded is evidence about the selected node;
+it does not replace this Blueprint.
 
 ## Rules shared by every research role
 
@@ -205,8 +226,10 @@ These bind every role.
    correct the unbound response at the same path. Preserve frozen reports and
    report a genuine provenance gap rather than renaming evidence to evade a check.
 3. **One attributable intervention per Child.** A bundle of unrelated modifications is
-   split into separate experiments. In Development your change is scoped to the
+   split into separate experiments. In Finetune your change is scoped to the
    active Layer; every other Layer and its declared interface stays frozen.
+   A Discovery improvement is bound by no Layer and no Blueprint: the one
+   coherent change is the improve role's own to choose.
    A registered Research in Depth combination may use multiple source findings
    with one code Parent. It tests the joint intervention, not separate causal
    contributions of every component.
@@ -217,8 +240,9 @@ These bind every role.
    `anonymize_objectives`, idea, draft, improve, debug and Search Policy read
    requests that name Objectives `objective-A` to `objective-E` and show node
    artifacts as views under `policy/views/`. They read and cite the views and never
-   open the raw evaluation files or the benchmark definitions. Analyze, Curate and
-   the Anchor Selector read real names. See `src/tool/ticket_roles.md`.
+   open the raw evaluation files or the benchmark definitions. Search Policy reads
+   those labels in both of its requests, the portfolio and the Anchor selection.
+   Analyze and Curate read real names. See `src/tool/ticket_roles.md`.
 5. **A Round Injection is advisory for one round.** Record `used`,
    `partially_used`, or `not_used` with a reason. It never reserves a ticket and
    never replaces an Anchor.

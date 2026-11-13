@@ -22,11 +22,13 @@
       "pattern": "^[0-9a-f]{64}$"
     },
     "stage": {
+      "description": "A campaign stage. `development` is carried only by records written before that stage merged into Discovery.",
       "enum": [
         "discovery",
-        "development",
         "research_in_depth",
-        "confirmation"
+        "finetune",
+        "confirmation",
+        "development"
       ]
     },
     "mechanism_result": {
@@ -117,7 +119,23 @@
           "type": "integer",
           "minimum": 1
         },
+        "discovery_finalist_count": {
+          "description": "How many screened lineages go on to free improvement and the human gate.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "discovery_improvement_budget": {
+          "description": "Children each finalist may spend on free improvement after the screen. Zero sends the finalists straight to the human gate.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "discovery_improvement_wave_size": {
+          "description": "Children of one finalist that share an Anchor before its next Anchor selection.",
+          "type": "integer",
+          "minimum": 1
+        },
         "development_survivor_count": {
+          "description": "Legacy name of discovery_finalist_count, kept for campaigns frozen with it.",
           "type": "integer",
           "minimum": 1
         },
@@ -146,7 +164,6 @@
           "additionalProperties": false,
           "required": [
             "discovery",
-            "development",
             "research_in_depth"
           ],
           "properties": {
@@ -155,6 +172,7 @@
               "minimum": 1
             },
             "development": {
+              "description": "Legacy: the retired Development stage.",
               "type": "integer",
               "minimum": 1
             },
@@ -208,11 +226,23 @@
             "slurm-exclusive-exact"
           ]
         },
+        "finetune_wave_size": {
+          "description": "Children of one Finetune Sibling Wave inside the active Layer.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "finetune_max_children": {
+          "description": "Children Finetune may create below the selected node.",
+          "type": "integer",
+          "minimum": 1
+        },
         "development_wave_size": {
+          "description": "Legacy: the retired Development stage.",
           "type": "integer",
           "minimum": 1
         },
         "development_max_children_per_lineage": {
+          "description": "Legacy: the retired Development stage.",
           "type": "integer",
           "minimum": 1
         },
@@ -243,7 +273,6 @@
           "additionalProperties": false,
           "required": [
             "discovery",
-            "development",
             "research_in_depth"
           ],
           "properties": {
@@ -251,11 +280,17 @@
               "type": "number",
               "minimum": 0
             },
-            "development": {
+            "research_in_depth": {
               "type": "number",
               "minimum": 0
             },
-            "research_in_depth": {
+            "finetune": {
+              "description": "Optional. Without it Finetune uses the Research-in-Depth value.",
+              "type": "number",
+              "minimum": 0
+            },
+            "development": {
+              "description": "Legacy: the retired Development stage.",
               "type": "number",
               "minimum": 0
             }
@@ -1348,7 +1383,7 @@
     },
     "layer_blueprint": {
       "type": "object",
-      "description": "Method-specific workflow decomposition for one Development lineage.",
+      "description": "The workflow decomposition and refinement plan of the node Finetune selected. `development_order` is the order its Layers are refined in.",
       "additionalProperties": false,
       "required": [
         "lineage_id",
@@ -2019,7 +2054,7 @@
       ],
       "properties": {
         "contract": {"const": "depth-single-pool-v1",
-          "description": "Research-in-Depth window selection contract. Development shortlists carry none."},
+          "description": "Research-in-Depth window selection contract. Discovery and Finetune wave shortlists carry none."},
         "anchor_mean": {"oneOf": [{"type": "number"}, {"type": "null"}]},
         "score_tolerance": {"type": "number", "minimum": 0},
         "score_floor": {"oneOf": [{"type": "number"}, {"type": "null"}]},
@@ -2105,7 +2140,7 @@
     },
     "anchor_decision": {
       "type": "object",
-      "description": "Anchor Selector output. Constrained to the supplied Eligible Shortlist.",
+      "description": "The Search Policy's Anchor selection at a prescribed boundary. Constrained to the supplied Eligible Shortlist.",
       "additionalProperties": false,
       "required": [
         "action",
@@ -2777,6 +2812,8 @@
             "adjust_budget",
             "acknowledge_saturation",
             "stop_research_in_depth",
+            "select_finetune_node",
+            "stop_finetune",
             "nominate_final_node"
           ]
         },
@@ -2812,6 +2849,17 @@
             }
           ]
         },
+        "selected_node": {
+          "description": "select_finetune_node: the Algorithm Node Finetune refines.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/node_id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "author": {
           "type": [
             "string",
@@ -2829,7 +2877,7 @@
             "string",
             "null"
           ],
-          "description": "Audit-only explanation of why this lineage was chosen. Persisted with the human action and excluded from every agent input."
+          "description": "Audit-only explanation of why this lineage, Anchor or Finetune node was chosen. Persisted with the human action and excluded from every agent input."
         }
       }
     },

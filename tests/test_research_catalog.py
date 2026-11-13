@@ -15,10 +15,10 @@ class CatalogTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name) / 'policy'
-        self.snapshot = {'round': 3, 'stage': 'development',
+        self.snapshot = {'round': 3, 'stage': 'discovery',
                          'campaign_status': 'awaiting_human_selection', 'tickets': {},
                          'settings': {'search_seeds': [0, 1, 2], 'task_ids': ['a'],
-                                      'minimum_mean_effect_by_stage': {'development': .002}},
+                                      'minimum_mean_effect_by_stage': {'discovery': .002, 'research_in_depth': .002}},
                          'lineages': {}}
         write_json(self.root / 'snapshot.json', self.snapshot)
         self.node('n-aaaaaaaaaaaa', None, [0], .5)
@@ -27,7 +27,7 @@ class CatalogTest(unittest.TestCase):
 
     def node(self, nid, parent, seeds, score):
         n = {'node_id': nid, 'parent_id': parent, 'lineage_id': 'L01',
-             'stage': 'development', 'code_hash': nid, 'created_at': '2026-01-01',
+             'stage': 'discovery', 'code_hash': nid, 'created_at': '2026-01-01',
              'research_intent': {'mechanism': 'test principle', 'mechanism_signature': 'alias',
                                  'activation_observables': [], 'falsifier': 'no change'},
              'activation_evidence': {}, 'mechanism_result': 'confirmed',

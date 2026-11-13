@@ -1,8 +1,8 @@
 """Research-agent dispatch, contracts, and validation.
 
 Every research role reaches the campaign through one interface, so the protocol
-validates Blueprint, Agent Search Policy, Curate, and Anchor Selector output the
-same way. Two adapters sit at this seam: a file handoff used in production,
+validates Blueprint, Curate, and both of the Search Policy's decisions, its
+experiment portfolio and its Anchor selection, the same way. Two adapters sit at this seam: a file handoff used in production,
 where the orchestrator runs the subagent, and a deterministic fake used by
 fixtures and tests.
 """
@@ -37,7 +37,6 @@ ROLE_PAYLOADS: dict[str, str] = {
     "blueprint": "layer_blueprint",
     "curate": "curate_report",
     "search_policy": "search_policy",
-    "anchor_selector": "anchor_decision",
 }
 
 # Every agent payload is a closed schema, so a decision that restates a frozen
@@ -96,13 +95,30 @@ class FileAdapter:
 #: Curate request modes that answer with another payload than ``curate_report``.
 CURATE_MODES = {'historical_review': 'catalog_review', 'node': 'knowledge_curation'}
 
+#: The Search Policy's second duty. At a prescribed boundary it is asked, in this
+#: mode, to select the Anchor from a frozen Eligible Shortlist, and answers with
+#: an ``anchor_decision``. Arranging each experiment's Parent and change is its
+#: ordinary request, answered with a ``search_policy`` portfolio. The two stay
+#: separate decisions under separate contracts: a portfolio never moves the
+#: Anchor, and an Anchor selection never plans an experiment.
+ANCHOR_SELECTION = 'anchor_selection'
+SEARCH_POLICY_MODES = {ANCHOR_SELECTION: 'anchor_decision'}
+
 
 def payload_kind(role: str, context: Mapping[str, Any]) -> str:
     """Curate's historical_review mode answers with a catalog review and its node mode with a
-    knowledge curation; every other request with its role's payload."""
+    knowledge curation; the Search Policy's anchor_selection mode with an Anchor decision; every
+    other request with its role's payload."""
     if role == 'curate' and context.get('mode') in CURATE_MODES:
         return CURATE_MODES[context['mode']]
+    if role == 'search_policy' and context.get('mode') in SEARCH_POLICY_MODES:
+        return SEARCH_POLICY_MODES[context['mode']]
     return ROLE_PAYLOADS[role]
+
+
+def selecting_anchor(role: str, context: Mapping[str, Any]) -> bool:
+    """Whether this request asks the Search Policy for an Anchor selection."""
+    return role == 'search_policy' and context.get('mode') == ANCHOR_SELECTION
 
 
 def request(
@@ -146,6 +162,9 @@ def validate(
     if kind == 'knowledge_curation':
         _check_knowledge_curation(payload, context)
         return payload
+    if kind == 'anchor_decision':
+        _check_anchor_decision(payload, context)
+        return payload
     if kind != ROLE_PAYLOADS[role]:
         _check_historical_review(payload, context)
         return payload
@@ -157,7 +176,6 @@ def validate(
         "blueprint": _check_blueprint,
         "curate": _check_curate,
         "search_policy": _check_search_policy,
-        "anchor_selector": _check_anchor_decision,
     }.get(role)
     if checker is not None:
         checker(payload, context)
@@ -435,6 +453,12 @@ def _check_blueprint(payload: Mapping[str, Any], context: Mapping[str, Any]) -> 
     if lineage_id and payload["lineage_id"] != lineage_id:
         raise AgentContractError(
             f"blueprint is for lineage {payload['lineage_id']}, not {lineage_id}"
+        )
+    floor = int(context.get("blueprint_floor") or 0)
+    if int(payload["blueprint_version"]) <= floor:
+        raise AgentContractError(
+            f"this lineage already holds Blueprint version {floor} from an earlier stage; "
+            f"the Finetune Blueprint starts at version {floor + 1}"
         )
     current = context.get("blueprint_version")
     if current is not None and int(payload["blueprint_version"]) <= int(current):

@@ -102,7 +102,7 @@ class DashboardTest(unittest.TestCase):
     def test_the_snapshot_exposes_nodes_stage_and_anchors(self) -> None:
         snapshot = server.collect_snapshot(self.repo, "view")
         self.assertEqual(snapshot["run_tag"], "view")
-        self.assertEqual(snapshot["stage"], "development")
+        self.assertEqual(snapshot["stage"], "discovery")
         self.assertTrue(snapshot["nodes"])
         self.assertTrue(snapshot["anchors"])
         self.assertEqual(snapshot["overview"]["nodes"], len(snapshot["nodes"]))

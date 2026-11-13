@@ -22,7 +22,7 @@ your JSON to the `response_path` the brief names.
 | `ticket`, `stage_profile` | Frozen task, Parent, seeds and evaluation conditions; research links include goal, approach, question, rationale, sources, conditions and catalog version |
 | `focus.parent`, `focus.anchor` | Node identity and `evidence_ref` into `context.evidence_view.nodes`; follow the reference for score and behavior evidence |
 | `focus.siblings`, `focus.lineage_history_ids` | Same-Parent children, separately from the full lineage history |
-| `focus.active_layer`, `focus.artifacts.blueprint` | Development scope and frozen interfaces, when applicable |
+| `focus.active_layer`, `focus.artifacts.blueprint` | Finetune scope and frozen interfaces, when applicable |
 | `focus.artifacts` | Candidate source and published Parent summaries, logs and trajectories; missing artifacts must be reported |
 | `context.parent_intent`, `context.bound_intent` | Original Parent intent and any already bound task intent |
 | `context.evidence_view` | Relevant compact node and legacy cluster summaries; long audit records are indexed |

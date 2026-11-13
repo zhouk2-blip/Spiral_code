@@ -15,8 +15,8 @@ class CurateModesTest(unittest.TestCase):
 
     def setUp(self):
         fixtures.CatalogTest.setUp(self)
-        # Mid-Development, away from any gate: no Anchor attribution is due.
-        self.snapshot.update(campaign_status='development')
+        # Mid-improvement, away from any gate: no Anchor attribution is due.
+        self.snapshot.update(campaign_status='discovery')
         self.snapshot['lineages'] = {'L01': {'anchor': 'n-bbbbbbbbbbbb', 'children_used': 2}}
         self.node(C, 'n-aaaaaaaaaaaa', [0, 1], .55)
         write_json(self.root / 'snapshot.json', self.snapshot)
@@ -72,7 +72,7 @@ class CurateModesTest(unittest.TestCase):
         self.assertEqual(self.close(6)['status'], 'review_pending', 'new evidence asks again')
 
     def test_fixed_rounds_alone_never_call_a_reviewer(self):
-        write_json(self.root / 'catalog/reviews/LAST.json', {'round': 1, 'boundary': 'development:development'})
+        write_json(self.root / 'catalog/reviews/LAST.json', {'round': 1, 'boundary': 'discovery:discovery'})
         for round_number in (3, 4, 9, 30):
             self.assertIsNone(self.close(round_number))
             self.assertEqual(reviews.review_due(self.root, dict(self.snapshot, round=round_number))[0], [])

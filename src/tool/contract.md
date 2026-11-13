@@ -34,9 +34,9 @@ seed panel, or any evaluator internal.
   without spending budget. The evaluator truncates the final accepted batch.
 - Every `suggest` message contains exactly the number of SMILES the evaluator
   announced in `init`. That number is campaign stage policy, not a constant:
-  Discovery and Development use 10, and the agent selects one of `[1, 2, 5, 10]`
-  for a Research-in-Depth profile epoch. Candidate code reads it from the
-  protocol and must never assume a value.
+  Discovery uses 10, and the agent selects one of `[1, 2, 5, 10]` for a
+  Research-in-Depth profile epoch, which Finetune and hidden confirmation keep.
+  Candidate code reads it from the protocol and must never assume a value.
 - Batch size controls feedback frequency only. The oracle budget is 300 per task
   at every batch size.
 - A task is `BUGGY` after malformed or non-JSON stdout, early exit, a wrongly
@@ -44,7 +44,8 @@ seed panel, or any evaluator internal.
   or a timeout. Oracle and infrastructure failures are `RETRYABLE`.
 - Candidate runtime is offline: no network, downloads, telemetry, or package
   installation. Research in Depth may use registered external models and
-  pretrained weights fetched during trusted construction. Their fixed public
+  pretrained weights fetched during trusted construction; Finetune uses the ones
+  its node inherited and registers no new one. Their fixed public
   provenance, license, training-data description and content hashes live in the
   node's assets manifest; verified blobs are exposed read-only. Benchmark labels,
   known answers and equivalent target-oracle access remain forbidden. Online
@@ -114,8 +115,9 @@ seed panel, or any evaluator internal.
   Replica uniqueness is `code_hash + seed`. Re-running the same Code Hash and
   seed is recovery and can never count as an additional independent seed.
 - The graph is single-parent. A **Child** differs from its **Parent** by one
-  coherent, pre-registered intervention. Development retains its single-Layer
-  mechanism rule. Research in Depth may replace the complete method, including
+  coherent, pre-registered intervention. A Discovery improvement is free inside
+  its lineage's method: no Blueprint or Layer scopes it. Finetune keeps the
+  single-Layer mechanism rule. Research in Depth may replace the complete method, including
   necessary coordinated changes, as one declared intervention. The selected
   lineage preserves ancestry and investment; its initial paradigm is a starting
   point. Whole-method results establish joint effects, not individual component
@@ -137,9 +139,20 @@ seed panel, or any evaluator internal.
 - Before the first formal replica, the Candidate bundle and dependency lock are
   sealed. Subsequent replicas require the same seal. Changes create a new Child;
   shared model blobs remain immutable and each Objective starts with clean state.
-- The **Anchor** is the Parent retained for the next Sibling Wave or deep round.
-  It is selected for supported future development, not defined as the highest
-  single result.
+- The **Anchor** is the lineage's formal reference, retained for the next Sibling
+  Wave or exploration window. It is selected for the work it supports next, not
+  defined as the highest single result. A **Parent** is what one experiment
+  inherits. The two are distinct: in a Discovery or Finetune wave every Child's
+  Parent is the Anchor, and in Research in Depth the Search Policy names a Parent
+  per experiment, which need not be the Anchor and promotes nothing.
+- The campaign runs four stages: **Discovery**, **Research in Depth**,
+  **Finetune** and hidden **Confirmation**. Discovery screens the Method
+  Lineages and then gives each finalist a configured budget of free improvement
+  (`discovery_improvement_budget` Children, in waves of
+  `discovery_improvement_wave_size`); there is no separate Development stage and
+  no Blueprint before the human gate. Only human actions move the campaign from
+  Discovery to Research in Depth, from there to Finetune, and from Finetune to
+  Confirmation.
 - Primary ranking is `macro_mean`, the arithmetic mean of seed-level macro
   scores. Standard deviation, per-task means and deviations, and paired per-seed
   deltas remain visible evidence and never fold into a hidden composite.
@@ -151,8 +164,13 @@ seed panel, or any evaluator internal.
   the node has enough score and task evidence to compete for the next Anchor. A
   mechanism that activated but scored materially worse is a Knowledge-only
   Finding, not a failure.
-- A **Layer Blueprint** is written once per Method Lineage and is the method's
-  fixed decomposition. Each Child changes one mechanism inside one Layer while
+- **Finetune** refines one Algorithm Node a human selected after stopping
+  Research in Depth. The node keeps its record; Finetune branches below it under
+  the same profile epoch, and every refinement is a new Child. It spends at most
+  `finetune_max_children` Children in waves of `finetune_wave_size`, replaces no
+  method and introduces no new external model.
+- A **Layer Blueprint** is written once, when Finetune opens, and is the selected
+  node's fixed decomposition and refinement plan. Each Child changes one mechanism inside one Layer while
   every other Layer and its declared interfaces stay frozen. A revision is the
   bounded exception for a structural result: it lands at a wave boundary,
   advances the version, maps every previous Layer onto the new graph, keeps the
@@ -160,9 +178,18 @@ seed panel, or any evaluator internal.
   forward, and never rewrites an earlier version.
 - An Anchor decision happens only after every required replica reaches a
   terminal state, the two result fields are calculated, Curate records the new
-  evidence, the protocol builds an Eligible Shortlist, the Anchor Selector
-  returns a valid decision or abstains, and deterministic validation accepts the
-  decision or applies the deterministic fallback.
+  evidence, the protocol builds an Eligible Shortlist, the Search Policy returns
+  a valid Anchor selection or abstains, and deterministic validation accepts the
+  decision or applies the deterministic fallback. The boundaries are prescribed:
+  the close of a finalist's free-improvement wave in Discovery, an ended
+  exploration window in Research in Depth, and the close of a Layer wave in
+  Finetune. The Discovery screen itself is deterministic and asks no one.
+- One role, the **Search Policy**, holds both research decisions, as two
+  requests under two contracts. Asked to plan, it arranges each experiment's
+  Parent and change and returns a `search_policy` portfolio. Asked with
+  `mode: anchor_selection`, it selects the Anchor and returns an
+  `anchor_decision`. A portfolio never moves the Anchor and an Anchor selection
+  never plans an experiment; an answer of the other kind is refused.
 - Research in Depth uses exploration windows of at most 20 registered improve/ablation
 nodes across all descendants. Ordinary rounds follow the **Round capacity** rule
 in `src/tool/program.md` section 9. There are no per-Parent or per-route quotas.
@@ -218,9 +245,13 @@ two-Anchor trial or potential candidate; such actions are refused. See
   the Agent derives its direction from the campaign's global objective and the
   selected lineage's evidence, and a human steers one round at a time with a
   Round Injection, which the Agent may decline with a reason.
+- Stopping Research in Depth is a human action, and so is the next one:
+  `select_finetune_node` names the Algorithm Node Finetune refines, with an
+  audit-only rationale. The node must belong to the selected lineage and hold
+  complete Search Seed evidence in the current profile epoch.
 - Three Confirmation Seeds are reserved before the campaign starts and are
-  invisible to every search component. They are used once, after a human
-  nominates the final node, and the campaign locks afterwards.
+  invisible to every search component. They are used once, after Finetune is
+  finished and a human nominates the final node, and the campaign locks afterwards.
 - A repository may carry a held-out suite (`data/heldout_tasks.json`: Osimertinib
   MPO and Amlodipine MPO) of Objectives the campaign never optimizes. Each
   Research-in-Depth Anchor is evaluated on it under eight fixed seeds before the
@@ -254,8 +285,8 @@ two-Anchor trial or potential candidate; such actions are refused. See
   accepted but ignored. Normal repair and retry paths, per-execution timeouts,
   Child allowances, and budget admission checks still apply.
 - `graph_policy.py close-round` runs Curate, freezes the Eligible Shortlist,
-  consults the Anchor Selector, applies the decision or the fallback, advances
-  Layer and stage state, and writes the round report. Plan and close save a
+  asks the Search Policy for its Anchor selection, applies the decision or the
+  fallback, advances Layer and stage state, and writes the round report. Plan and close save a
   run-control transaction before committing, independent of the knowledge
   catalog, so a retry finishes the remaining work without closing a round,
   charging a budget or applying an Anchor twice.

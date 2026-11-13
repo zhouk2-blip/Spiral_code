@@ -99,7 +99,8 @@ evaluate=(
   --task-timeout-seconds "$task_timeout"
   --prepare-timeout-seconds "$prepare_timeout"
 )
-if [ "$stage" = research_in_depth ] || [ "$stage" = confirmation ]; then
+# Finetune and confirmation evaluate nodes that inherit what Research in Depth introduced.
+if [ "$stage" = research_in_depth ] || [ "$stage" = finetune ] || [ "$stage" = confirmation ]; then
   evaluate+=(--allow-external-models)
 fi
 # A smoke run derives its own one-batch budget; only a formal replica uses the

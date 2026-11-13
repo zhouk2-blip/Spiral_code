@@ -1,9 +1,9 @@
 """Research Graph Protocol: settings, campaign state machine, and selection.
 
 This module owns everything deterministic about the campaign — the frozen
-settings artifact, the A/B/C state machine, stage quotas, ticket planning,
-the Eligible Shortlist, Anchor validation and fallback, Layer counters, and
-the human-only transitions. It prescribes no scientific direction: hypotheses,
+settings artifact, the Discovery / Research in Depth / Finetune / Confirmation
+state machine, stage quotas, ticket planning, the Eligible Shortlist, Anchor
+validation and fallback, Layer counters, and the human-only transitions. It prescribes no scientific direction: hypotheses,
 portfolios, and Anchor judgement arrive as validated agent decisions.
 
 All functions are pure over plain JSON-serialisable snapshots. Persistence is
@@ -25,7 +25,18 @@ DEPTH_SCORE_TOLERANCE = 0.05
 #: Identity of the window-boundary selection contract, stamped on every window shortlist.
 DEPTH_SELECTION_CONTRACT = 'depth-single-pool-v1'
 
-STAGES = ("discovery", "development", "research_in_depth", "confirmation")
+STAGES = ("discovery", "research_in_depth", "finetune", "confirmation")
+#: The stages a campaign frozen before Development merged into Discovery derived
+#: its timeouts for. Its settings are re-derived over exactly these, so
+#: re-normalizing them reproduces them and their hash never moves.
+LEGACY_STAGES = ("discovery", "development", "research_in_depth", "confirmation")
+#: Stages that share the profile epoch Research in Depth froze: its oracle
+#: feedback batch and its longer task timeout. A Finetune Child stays comparable
+#: with the node it refines only under that same profile.
+DEPTH_PROFILE_STAGES = ("research_in_depth", "finetune", "confirmation")
+#: A lineage a human may open Research in Depth on. ``development_complete`` is
+#: what a campaign recorded before Development merged into Discovery calls it.
+SELECTABLE_LINEAGE_STATES = ("discovery_complete", "development_complete")
 #: Values the Campaign module computes; they are never supplied by a launcher.
 DERIVED_SETTINGS = (
     "execution_slot_count",
@@ -36,18 +47,19 @@ DERIVED_SETTINGS = (
 _SETTING_DEFAULTS: dict[str, Any] = {
     "discovery_lineage_budget": 16,
     "discovery_top_k": 8,
-    "development_survivor_count": 4,
+    "discovery_finalist_count": 4,
+    "discovery_improvement_budget": 8,
+    "discovery_improvement_wave_size": 4,
     "suggestion_batch_size_by_stage": {
         "discovery": 10,
-        "development": 10,
         "research_in_depth": {"agent_choice": [1, 2, 5, 10]},
     },
     "slot_cpu_cores": 6,
     "slot_memory_mb": 16000,
     "slot_gpu_count": 1,
     "slot_resource_enforcement": "slurm-exclusive-exact",
-    "development_wave_size": 4,
-    "development_max_children_per_lineage": 24,
+    "finetune_wave_size": 4,
+    "finetune_max_children": 24,
     "layer_consecutive_miss_limit": 8,
     "research_in_depth_timeout_multiplier": 2.0,
     "deep_research_soft_round_budget": None,
@@ -55,8 +67,41 @@ _SETTING_DEFAULTS: dict[str, Any] = {
 }
 
 
+#: Settings of the retired Development stage, and what reads them today. A
+#: campaign frozen with them keeps them untouched, so its settings hash never
+#: moves; its Development wave and Child budgets are what its Finetune uses.
+LEGACY_SETTINGS = {
+    "discovery_finalist_count": "development_survivor_count",
+    "finetune_wave_size": "development_wave_size",
+    "finetune_max_children": "development_max_children_per_lineage",
+}
+#: Defaults that exist only in the current flow; never added to legacy settings.
+_CURRENT_FLOW_DEFAULTS = (
+    "discovery_finalist_count",
+    "discovery_improvement_budget",
+    "discovery_improvement_wave_size",
+    "finetune_wave_size",
+    "finetune_max_children",
+)
+
+
 class CampaignError(ProtocolError):
     """Raised when a campaign transition, quota, or decision is invalid."""
+
+
+def is_legacy_settings(settings: Mapping[str, Any]) -> bool:
+    """Whether these settings were frozen before Development merged into Discovery."""
+    return any(name in settings for name in LEGACY_SETTINGS.values())
+
+
+def setting(settings: Mapping[str, Any], name: str) -> Any:
+    """One stage budget, read through the name a legacy campaign froze it under."""
+    if name in settings:
+        return settings[name]
+    legacy = LEGACY_SETTINGS.get(name)
+    if legacy in settings:
+        return settings[legacy]
+    return _SETTING_DEFAULTS[name]
 
 
 def _charge_child(lineage: dict[str, Any], node_id: str) -> None:
@@ -105,11 +150,17 @@ def normalize_settings(raw: Mapping[str, Any]) -> dict[str, Any]:
     An explicitly supplied legacy ``recovery_attempt_limit`` or
     ``deep_research_default_role_weights`` is retained for frozen settings/hash
     compatibility, but no longer controls campaign policy: Research in Depth has
-    no target mix of experiment types.
+    no target mix of experiment types. The same holds for the settings of the
+    retired Development stage: a campaign frozen with them keeps them exactly,
+    with nothing added, so re-normalizing never moves its hash. ``setting``
+    reads today's budgets through those names.
     """
     if not isinstance(raw, Mapping):
         raise CampaignError("campaign settings must be a JSON object")
     settings: dict[str, Any] = copy.deepcopy(_SETTING_DEFAULTS)
+    if is_legacy_settings(raw):
+        for name in _CURRENT_FLOW_DEFAULTS:
+            del settings[name]
     settings.update({key: copy.deepcopy(value) for key, value in raw.items()})
     # Derived values are recomputed here, so a frozen settings dict re-normalizes.
     for derived in DERIVED_SETTINGS:
@@ -127,8 +178,8 @@ def normalize_settings(raw: Mapping[str, Any]) -> dict[str, Any]:
         raise CampaignError(f"Confirmation Seeds {overlap} are visible to the search")
     if settings["discovery_top_k"] > settings["discovery_lineage_budget"]:
         raise CampaignError("discovery_top_k cannot exceed discovery_lineage_budget")
-    if settings["development_survivor_count"] > settings["discovery_top_k"]:
-        raise CampaignError("development_survivor_count cannot exceed discovery_top_k")
+    if setting(settings, "discovery_finalist_count") > settings["discovery_top_k"]:
+        raise CampaignError("discovery_finalist_count cannot exceed discovery_top_k")
 
     tasks = list(settings["task_ids"])
     if len(set(tasks)) != len(tasks):
@@ -140,9 +191,10 @@ def normalize_settings(raw: Mapping[str, Any]) -> dict[str, Any]:
     if unknown:
         raise CampaignError(f"degenerate_task_ids names unknown tasks {unknown}")
 
+    stages = LEGACY_STAGES if is_legacy_settings(settings) else STAGES
     settings["execution_slot_count"] = len(settings["assigned_gpu_ids"])
     settings["task_timeout_seconds_by_stage"] = {
-        stage: _task_timeout(settings, stage) for stage in STAGES
+        stage: _task_timeout(settings, stage) for stage in stages
     }
     settings["node_timeout_seconds_by_stage"] = {
         stage: (
@@ -150,14 +202,22 @@ def normalize_settings(raw: Mapping[str, Any]) -> dict[str, Any]:
             + len(tasks) * settings["task_timeout_seconds_by_stage"][stage]
             + int(settings["node_timeout_grace_seconds"])
         )
-        for stage in STAGES
+        for stage in stages
     }
     return settings
 
 
+def _stage_value(by_stage: Mapping[str, Any], stage: str) -> Any:
+    """A per-stage value; a stage the settings do not name shares the Research-in-Depth profile.
+
+    That is Finetune in settings frozen before it existed.
+    """
+    return by_stage[stage] if stage in by_stage else by_stage["research_in_depth"]
+
+
 def _task_timeout(settings: Mapping[str, Any], stage: str) -> int:
     base = int(settings["base_task_timeout_seconds"])
-    if stage in {"research_in_depth", "confirmation"}:
+    if stage in DEPTH_PROFILE_STAGES:
         return int(round(base * float(settings["research_in_depth_timeout_multiplier"])))
     return base
 
@@ -194,9 +254,9 @@ def stage_profile(
         "stage": stage,
         "suggestion_batch_size": int(batch_size),
         "oracle_budget_per_task": int(settings["oracle_budget_per_task"]),
-        "task_timeout_seconds": int(settings["task_timeout_seconds_by_stage"][stage]),
+        "task_timeout_seconds": int(_stage_value(settings["task_timeout_seconds_by_stage"], stage)),
         "prepare_timeout_seconds": int(settings["prepare_timeout_seconds"]),
-        "node_timeout_seconds": int(settings["node_timeout_seconds_by_stage"][stage]),
+        "node_timeout_seconds": int(_stage_value(settings["node_timeout_seconds_by_stage"], stage)),
         "cpu_cores": int(settings["slot_cpu_cores"]),
         "memory_mb": int(settings["slot_memory_mb"]),
         "gpu_count": int(settings["slot_gpu_count"]),
@@ -207,7 +267,7 @@ def stage_profile(
 
 def _default_batch_size(snapshot: Mapping[str, Any], stage: str) -> int:
     configured = snapshot["settings"]["suggestion_batch_size_by_stage"]
-    if stage in {"discovery", "development"}:
+    if stage == "discovery":
         return int(configured[stage])
     epoch = snapshot.get("profile_epoch")
     if not epoch:
@@ -257,6 +317,13 @@ def research_direction(snapshot: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def initial_snapshot(settings: Mapping[str, Any]) -> dict[str, Any]:
+    retired = sorted(name for name in LEGACY_SETTINGS.values() if name in settings)
+    if retired:
+        raise CampaignError(
+            f"settings {retired} belong to the retired Development stage; a new campaign sets "
+            "discovery_finalist_count, discovery_improvement_budget, discovery_improvement_wave_size, "
+            "finetune_wave_size and finetune_max_children instead"
+        )
     normalized = normalize_settings(settings)
     budget = int(normalized["discovery_lineage_budget"])
     return {
@@ -282,6 +349,7 @@ def initial_snapshot(settings: Mapping[str, Any]) -> dict[str, Any]:
         "selection_rationale": None,
         "active_injection": None,
         "saturation_notice": None,
+        "finetune": None,
         "nominated_node": None,
         "confirmation": None,
         "human_actions": [],
@@ -345,11 +413,8 @@ def plan(
     """
     _require_unlocked(snapshot)
     status = snapshot["campaign_status"]
-    if status == "awaiting_human_selection":
-        raise CampaignError(
-            "Development is frozen; a human must select the Method Lineage before any "
-            "further ticket is created"
-        )
+    if status in HUMAN_GATES:
+        raise CampaignError(f"{HUMAN_GATES[status]} before any further ticket is created")
     if status == "complete":
         raise CampaignError("the campaign is complete")
 
@@ -366,13 +431,18 @@ def plan(
     reservations, releases = {}, []
     if status == "confirmation_pending":
         tickets = _confirmation_tickets(snapshot, evidence_view, round_number)
-        batch = _default_batch_size(snapshot, "research_in_depth")
+        batch = _default_batch_size(snapshot, "confirmation")
     elif stage == "discovery":
         tickets = _discovery_tickets(snapshot, evidence_view, round_number)
         batch = _default_batch_size(snapshot, stage)
-    elif stage == "development":
-        tickets = _development_tickets(snapshot, evidence_view, round_number)
+    elif stage == "finetune":
+        tickets = _finetune_tickets(snapshot, evidence_view, round_number)
         batch = _default_batch_size(snapshot, stage)
+    elif stage != "research_in_depth":
+        raise CampaignError(
+            f"stage {stage} belongs to a campaign recorded before Development merged into "
+            "Discovery; it plans no further ticket under this protocol"
+        )
     else:
         tickets, reservations, releases = _depth_tickets(snapshot, evidence_view, agent_decision, round_number)
         batch = _default_batch_size(snapshot, stage)
@@ -479,13 +549,42 @@ def _ticket(
 
 
 # --------------------------------------------------------------------------
-# Stage A — Discovery
+# Stage A — Discovery: the screen, then free improvement of the finalists
 # --------------------------------------------------------------------------
+
+#: What each human gate waits for, worded for the error a plan there returns.
+HUMAN_GATES = {
+    "awaiting_human_selection": (
+        "Discovery is frozen; a human must select the Method Lineage that enters Research in Depth"
+    ),
+    "awaiting_finetune_selection": (
+        "Research in Depth is stopped; a human must select the Algorithm Node that enters Finetune"
+    ),
+    "awaiting_final_nomination": (
+        "Finetune is finished; a human must nominate the final Algorithm Node"
+    ),
+}
+
+
+def discovery_improving(snapshot: Mapping[str, Any]) -> list[str]:
+    """The finalist lineages that still hold free-improvement budget."""
+    return sorted(
+        lineage_id
+        for lineage_id, lineage in snapshot["lineages"].items()
+        if lineage["state"] == "discovery_improving"
+    )
+
+
+def improvement_children_used(lineage: Mapping[str, Any]) -> int:
+    """Children a finalist spent since the screen; what the screen itself cost is not charged."""
+    return int(lineage.get("children_used", 0)) - int(lineage.get("screen_children_used", 0))
 
 
 def _discovery_tickets(
     snapshot: Mapping[str, Any], view: Mapping[str, Any], round_number: int
 ) -> list[dict[str, Any]]:
+    if snapshot.get("discovery_screen"):
+        return _improvement_tickets(snapshot, round_number)
     settings = snapshot["settings"]
     seeds = list(settings["search_seeds"])
     screen_seed = seeds[0]
@@ -547,7 +646,42 @@ def _discovery_tickets(
                     seeds=missing,
                     node_id=node_id,
                     role="replication",
-                    objective="add the two remaining Search Seeds to a Top-8 representative",
+                    objective="add the remaining Search Seeds to a Top-K representative",
+                )
+            )
+    return tickets
+
+
+def _improvement_tickets(snapshot: Mapping[str, Any], round_number: int) -> list[dict[str, Any]]:
+    """One wave of free improvement for every finalist that still holds budget.
+
+    No Blueprint and no Layer constrains these Children. Each inherits its
+    lineage's current Anchor and makes one coherent, pre-registered change of
+    the improve role's own choosing, on every Search Seed.
+    """
+    settings = snapshot["settings"]
+    seeds = list(settings["search_seeds"])
+    wave_size = int(setting(settings, "discovery_improvement_wave_size"))
+    budget = int(setting(settings, "discovery_improvement_budget"))
+    tickets: list[dict[str, Any]] = []
+    for lineage_id in discovery_improving(snapshot):
+        lineage = snapshot["lineages"][lineage_id]
+        remaining = budget - improvement_children_used(lineage)
+        for _index in range(min(wave_size, max(0, remaining))):
+            tickets.append(
+                _ticket(
+                    kind="improve",
+                    stage="discovery",
+                    lineage_id=lineage_id,
+                    round_number=round_number,
+                    seeds=seeds,
+                    parent_node_id=lineage["anchor"],
+                    role="structural",
+                    wave=int(lineage["waves_used"]) + 1,
+                    objective=(
+                        "make one coherent, evidence-based improvement to this lineage's current "
+                        "Anchor; the change is this lineage's own to choose"
+                    ),
                 )
             )
     return tickets
@@ -579,7 +713,7 @@ def _discovery_representatives(
     return ranked
 
 
-def _discovery_complete(snapshot: Mapping[str, Any], view: Mapping[str, Any]) -> bool:
+def _screen_complete(snapshot: Mapping[str, Any], view: Mapping[str, Any]) -> bool:
     settings = snapshot["settings"]
     seeds = set(settings["search_seeds"])
     active = [
@@ -606,7 +740,11 @@ def _discovery_complete(snapshot: Mapping[str, Any], view: Mapping[str, Any]) ->
 
 
 def _screen_discovery(snapshot: dict[str, Any], view: Mapping[str, Any]) -> dict[str, Any]:
-    """Retain the survivors with the highest three-seed means and freeze the rest."""
+    """Retain the finalists with the highest three-seed means and freeze the rest.
+
+    The stage does not change: the finalists go on inside Discovery, each with
+    its free-improvement budget, and the human gate follows that.
+    """
     settings = snapshot["settings"]
     representatives = _discovery_representatives(snapshot, view)[
         : int(settings["discovery_top_k"])
@@ -617,19 +755,21 @@ def _screen_discovery(snapshot: dict[str, Any], view: Mapping[str, Any]) -> dict
         mean = macro_mean(node)
         ranked.append((lineage_id, node_id, mean if mean is not None else float("-inf")))
     ranked.sort(key=lambda item: (-item[2], *_simplicity_key(view, item[1])))
-    survivors = ranked[: int(settings["development_survivor_count"])]
+    survivors = ranked[: int(setting(settings, "discovery_finalist_count"))]
     survivor_ids = {lineage_id for lineage_id, _node, _mean in survivors}
 
     for lineage_id, lineage in snapshot["lineages"].items():
         if lineage["state"] == "nonviable":
             continue
         if lineage_id in survivor_ids:
-            lineage["state"] = "development_active"
+            lineage["state"] = "discovery_improving"
         else:
             lineage["state"] = "discovery_screened"
     for lineage_id, node_id, _mean in survivors:
         lineage = snapshot["lineages"][lineage_id]
         lineage["representative"] = node_id
+        # The improvement budget starts here; a failed screening Child is not charged to it.
+        lineage["screen_children_used"] = int(lineage.get("children_used", 0))
         lineage["anchor"] = node_id
         lineage["anchor_history"] = [
             {
@@ -640,10 +780,8 @@ def _screen_discovery(snapshot: dict[str, Any], view: Mapping[str, Any]) -> dict
                 "reason": "highest three-seed mean among this lineage's representatives",
             }
         ]
-    snapshot["stage"] = "development"
-    snapshot["campaign_status"] = "development"
     snapshot["discovery_screen"] = {
-        "survivors": [
+        "finalists": [
             {"lineage_id": lineage_id, "node_id": node_id, "macro_mean": mean}
             for lineage_id, node_id, mean in survivors
         ],
@@ -657,64 +795,89 @@ def _screen_discovery(snapshot: dict[str, Any], view: Mapping[str, Any]) -> dict
 
 
 # --------------------------------------------------------------------------
-# Stage B — Development
+# Finetune — Layer-by-Layer refinement of the node a human selected
 # --------------------------------------------------------------------------
 
 
-def _development_tickets(
+def finetune_lineage(snapshot: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The lineage Finetune refines, once a human has selected its base node."""
+    record = snapshot.get("finetune") or {}
+    return snapshot["lineages"].get(str(record.get("lineage_id") or ""))
+
+
+def finetune_blueprint(
+    snapshot: Mapping[str, Any], view: Mapping[str, Any], lineage_id: str
+) -> dict[str, Any] | None:
+    """The Layer Blueprint written for this Finetune, if it exists yet.
+
+    A lineage of a campaign recorded before Development merged into Discovery may
+    carry an older Blueprint. It decomposed another node for another stage, so it
+    is history here: only a version past the one Finetune opened on counts.
+    """
+    record = snapshot.get("finetune") or {}
+    if record.get("lineage_id") != lineage_id:
+        return None
+    blueprint = (view.get("blueprints") or {}).get(lineage_id)
+    if blueprint is None or int(blueprint["blueprint_version"]) <= int(record.get("blueprint_floor", 0)):
+        return None
+    return blueprint
+
+
+def _finetune_tickets(
     snapshot: Mapping[str, Any], view: Mapping[str, Any], round_number: int
 ) -> list[dict[str, Any]]:
-    settings = snapshot["settings"]
-    seeds = list(settings["search_seeds"])
-    wave_size = int(settings["development_wave_size"])
-    cap = int(settings["development_max_children_per_lineage"])
-    tickets: list[dict[str, Any]] = []
+    """The Blueprint first, then one Sibling Wave inside the active Layer.
 
-    for lineage_id in sorted(snapshot["lineages"]):
-        lineage = snapshot["lineages"][lineage_id]
-        if lineage["state"] != "development_active":
-            continue
-        blueprint = (view.get("blueprints") or {}).get(lineage_id)
-        if blueprint is None:
-            tickets.append(
-                _ticket(
-                    kind="blueprint",
-                    stage="development",
-                    lineage_id=lineage_id,
-                    round_number=round_number,
-                    seeds=[],
-                    parent_node_id=lineage.get("anchor"),
-                    objective="decompose this method's end-to-end workflow into functional Layers",
-                )
+    Every Child descends from the selected node's branch: its Parent is the
+    lineage's current Anchor, which starts as that node. The node itself and
+    everything Research in Depth recorded stay as they are.
+    """
+    record = snapshot.get("finetune")
+    lineage = finetune_lineage(snapshot)
+    if not record or lineage is None or lineage["state"] != "finetune":
+        raise CampaignError("Finetune requires a human-selected Algorithm Node")
+    lineage_id = str(record["lineage_id"])
+    settings = snapshot["settings"]
+    blueprint = finetune_blueprint(snapshot, view, lineage_id)
+    if blueprint is None:
+        return [
+            _ticket(
+                kind="blueprint",
+                stage="finetune",
+                lineage_id=lineage_id,
+                round_number=round_number,
+                seeds=[],
+                parent_node_id=lineage.get("anchor"),
+                objective=(
+                    "decompose the selected node's end-to-end workflow into functional Layers "
+                    "and plan their refinement"
+                ),
             )
-            continue
-        layer_id = lineage.get("active_layer") or _next_layer(lineage, blueprint)
-        if layer_id is None:
-            continue
-        remaining = cap - int(lineage["children_used"])
-        if remaining <= 0:
-            continue
-        layer = _layer(blueprint, layer_id)
-        for index in range(min(wave_size, remaining)):
-            tickets.append(
-                _ticket(
-                    kind="improve",
-                    stage="development",
-                    lineage_id=lineage_id,
-                    round_number=round_number,
-                    seeds=seeds,
-                    parent_node_id=lineage["anchor"],
-                    role="probe_or_ablation" if layer["layer_kind"] == "integration_and_ablation" else "structural",
-                    layer_id=layer_id,
-                    blueprint_version=int(blueprint["blueprint_version"]),
-                    wave=int(lineage["waves_used"]) + 1,
-                    objective=(
-                        f"change one coherent mechanism inside layer {layer_id} "
-                        f"while every non-active Layer interface stays frozen"
-                    ),
-                )
-            )
-    return tickets
+        ]
+    layer_id = lineage.get("active_layer") or _next_layer(lineage, blueprint)
+    remaining = int(setting(settings, "finetune_max_children")) - int(record["children_used"])
+    if layer_id is None or remaining <= 0:
+        return []
+    layer = _layer(blueprint, layer_id)
+    return [
+        _ticket(
+            kind="improve",
+            stage="finetune",
+            lineage_id=lineage_id,
+            round_number=round_number,
+            seeds=list(settings["search_seeds"]),
+            parent_node_id=lineage["anchor"],
+            role="probe_or_ablation" if layer["layer_kind"] == "integration_and_ablation" else "structural",
+            layer_id=layer_id,
+            blueprint_version=int(blueprint["blueprint_version"]),
+            wave=int(record["waves_used"]) + 1,
+            objective=(
+                f"refine one coherent mechanism inside layer {layer_id} "
+                f"while every non-active Layer interface stays frozen"
+            ),
+        )
+        for _index in range(min(int(setting(settings, "finetune_wave_size")), remaining))
+    ]
 
 
 def _next_layer(lineage: Mapping[str, Any], blueprint: Mapping[str, Any]) -> str | None:
@@ -742,8 +905,9 @@ def validate_blueprint(
 ) -> dict[str, Any]:
     """Check a Layer Blueprint's graph, ordering, budget fit, and continuity.
 
-    The Blueprint is a method's decomposition, not a per-round plan. It is
-    written once and normally never changes. A revision is the bounded
+    The Blueprint is the selected node's decomposition and its refinement
+    plan, not a per-round plan. It is written once, when Finetune opens, and
+    normally never changes. A revision is the bounded
     exception for a structural result that genuinely changes the workflow: it
     must map every old Layer onto the new graph, keep the meaning of any Layer
     whose name it keeps, and fit inside the budget the lineage has left.
@@ -800,8 +964,8 @@ def validate_blueprint(
             "the integration_and_ablation Layer runs after the component Layers close"
         )
 
-    wave_size = int(settings["development_wave_size"])
-    cap = int(settings["development_max_children_per_lineage"])
+    wave_size = int(setting(settings, "finetune_wave_size"))
+    cap = int(setting(settings, "finetune_max_children"))
     max_waves = cap // wave_size
     planned = payload["planned_waves_by_layer"]
     if set(planned) != known:
@@ -1117,7 +1281,9 @@ def _confirmation_tickets(
     return [
         _ticket(
             kind="replication",
-            stage="research_in_depth",
+            # The stage the campaign stands in: Finetune, or Research in Depth
+            # for a campaign that was stopped before Finetune existed.
+            stage=str(snapshot["stage"]),
             lineage_id=str(node["lineage_id"]),
             round_number=round_number,
             seeds=[seed for seed in seeds if seed not in done],
@@ -1348,10 +1514,10 @@ def resolve_anchor(
     shortlist: Mapping[str, Any],
     decision: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
-    """Validate an Anchor Selector result, or apply the deterministic fallback."""
+    """Validate the Search Policy's Anchor selection, or apply the deterministic fallback."""
     fallback = _fallback_anchor(view, shortlist)
     payload: dict[str, Any] | None = None
-    rejection = "no Anchor Selector decision was supplied"
+    rejection = "no Anchor selection was supplied"
     if decision is not None:
         try:
             payload = validate_anchor_decision(decision, shortlist, view)
@@ -1478,9 +1644,9 @@ def close_round(
     """Close one wave or round in two phases.
 
     Called without ``agent_decision`` the protocol freezes the Eligible
-    Shortlist onto the snapshot so the caller can consult the Anchor Selector.
-    Called again with that decision it validates the result, applies it or the
-    fallback, and advances Layer, wave, and stage state.
+    Shortlist onto the snapshot so the caller can ask the Search Policy for its
+    Anchor selection. Called again with that decision it validates the result,
+    applies it or the fallback, and advances Layer, wave, and stage state.
     """
     if (snapshot['stage'] == 'research_in_depth' and not snapshot.get('pending_anchor_selection')
             and snapshot.get('active_plan') and snapshot['active_plan']['round'] <= snapshot['round']):
@@ -1493,9 +1659,18 @@ def close_round(
     if updated["campaign_status"] == "confirmation_pending":
         return _close_confirmation(updated, completed_results)
 
-    if updated["stage"] == "discovery":
-        # Discovery is a shallow screen. Its Top-8 and Top-4 gates are
-        # deterministic, so no Anchor Selector is consulted here.
+    if updated["campaign_status"] == "awaiting_finetune_selection":
+        # Research in Depth was stopped while this round was open. Its results are
+        # recorded and counted; no window is opened, extended or ended for them.
+        exploration.sync_tickets(updated)
+        lineage_id = updated["research_direction"]["selected_lineage"]
+        _count_children(updated["lineages"][lineage_id], scope.get(lineage_id, []), view)
+        return _close_tickets(updated)
+
+    if updated["stage"] == "discovery" and not updated.get("discovery_screen"):
+        # The screen is shallow. Its Top-K and finalist gates are deterministic,
+        # so no Anchor selection is asked for here. The improvement waves that
+        # follow close like any Sibling Wave, below.
         return _advance_stage(_close_tickets(updated), view)
 
     if updated['stage'] == 'research_in_depth':
@@ -1592,10 +1767,17 @@ def _apply_anchor(
         }
     )
     children = _count_children(lineage, wave_nodes, view)
-    if snapshot["stage"] != "development" or not lineage.get("active_layer"):
+    if snapshot["stage"] == "discovery" and lineage["state"] == "discovery_improving":
+        lineage["waves_used"] = int(lineage["waves_used"]) + 1
+        return
+    record = snapshot.get("finetune") or {}
+    if (snapshot["stage"] != "finetune" or record.get("lineage_id") != lineage_id
+            or not lineage.get("active_layer")):
         return
 
     layer_id = str(lineage["active_layer"])
+    record["children_used"] = int(record["children_used"]) + len(children)
+    record["waves_used"] = int(record["waves_used"]) + 1
     lineage["waves_used"] = int(lineage["waves_used"]) + 1
     lineage["layer_waves"][layer_id] = int(lineage["layer_waves"].get(layer_id, 0)) + 1
     if outcome["promoted"]:
@@ -1619,7 +1801,7 @@ def _progress_layer(
     layer_id: str,
 ) -> None:
     limit = int(snapshot["settings"]["layer_consecutive_miss_limit"])
-    blueprint = (view.get("blueprints") or {}).get(lineage["lineage_id"])
+    blueprint = finetune_blueprint(snapshot, view, lineage["lineage_id"])
     if blueprint is None:
         return
     planned = int(blueprint["planned_waves_by_layer"].get(layer_id, 1))
@@ -1638,26 +1820,50 @@ def _progress_layer(
 
 def _advance_stage(snapshot: dict[str, Any], view: Mapping[str, Any]) -> dict[str, Any]:
     stage = snapshot["stage"]
-    if stage == "discovery" and _discovery_complete(snapshot, view):
-        return _screen_discovery(snapshot, view)
-    if stage == "development":
-        cap = int(snapshot["settings"]["development_max_children_per_lineage"])
+    if stage == "discovery":
+        if not snapshot.get("discovery_screen"):
+            if not _screen_complete(snapshot, view):
+                return snapshot
+            _screen_discovery(snapshot, view)
+        budget = int(setting(snapshot["settings"], "discovery_improvement_budget"))
         for lineage in snapshot["lineages"].values():
-            if lineage["state"] != "development_active":
-                continue
-            blueprint = (view.get("blueprints") or {}).get(lineage["lineage_id"])
-            layers_done = blueprint is not None and _next_layer(lineage, blueprint) is None
-            if layers_done or int(lineage["children_used"]) >= cap:
-                lineage["state"] = "development_complete"
-                lineage["completion_reason"] = "blueprint_complete" if layers_done else "child_cap"
-        active = [
-            lineage
-            for lineage in snapshot["lineages"].values()
-            if lineage["state"] == "development_active"
-        ]
-        if not active:
+            if lineage["state"] == "discovery_improving" and improvement_children_used(lineage) >= budget:
+                lineage["state"] = "discovery_complete"
+                lineage["completion_reason"] = "improvement_budget"
+        if not discovery_improving(snapshot):
             snapshot["campaign_status"] = "awaiting_human_selection"
+    if stage == "finetune" and snapshot["campaign_status"] == "finetune":
+        record = snapshot["finetune"]
+        lineage = snapshot["lineages"][record["lineage_id"]]
+        blueprint = finetune_blueprint(snapshot, view, record["lineage_id"])
+        layers_done = blueprint is not None and _next_layer(lineage, blueprint) is None
+        if layers_done or int(record["children_used"]) >= int(setting(snapshot["settings"], "finetune_max_children")):
+            _finish_finetune(snapshot, "blueprint_complete" if layers_done else "child_cap")
     return snapshot
+
+
+def children_remaining(snapshot: Mapping[str, Any], lineage: Mapping[str, Any]) -> int | None:
+    """Children a lineage may still create under a budget that binds it now, else None.
+
+    Only two budgets are counted in Children: a finalist's free improvement in
+    Discovery and Finetune's refinement. Research in Depth counts window positions.
+    """
+    settings = snapshot["settings"]
+    if lineage["state"] in {"discovery_improving", "discovery_complete"}:
+        return int(setting(settings, "discovery_improvement_budget")) - improvement_children_used(lineage)
+    record = snapshot.get("finetune") or {}
+    if record.get("lineage_id") == lineage.get("lineage_id") and lineage["state"] in {"finetune", "finetune_complete"}:
+        return int(setting(settings, "finetune_max_children")) - int(record["children_used"])
+    return None
+
+
+def _finish_finetune(snapshot: dict[str, Any], reason: str) -> None:
+    """Freeze Finetune; what it leaves is a branch a human nominates from."""
+    record = snapshot["finetune"]
+    record["completion_reason"] = reason
+    record["completed_at"] = utc_now()
+    snapshot["lineages"][record["lineage_id"]]["state"] = "finetune_complete"
+    snapshot["campaign_status"] = "awaiting_final_nomination"
 
 
 def _close_confirmation(
@@ -1679,7 +1885,7 @@ def _close_confirmation(
         snapshot["campaign_status"] = "complete"
         snapshot["locked"] = True
         for lineage in snapshot["lineages"].values():
-            if lineage["state"] == "research_in_depth":
+            if lineage["state"] == "confirmation_pending":
                 lineage["state"] = "complete"
     return snapshot
 
@@ -1694,8 +1900,9 @@ def apply_human_action(
 ) -> dict[str, Any]:
     """Apply one human-only transition to the campaign.
 
-    A human opens and stops deep research, injects one round of advisory context, adjusts future budgets, and nominates
-    the final node. A human cannot rewrite completed evidence or a frozen round.
+    A human opens and stops deep research, selects the node Finetune refines, injects one round of advisory
+    context, adjusts future budgets, and nominates the final node. A human cannot rewrite completed evidence or a
+    frozen round.
     """
     payload = validate_payload("human_action", dict(action), label="human action")
     updated = advance(snapshot)
@@ -1708,6 +1915,8 @@ def apply_human_action(
         "adjust_budget": _human_adjust_budget,
         "acknowledge_saturation": _human_acknowledge,
         "stop_research_in_depth": _human_stop,
+        "select_finetune_node": lambda state, request: _human_select_finetune_node(state, request, evidence_view),
+        "stop_finetune": _human_stop_finetune,
         "nominate_final_node": _human_nominate,
     }[name]
     handler(updated, payload)
@@ -1798,12 +2007,12 @@ def _human_select_lineage(snapshot: dict[str, Any], action: Mapping[str, Any]) -
     A lineage and an audit-only rationale are all that is required.
     """
     if snapshot["campaign_status"] != "awaiting_human_selection":
-        raise CampaignError("lineage selection is only available at the human gate after Development")
+        raise CampaignError("lineage selection is only available at the human gate after Discovery")
     lineage_id = action.get("selected_lineage")
     if lineage_id not in snapshot["lineages"]:
         raise CampaignError(f"unknown Method Lineage {lineage_id}")
-    if snapshot["lineages"][lineage_id]["state"] != "development_complete":
-        raise CampaignError(f"lineage {lineage_id} did not complete Development")
+    if snapshot["lineages"][lineage_id]["state"] not in SELECTABLE_LINEAGE_STATES:
+        raise CampaignError(f"lineage {lineage_id} is not a Discovery finalist that finished its improvement budget")
     rationale = (action.get("selection_rationale") or "").strip()
     if not rationale:
         raise CampaignError(
@@ -1824,7 +2033,7 @@ def _human_select_lineage(snapshot: dict[str, Any], action: Mapping[str, Any]) -
     for other_id, lineage in snapshot["lineages"].items():
         if other_id == lineage_id:
             lineage["state"] = "research_in_depth"
-        elif lineage["state"] == "development_complete":
+        elif lineage["state"] in SELECTABLE_LINEAGE_STATES:
             lineage["state"] = "frozen_not_selected"
     snapshot["stage"] = "research_in_depth"
     snapshot["campaign_status"] = "research_in_depth"
@@ -1848,7 +2057,8 @@ def _human_adjust_budget(snapshot: dict[str, Any], action: Mapping[str, Any]) ->
         raise CampaignError("budgets change only at a frozen scheduling boundary")
     updates = dict(action.get("budget_updates") or {})
     adjustable = {
-        "development_max_children_per_lineage",
+        "discovery_improvement_budget",
+        "finetune_max_children",
         "deep_research_soft_round_budget",
         "assigned_gpu_ids",
         # How a slot runs a ticket's seeds, not what they are evaluated on: it
@@ -1873,20 +2083,90 @@ def _human_acknowledge(snapshot: dict[str, Any], _action: Mapping[str, Any]) -> 
 def _human_stop(snapshot: dict[str, Any], _action: Mapping[str, Any]) -> None:
     if snapshot["campaign_status"] != "research_in_depth":
         raise CampaignError("Research in Depth is not active")
-    snapshot["campaign_status"] = "confirmation_pending"
+    if not (snapshot.get("profile_epoch") or {}).get("baselined"):
+        # Finetune refines under the profile epoch this stage freezes; before the
+        # Anchor baseline exists there is no comparable node to refine.
+        raise CampaignError("Research in Depth can be stopped once its profile epoch is baselined")
+    snapshot["campaign_status"] = "awaiting_finetune_selection"
     snapshot["stopped_at"] = utc_now()
 
 
+def _settled_boundary(snapshot: Mapping[str, Any]) -> bool:
+    return (round_complete(snapshot) and round_closed(snapshot) and not snapshot["slot_reservations"])
+
+
+def _human_select_finetune_node(snapshot: dict[str, Any], action: Mapping[str, Any], view) -> None:
+    """Open Finetune on one Algorithm Node of the lineage Research in Depth worked on.
+
+    The node keeps its record. Finetune branches from it: the node becomes the
+    lineage's Anchor, a Blueprint decomposes it, and every refinement is a new
+    Child below it under the profile epoch its evidence was gathered in.
+    """
+    if snapshot["campaign_status"] != "awaiting_finetune_selection":
+        raise CampaignError("select the Finetune node only after Research in Depth is stopped")
+    if view is None:
+        raise CampaignError("select_finetune_node requires an evidence view")
+    if not _settled_boundary(snapshot):
+        raise CampaignError("Finetune opens at a settled round boundary; close the open round first")
+    if not str(action.get("selection_rationale") or "").strip():
+        raise CampaignError("select_finetune_node requires a selection_rationale")
+    selected = action.get("selected_node")
+    node = view["nodes"].get(selected)
+    if node is None:
+        raise CampaignError("select_finetune_node requires a known selected_node")
+    lineage_id = str((snapshot.get("research_direction") or {}).get("selected_lineage") or "")
+    reason = _depth_basic_reason(snapshot, node, lineage_id)
+    if reason:
+        raise CampaignError(f"Finetune node {selected}: {reason}")
+    lineage = snapshot["lineages"][lineage_id]
+    previous = lineage.get("anchor")
+    lineage["state"] = "finetune"
+    lineage["anchor"] = selected
+    lineage["anchor_history"].append({
+        "round": int(snapshot["round"]), "anchor": selected, "promoted": selected != previous,
+        "source": "finetune_selection", "reason": "a human selected this node as the base of Finetune",
+    })
+    # Layer state belongs to the Blueprint Finetune is about to write.
+    lineage.update(active_layer=None, layer_status={}, layer_misses={}, layer_waves={})
+    snapshot["finetune"] = {
+        "lineage_id": lineage_id,
+        "base_node": selected,
+        "blueprint_floor": int(lineage.get("blueprint_version") or 0),
+        "children_used": 0,
+        "waves_used": 0,
+        "opened_round": int(snapshot["round"]),
+        "selected_at": utc_now(),
+        "completion_reason": None,
+    }
+    snapshot["selection_rationale"] = {
+        **(snapshot.get("selection_rationale") or {}),
+        "finetune_recorded": True,
+    }
+    snapshot["stage"] = "finetune"
+    snapshot["campaign_status"] = "finetune"
+
+
+def _human_stop_finetune(snapshot: dict[str, Any], _action: Mapping[str, Any]) -> None:
+    if snapshot["campaign_status"] != "finetune":
+        raise CampaignError("Finetune is not active")
+    if not _settled_boundary(snapshot) or snapshot.get("pending_anchor_selection"):
+        raise CampaignError("Finetune stops at a settled round boundary; close the open round first")
+    _finish_finetune(snapshot, "human_stop")
+
+
 def _human_nominate(snapshot: dict[str, Any], action: Mapping[str, Any]) -> None:
-    if snapshot["campaign_status"] != "confirmation_pending":
-        raise CampaignError("nominate the final node only after Research in Depth is stopped")
+    # A campaign stopped before Finetune existed waits here as ``confirmation_pending``.
+    legacy = snapshot["campaign_status"] == "confirmation_pending" and not snapshot.get("nominated_node")
+    if snapshot["campaign_status"] != "awaiting_final_nomination" and not legacy:
+        raise CampaignError("nominate the final node only after Finetune is finished")
     node_id = action.get("nominated_node")
     if not node_id:
         raise CampaignError("hidden confirmation requires one nominated Algorithm Node")
     snapshot["nominated_node"] = str(node_id)
     snapshot["confirmation"] = {"completed_seeds": [], "nominated_at": utc_now()}
+    snapshot["campaign_status"] = "confirmation_pending"
     for lineage in snapshot["lineages"].values():
-        if lineage["state"] == "research_in_depth":
+        if lineage["state"] in {"research_in_depth", "finetune", "finetune_complete"}:
             lineage["state"] = "confirmation_pending"
 
 
@@ -1985,7 +2265,7 @@ def complete_ticket(
         lineage['recovery_registrations'][ticket_id]['node_id'] = node_id
     if execution_status == "ok":
         lineage["recovery_target"] = None
-        if updated["stage"] == "discovery" and ticket["kind"] == "recovery":
+        if updated["stage"] == "discovery" and not updated.get("discovery_screen") and ticket["kind"] == "recovery":
             # Discovery already distinguishes root repair from Improve repair
             # through the ticket's structural role. Replace the repaired member
             # even when replication left its failed predecessor in the pair.
@@ -1997,6 +2277,7 @@ def complete_ticket(
             lineage["root_node"] = node_id
         elif (
             updated["stage"] == "discovery"
+            and not updated.get("discovery_screen")
             and not lineage.get("first_improve_node")
             and ticket["kind"] in {"improve", "recovery"}
         ):
@@ -2012,6 +2293,9 @@ def complete_ticket(
         # A Child that crashed still spent an experiment slot, so the lineage
         # cap remains a real bound rather than something failures can evade.
         _charge_child(lineage, node_id)
+        record = updated.get("finetune") or {}
+        if updated["stage"] == "finetune" and record.get("lineage_id") == str(ticket["lineage_id"]):
+            record["children_used"] = int(record["children_used"]) + 1
     return updated
 
 

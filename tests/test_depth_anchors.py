@@ -41,10 +41,10 @@ class DepthAnchorTest(unittest.TestCase):
             'kind': 'ablation', 'parent_node_id': nid, 'ablation_basis': fixtures.ablation_basis(),
             'objective': 'Measure the generator contribution on the selected branch.'} for nid in parents])
 
-    def test_development_shortlist_retains_original_shape_and_cap(self):
+    def test_a_wave_shortlist_retains_its_shape_and_cap_outside_depth(self):
         for serial in range(2, 9):
             self.add_node(serial)
-        self.snapshot['stage'] = 'development'
+        self.snapshot['stage'] = 'finetune'
         shortlist = self.shortlist(list(self.view['nodes']))
         self.assertNotIn('depth_selection', shortlist)
         self.assertNotIn('potential_margin', shortlist)
@@ -126,9 +126,9 @@ class DepthAnchorTest(unittest.TestCase):
             with self.assertRaisesRegex(ProtocolError, 'assets/dependencies require a literature_review'):
                 graph_policy.check_candidate_changes(paths, self.snapshot, ticket, intent)
 
-    def test_development_refuses_retired_trial_actions_and_keeps_its_contract(self):
+    def test_a_wave_refuses_retired_trial_actions_and_keeps_its_contract(self):
         a = self.add_node(2)
-        self.snapshot['stage'] = 'development'
+        self.snapshot['stage'] = 'finetune'
         shortlist = campaign.build_shortlist(self.snapshot, self.view, lineage_id='L01', scope_node_ids=[a])
         self.assertNotIn('contract', shortlist)
         trial = fixtures.anchor_decision(action='start_anchor_trial', selected_anchor=a)

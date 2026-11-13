@@ -144,7 +144,7 @@ class ResourceSyncTest(unittest.TestCase):
                 write_json(self.paths.snapshot, current)
         after = gp.load_snapshot(self.paths)
         for field in ('oracle_budget_per_task', 'search_seeds', 'slot_cpu_cores', 'slot_memory_mb',
-                      'task_timeout_seconds_by_stage', 'development_wave_size'):
+                      'task_timeout_seconds_by_stage', 'finetune_wave_size'):
             self.assertEqual(before['settings'][field], after['settings'][field])
         self.assertEqual(node_bytes, {p: p.read_bytes() for p in node_bytes})
 

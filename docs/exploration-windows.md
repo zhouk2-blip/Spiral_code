@@ -164,7 +164,7 @@ becomes due after all work and analysis settle.
 
 `graph_policy.py advance` runs `reselect-anchor` when the window is
 `awaiting_selection` (the command remains for debugging). It freezes the
-shortlist and request context, waits for the named anchor_selector response,
+shortlist and request context, waits for the Search Policy's Anchor selection (its `anchor_selection` request),
 validates or falls back, and opens the next empty window without advancing the
 round. An empty candidate pool returns a human gate instead. Retries reuse the frozen
 files and an already applied selection is a no-op. Human `select_anchor` remains

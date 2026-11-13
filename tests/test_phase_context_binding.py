@@ -19,7 +19,7 @@ def obstacle(**overrides):
     return payload
 
 
-class DiscoveryAndDevelopmentTest(unittest.TestCase):
+class DiscoveryAndFinetuneTest(unittest.TestCase):
     def setUp(self):
         self.h = campaign_fixture.EndToEndCampaignTest(); self.h.setUp(); self.addCleanup(self.h.doCleanups)
         self.paths = self.h.paths
@@ -48,7 +48,8 @@ class DiscoveryAndDevelopmentTest(unittest.TestCase):
         self.assertEqual(self.asked(tid)['request_path'], applied['brief'])
 
     def test_apply_carries_the_full_intent_and_constraints_once_compacted(self):
-        self.h.run_rounds(4)
+        self.h.reach_finetune()
+        self.h.run_rounds(1)  # the Blueprint round; the next plan is a Layer-scoped wave
         self.h.settle(gp.plan_command)
         reservation = gp.next_command(self.paths, 0); ticket = reservation['ticket']
         plan = read_json(Path(gp.brief_command(self.paths, 0)['brief']))

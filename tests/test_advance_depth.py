@@ -15,7 +15,7 @@ from tests.test_advance_loop import Operator
 
 
 def selector(result):
-    return next((item for item in result['work'] if item.get('role') == 'anchor_selector'), None)
+    return next((item for item in result['work'] if item.get('mode') == 'anchor_selection'), None)
 
 
 class DepthOperator(Operator):
@@ -27,7 +27,7 @@ class DepthOperator(Operator):
         request = read_json(Path(item['request_path']))
         context = request['context']
         if item['step'] != 'ticket' and item['role'] == 'search_policy' and self.early_end \
-                and context['exploration_window'].get('used'):
+                and context.get('mode') != 'anchor_selection' and context['exploration_window'].get('used'):
             anchor = context['current_anchor']
             policy = fixtures.Campaign.depth_policy(None, anchor, portfolio=[])
             policy['window_end'] = {
@@ -154,9 +154,10 @@ class AdvanceDepthTest(unittest.TestCase):
             elif decide == 'invalid':
                 answer = fixtures.window_decision(anchor, action='select_anchor', selected_anchor='n-000000000000')
             else:
+                # The highest-scoring candidate needs no score trade-off to be a legal choice.
+                nodes = h.paths.ledger().view('campaign', snapshot)['nodes']
                 best = max((c for c in candidates if c != anchor),
-                           key=lambda c: context['eligible_shortlist']['comparisons'].get(c, {}).get('macro_mean', 0)
-                           if isinstance(context['eligible_shortlist'].get('comparisons'), dict) else 0)
+                           key=lambda c: nodes[c]['aggregate_score']['macro_mean'])
                 answer = fixtures.window_decision(best, action='select_anchor', selected_anchor=best)
             write_json(Path(request['response_path']), answer)
             round_before = snapshot['round']
@@ -289,8 +290,17 @@ class AdvanceDepthTest(unittest.TestCase):
         self.assertEqual(h.paths.snapshot.read_bytes(), before, 'advance never decides for the human')
 
         self.human(h, action='stop_research_in_depth')
-        nomination = operator.advance()
-        self.assertEqual((nomination['status'], nomination['human']['gate']), ('human', 'final_nomination'))
+        selection = operator.advance()
+        self.assertEqual((selection['status'], selection['human']['gate'], selection['human']['actions']),
+                         ('human', 'finetune_selection', ['select_finetune_node']))
+        self.assertEqual(selection['human']['formal_anchor'], lineage['anchor'])
+        self.human(h, action='select_finetune_node', selected_node=lineage['anchor'],
+                   selection_rationale='fixture choice')
+        # advance drives Finetune like any stage: the Blueprint, then each Layer's wave and its Anchor selection.
+        nomination = operator.drive({'human'}, limit=2000)
+        self.assertEqual((nomination['stage'], nomination['human']['gate']), ('finetune', 'final_nomination'))
+        self.assertEqual(nomination['human']['finetune_base_node'], lineage['anchor'])
+        self.assertTrue(any(i.get('role') == 'blueprint' for r in operator.history for i in r['work']))
         self.human(h, action='nominate_final_node', nominated_node=lineage['anchor'])
         done = operator.drive({'complete'}, limit=200)
         snapshot = gp.load_snapshot(h.paths)

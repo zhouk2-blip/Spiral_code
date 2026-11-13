@@ -69,9 +69,6 @@ class ReplicaQueueTest(unittest.TestCase):
         self.campaign, self._handle = fixtures.temporary_campaign()
         self.addCleanup(self._handle.cleanup)
         self.campaign.run_discovery()
-        for ticket in self.campaign.plan()["tickets"]:
-            self.campaign.bind_blueprint(ticket)
-        self.campaign.close()
         self.work_plan = self.campaign.plan()
 
     def test_one_child_produces_one_job_per_search_seed(self) -> None:
@@ -114,13 +111,13 @@ class StageProfileTest(unittest.TestCase):
         self.snapshot = campaign.initial_snapshot(fixtures.settings())
 
     def test_the_deep_research_task_timeout_is_exactly_twice_the_base(self) -> None:
-        base = campaign.stage_profile(self.snapshot, "development")["task_timeout_seconds"]
+        base = campaign.stage_profile(self.snapshot, "discovery")["task_timeout_seconds"]
         deep = campaign.stage_profile(self.snapshot, "research_in_depth", batch_size=2)
         self.assertEqual(deep["task_timeout_seconds"], base * 2)
 
     def test_the_node_timeout_is_derived_from_the_frozen_task_count(self) -> None:
         settings = self.snapshot["settings"]
-        profile = campaign.stage_profile(self.snapshot, "development")
+        profile = campaign.stage_profile(self.snapshot, "discovery")
         expected = (
             settings["prepare_timeout_seconds"]
             + len(settings["task_ids"]) * profile["task_timeout_seconds"]
@@ -134,14 +131,14 @@ class StageProfileTest(unittest.TestCase):
         self.assertIn("profile epoch", str(raised.exception))
 
     def test_a_longer_allowance_grants_no_extra_oracle_calls(self) -> None:
-        development = campaign.stage_profile(self.snapshot, "development")
+        screening = campaign.stage_profile(self.snapshot, "discovery")
         deep = campaign.stage_profile(self.snapshot, "research_in_depth", batch_size=1)
         self.assertEqual(
-            development["oracle_budget_per_task"], deep["oracle_budget_per_task"]
+            screening["oracle_budget_per_task"], deep["oracle_budget_per_task"]
         )
 
     def test_every_replica_receipt_carries_the_settings_hash(self) -> None:
-        profile = campaign.stage_profile(self.snapshot, "development")
+        profile = campaign.stage_profile(self.snapshot, "discovery")
         receipt = execution.resource_receipt(slot=0, gpu_id=3, profile=profile, wall_seconds=12.5)
         self.assertEqual(receipt["settings_hash"], self.snapshot["settings_hash"])
         self.assertEqual(receipt["gpu_id"], 3)
@@ -153,7 +150,7 @@ class SlurmBoundaryTest(unittest.TestCase):
         snapshot = campaign.initial_snapshot(
             fixtures.settings(slot_cpu_cores=6, slot_memory_mb=16000)
         )
-        profile = campaign.stage_profile(snapshot, "development")
+        profile = campaign.stage_profile(snapshot, "discovery")
         command = execution.srun_command(profile, ["evaluate.py"])
         self.assertEqual(
             command,
@@ -173,7 +170,7 @@ class SlurmBoundaryTest(unittest.TestCase):
     def test_the_shell_wrapper_uses_the_same_flags_as_the_module(self) -> None:
         """`run_with_lease.sh` and `srun_command` must not drift apart."""
         snapshot = campaign.initial_snapshot(fixtures.settings())
-        profile = campaign.stage_profile(snapshot, "development")
+        profile = campaign.stage_profile(snapshot, "discovery")
         expected = set(execution.srun_command(profile, [])[1:])
         text = (SCRIPTS / "run_with_lease.sh").read_text(encoding="utf-8")
         for flag in ("--exclusive", "--exact", "--nodes=1", "--ntasks=1"):

@@ -82,8 +82,12 @@ def main() -> None:
     worktree, _, reservation, _ = build_target(REPO, args.worktree, args.run_tag,
                                               mutable=args.action in {"add", "remove"})
     stage = (reservation.get("stage_profile") or {}).get("stage") or reservation.get("ticket", {}).get("stage")
-    if stage != "research_in_depth" and not (stage == "confirmation" and args.action in {"hydrate", "verify"}):
-        parser.error("external model assets are allowed only in Research in Depth")
+    # Research in Depth introduces a model. Finetune refines what its node already
+    # carries: it may use or drop an inherited model, never register a new one.
+    inherited = {"finetune": {"hydrate", "verify", "remove"}, "confirmation": {"hydrate", "verify"}}
+    if stage != "research_in_depth" and args.action not in inherited.get(stage, set()):
+        parser.error("external model assets are introduced only in Research in Depth; "
+                     "Finetune and confirmation use the ones their node inherited")
     cache = REPO / ".candidate-assets"
     assets = bundle.read_assets(worktree / "optimize.py")
     if args.action == "add":

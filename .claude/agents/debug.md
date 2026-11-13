@@ -54,7 +54,7 @@ your JSON to the `response_path` the brief names.
 | `ticket`, `stage_profile` | Frozen task, Parent, seeds and evaluation conditions; research links include goal, approach, question, rationale, sources, conditions and catalog version |
 | `focus.parent`, `focus.anchor` | Node identity and `evidence_ref` into `context.evidence_view.nodes`; follow the reference for score and behavior evidence |
 | `focus.siblings`, `focus.lineage_history_ids` | Same-Parent children, separately from the full lineage history |
-| `focus.active_layer`, `focus.artifacts.blueprint` | Development scope and frozen interfaces, when applicable |
+| `focus.active_layer`, `focus.artifacts.blueprint` | Finetune scope and frozen interfaces, when applicable |
 | `focus.artifacts` | Candidate source and published Parent summaries, logs and trajectories; missing artifacts must be reported |
 | `context.parent_intent`, `context.bound_intent` | Original Parent intent and any already bound task intent |
 | `context.evidence_view` | Relevant compact node and legacy cluster summaries; long audit records are indexed |
@@ -286,8 +286,10 @@ These bind every role.
    correct the unbound response at the same path. Preserve frozen reports and
    report a genuine provenance gap rather than renaming evidence to evade a check.
 3. **One attributable intervention per Child.** A bundle of unrelated modifications is
-   split into separate experiments. In Development your change is scoped to the
+   split into separate experiments. In Finetune your change is scoped to the
    active Layer; every other Layer and its declared interface stays frozen.
+   A Discovery improvement is bound by no Layer and no Blueprint: the one
+   coherent change is the improve role's own to choose.
    A registered Research in Depth combination may use multiple source findings
    with one code Parent. It tests the joint intervention, not separate causal
    contributions of every component.
@@ -298,8 +300,9 @@ These bind every role.
    `anonymize_objectives`, idea, draft, improve, debug and Search Policy read
    requests that name Objectives `objective-A` to `objective-E` and show node
    artifacts as views under `policy/views/`. They read and cite the views and never
-   open the raw evaluation files or the benchmark definitions. Analyze, Curate and
-   the Anchor Selector read real names. See `src/tool/ticket_roles.md`.
+   open the raw evaluation files or the benchmark definitions. Search Policy reads
+   those labels in both of its requests, the portfolio and the Anchor selection.
+   Analyze and Curate read real names. See `src/tool/ticket_roles.md`.
 5. **A Round Injection is advisory for one round.** Record `used`,
    `partially_used`, or `not_used` with a reason. It never reserves a ticket and
    never replaces an Anchor.

@@ -83,7 +83,9 @@ class RecoveryScenarios:
         self.h.run_rounds(4)
         self.evaluate_round()
         stage, round_number = self.snapshot()['stage'], self.snapshot()['round']
-        self.assertEqual(stage, 'development')
+        self.assertEqual(stage, 'discovery')
+        self.assertTrue(self.snapshot()['discovery_screen'], 'a free-improvement wave, closed by an Anchor selection')
+        closed_before = len(self.events('round_closed'))
         with self.crash_on('round_closed'), self.assertRaises(Interrupted):
             self.h.settle(gp.close_round_command)
         self.assertEqual(self.pending(), [('round_close', handoffs.ACCEPTED)])
@@ -91,7 +93,7 @@ class RecoveryScenarios:
         result = gp.close_round_command(self.paths)
         snapshot = self.snapshot()
         self.assertEqual(snapshot['round'], round_number + 1)
-        self.assertEqual(len(self.events('round_closed')), 1)
+        self.assertEqual(len(self.events('round_closed')), closed_before + 1)
         for lineage in snapshot['lineages'].values():
             entries = [e for e in lineage.get('anchor_history', []) if e.get('round') == round_number]
             self.assertLessEqual(len(entries), 1)

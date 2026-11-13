@@ -5,7 +5,7 @@ ancestry. Its original paradigm does not constrain later scientific choices.
 An observed bottleneck may justify a component change, a declared combination,
 or replacement of the complete method. Every Child has one code Parent; method
 replacement preserves the history and lifetime investment of the selected lineage.
-Development retains its active Layer and Blueprint preservation rules.
+Finetune keeps its active Layer and Blueprint preservation rules, uses the models its node inherited and registers no new one; a Discovery improvement is bound by no Layer.
 
 ## Plan from evidence and literature
 
@@ -138,7 +138,7 @@ to the current apply phase. If architecture or model changes alter the method,
 mechanism, observables or applicability conditions, return to planning and bind
 the revised intent before formal evaluation. This is a scientific registration
 step and does not require renewed human authorization for the integration work.
-Development still preserves its frozen Layers and interfaces.
+Finetune still preserves its frozen Layers and interfaces.
 
 Before handing the node back, verify local loading and the required interface in
 its own uv environment without using the real oracle. Include every changed

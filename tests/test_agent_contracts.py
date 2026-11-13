@@ -165,8 +165,8 @@ class ResearchFreedomContractTest(unittest.TestCase):
     def test_depth_allows_coordinated_method_replacement(self) -> None:
         agents.validate("improve", self.replacement(), self.context)
 
-    def test_development_retains_its_method_scope(self) -> None:
-        self.context.update(stage="development", require_literature_review=False)
+    def test_finetune_retains_its_method_scope(self) -> None:
+        self.context.update(stage="finetune", require_literature_review=False)
         with self.assertRaisesRegex(AgentContractError, "only in Research in Depth"):
             agents.validate("improve", self.replacement(), self.context)
 
@@ -730,7 +730,7 @@ class BlueprintRevisionTest(unittest.TestCase):
 
     def test_a_revision_waits_for_the_open_wave_to_close(self) -> None:
         snapshot = dict(self.campaign.snapshot)
-        snapshot["lineages"]["L01"]["state"] = "development_active"
+        snapshot["lineages"]["L01"]["state"] = "finetune"
         snapshot["tickets"] = {
             "t1": {"ticket_id": "t1", "lineage_id": "L01", "status": "running"}
         }
@@ -798,7 +798,7 @@ class SearchPolicyContractTest(unittest.TestCase):
         instance, handle = fixtures.temporary_campaign()
         self.addCleanup(handle.cleanup)
         instance.run_discovery()
-        instance.run_development()
+        instance.run_improvement()
         lineage_id = instance.enter_depth()
         instance.open_epoch(2)
         instance.run_baseline(lineage_id)
@@ -818,7 +818,7 @@ class SearchPolicyContractTest(unittest.TestCase):
         instance, handle = fixtures.temporary_campaign()
         self.addCleanup(handle.cleanup)
         instance.run_discovery()
-        instance.run_development()
+        instance.run_improvement()
         lineage_id = instance.enter_depth()
         instance.open_epoch(2)
         instance.run_baseline(lineage_id)
@@ -830,24 +830,41 @@ class SearchPolicyContractTest(unittest.TestCase):
         self.assertTrue(plan['window_ablation_mechanisms'])
 
 
-class AnchorSelectorContractTest(unittest.TestCase):
+class AnchorSelectionContractTest(unittest.TestCase):
+    """The Search Policy's Anchor selection is its own decision under its own contract."""
+
+    def context(self, candidates):
+        return agents.context_for("search_policy", mode=agents.ANCHOR_SELECTION,
+                                  eligible_shortlist={"candidates": list(candidates)})
+
     def test_selection_outside_the_shortlist_is_refused(self) -> None:
-        context = agents.context_for(
-            "anchor_selector",
-            eligible_shortlist={"candidates": ["n-000000000001"]},
-        )
         with self.assertRaises(AgentContractError):
             agents.validate(
-                "anchor_selector",
+                "search_policy",
                 fixtures.anchor_decision(action="select_anchor", selected_anchor="n-0000000000ff"),
-                context,
+                self.context(["n-000000000001"]),
             )
 
-    def test_a_selector_may_not_restate_a_frozen_rule(self) -> None:
-        context = agents.context_for("anchor_selector", eligible_shortlist={"candidates": []})
+    def test_a_selection_may_not_restate_a_frozen_rule(self) -> None:
         broken = fixtures.anchor_decision(oracle_budget_per_task=600)
         with self.assertRaises(ProtocolError):
-            agents.validate("anchor_selector", broken, context)
+            agents.validate("search_policy", broken, self.context([]))
+
+    def test_the_request_mode_decides_which_contract_the_answer_is_held_to(self) -> None:
+        selection, planning = self.context(["n-000000000001"]), agents.context_for("search_policy")
+        self.assertEqual(agents.payload_kind("search_policy", selection), "anchor_decision")
+        self.assertEqual(agents.payload_kind("search_policy", planning), "search_policy")
+        self.assertTrue(agents.selecting_anchor("search_policy", selection))
+        self.assertFalse(agents.selecting_anchor("search_policy", planning))
+        self.assertNotIn("anchor_selector", agents.ROLE_PAYLOADS, "no separate Anchor Selector role remains")
+        decision = fixtures.anchor_decision(action="select_anchor", selected_anchor="n-000000000001")
+        agents.validate("search_policy", decision, selection)
+        # An Anchor selection never passes as a portfolio, and a portfolio never selects an Anchor.
+        with self.assertRaises(ProtocolError):
+            agents.validate("search_policy", decision, planning)
+        portfolio = fixtures.Campaign.depth_policy(None, "n-000000000001")
+        with self.assertRaises(ProtocolError):
+            agents.validate("search_policy", portfolio, selection)
 
 
 class AnalysisFindingTest(unittest.TestCase):

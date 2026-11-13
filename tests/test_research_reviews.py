@@ -17,7 +17,7 @@ class ReviewContextTest(unittest.TestCase):
 
     def setUp(self):
         fixtures.CatalogTest.setUp(self)
-        self.snapshot['settings'].update(development_max_children_per_lineage=24, development_wave_size=4)
+        self.snapshot['settings'].update(finetune_max_children=24, finetune_wave_size=4)
         # At the human gate this Anchor's component attribution is unread: evidence that calls for review.
         self.snapshot['lineages'] = {'L01': {'anchor': 'n-bbbbbbbbbbbb', 'children_used': 1}}
         write_json(self.root / 'snapshot.json', self.snapshot)
@@ -54,8 +54,8 @@ class ReviewContextTest(unittest.TestCase):
         self.assertEqual(self.store.current()['version'], current['version'])
         self.assertEqual(reviews.review_due(self.root, self.snapshot)[0], ['Anchor component attribution needs review'])
         # Elapsed rounds alone never call a semantic reviewer.
-        snap = copy.deepcopy(self.snapshot); snap.update(round=9, campaign_status='development')
-        write_json(self.root / 'catalog/reviews/LAST.json', {'round': 3, 'boundary': 'development:awaiting_human_selection'})
+        snap = copy.deepcopy(self.snapshot); snap.update(round=9, campaign_status='discovery')
+        write_json(self.root / 'catalog/reviews/LAST.json', {'round': 3, 'boundary': 'discovery:awaiting_human_selection'})
         self.assertEqual(reviews.review_due(self.root, snap)[0], [])
 
     def test_frozen_catalog_fragment_pin_survives_close_publication_and_retry(self):
@@ -126,8 +126,8 @@ class ReviewContextTest(unittest.TestCase):
         pinned = reviews.pin_round(self.root, 4)
         self.store.publish(self.store.stage(self.store.build({'reason': 'Later maintenance review.'})))
         self.snapshot['active_plan'] = {'round': 4}
-        for role in ('curate', 'anchor_selector'):
-            context = contexts.compact_context(role, {}, self.root, self.snapshot, view=self.view)
+        for role, raw in (('curate', {}), ('search_policy', {'mode': 'anchor_selection'})):
+            context = contexts.compact_context(role, raw, self.root, self.snapshot, view=self.view)
             self.assertEqual(context['catalog']['version'], pinned)
         review = contexts.compact_context('curate', {'mode': 'historical_review'}, self.root, self.snapshot, view=self.view)
         self.assertEqual(review['catalog']['version'], self.store.current()['version'])

@@ -25,7 +25,7 @@ class ClosedLoopTest(unittest.TestCase):
         operator = DepthOperator(h, failing_slots={1})
         start = CatalogStore(h.paths.root).current()['version']
 
-        # Discovery and Development, with one of two parallel slots failing in the first round.
+        # Discovery, screen and free improvement, with one of two parallel slots failing in the first round.
         operator.drive_until(lambda r: r['round'] >= 1)
         operator.failing_slots = set()
         gate = operator.drive({'human'})
@@ -82,7 +82,10 @@ class ClosedLoopTest(unittest.TestCase):
         # A human stops the stage and nominates; advance confirms on the hidden seeds.
         operator.early_end = False
         write_json(action, {'action': 'stop_research_in_depth'}); gp.human_command(h.paths, action)
-        self.assertEqual(operator.drive({'human'})['human']['gate'], 'final_nomination')
+        self.assertEqual(operator.drive({'human'})['human']['gate'], 'finetune_selection')
+        write_json(action, {'action': 'select_finetune_node', 'selected_node': anchor,
+                            'selection_rationale': 'fixture choice'}); gp.human_command(h.paths, action)
+        self.assertEqual(operator.drive({'human'}, limit=2000)['human']['gate'], 'final_nomination')
         write_json(action, {'action': 'nominate_final_node', 'nominated_node': anchor}); gp.human_command(h.paths, action)
         # The first confirmation run fails on every hidden seed: the round still
         # closes and the next plan reruns it.

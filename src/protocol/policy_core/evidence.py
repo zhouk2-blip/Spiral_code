@@ -784,10 +784,15 @@ def _anchor_eligibility(
     value = finite_float(delta)
     if value is None:
         return "candidate" if parent is None else "inconclusive"
-    threshold = float(settings["minimum_mean_effect_by_stage"][_effect_stage(node)])
+    threshold = minimum_mean_effect(settings, str(node.get("stage") or "discovery"))
     return "rejected" if value < -threshold else "candidate"
 
 
-def _effect_stage(node: Mapping[str, Any]) -> str:
-    stage = str(node.get("stage") or "discovery")
-    return stage if stage in {"discovery", "development", "research_in_depth"} else "research_in_depth"
+def minimum_mean_effect(settings: Mapping[str, Any], stage: str) -> float:
+    """The smallest mean score effect that counts in this stage.
+
+    A stage the settings do not name takes the Research-in-Depth value: Finetune
+    refines under that stage's profile, and so does hidden confirmation.
+    """
+    by_stage = settings["minimum_mean_effect_by_stage"]
+    return float(by_stage[stage] if stage in by_stage else by_stage["research_in_depth"])

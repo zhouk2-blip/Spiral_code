@@ -16,8 +16,8 @@ class ReplicaIdentityTest(unittest.TestCase):
         self.campaign.bind_proposal(self.ticket)
 
     def test_one_code_hash_on_three_seeds_is_one_node_with_three_replicas(self) -> None:
-        development = dict(self.ticket, seeds=[0, 1, 2], stage="development")
-        node_id = self.campaign.complete(development, macro=0.5)
+        screened = dict(self.ticket, seeds=[0, 1, 2], stage="discovery")
+        node_id = self.campaign.complete(screened, macro=0.5)
         node = self.campaign.node(node_id)
         self.assertEqual(node["evaluations"], [0, 1, 2])
         self.assertEqual(node["aggregate_score"]["seed_count"], 3)
@@ -35,10 +35,10 @@ class ReplicaIdentityTest(unittest.TestCase):
         self.assertNotEqual(first, second)
 
     def test_recovery_replaces_a_replica_without_double_counting(self) -> None:
-        development = dict(self.ticket, seeds=[0, 1, 2], stage="development")
+        screened = dict(self.ticket, seeds=[0, 1, 2], stage="discovery")
         source = b"import optimizer\nfixed()\n"
-        node_id = self.campaign.complete(development, macro=0.4, source=source)
-        repeat = dict(development, node_id=node_id)
+        node_id = self.campaign.complete(screened, macro=0.4, source=source)
+        repeat = dict(screened, node_id=node_id)
         again = self.campaign.complete(repeat, macro=0.45, seeds=[1], source=source)
         self.assertEqual(again, node_id)
         node = self.campaign.node(node_id)
@@ -46,11 +46,11 @@ class ReplicaIdentityTest(unittest.TestCase):
         self.assertEqual(node["aggregate_score"]["seed_scores"]["1"], 0.45)
 
     def test_a_replication_ticket_may_not_evaluate_different_code(self) -> None:
-        development = dict(self.ticket, seeds=[0, 1, 2], stage="development")
-        node_id = self.campaign.complete(development, macro=0.4, source=b"import a\n")
+        screened = dict(self.ticket, seeds=[0, 1, 2], stage="discovery")
+        node_id = self.campaign.complete(screened, macro=0.4, source=b"import a\n")
         with self.assertRaises(EvidenceError) as raised:
             self.campaign.complete(
-                dict(development, node_id=node_id), seeds=[1], source=b"import b\n"
+                dict(screened, node_id=node_id), seeds=[1], source=b"import b\n"
             )
         self.assertIn("additional independent seed", str(raised.exception))
 
@@ -69,9 +69,6 @@ class TwoPartResultTest(unittest.TestCase):
         self.campaign, self._handle = fixtures.temporary_campaign()
         self.addCleanup(self._handle.cleanup)
         self.campaign.run_discovery()
-        for ticket in self.campaign.plan()["tickets"]:
-            self.campaign.bind_blueprint(ticket)
-        self.campaign.close()
         self.tickets = self.campaign.plan()["tickets"]
         self.parent_mean = self.campaign.node(self.tickets[0]["parent_node_id"])["aggregate_score"]["macro_mean"]
 
@@ -194,9 +191,6 @@ class CurateLedgerTest(unittest.TestCase):
         self.campaign, self._handle = fixtures.temporary_campaign()
         self.addCleanup(self._handle.cleanup)
         self.campaign.run_discovery()
-        for ticket in self.campaign.plan()["tickets"]:
-            self.campaign.bind_blueprint(ticket)
-        self.campaign.close()
         self.tickets = self.campaign.plan()["tickets"]
 
     def test_observations_are_immutable_once_written(self) -> None:

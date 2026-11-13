@@ -10,14 +10,15 @@
 
   "discovery_lineage_budget": 16,
   "discovery_top_k": 8,
-  "development_survivor_count": 4,
+  "discovery_finalist_count": 4,
+  "discovery_improvement_budget": 8,
+  "discovery_improvement_wave_size": 4,
 
   "search_seeds": [0, 1, 2],
   "confirmation_seeds": [811, 907, 1051],
   "oracle_budget_per_task": 300,
   "suggestion_batch_size_by_stage": {
     "discovery": 10,
-    "development": 10,
     "research_in_depth": {"agent_choice": [1, 2, 5, 10]}
   },
 
@@ -28,8 +29,8 @@
   "slot_resource_enforcement": "slurm-exclusive-exact",
   "slot_seed_concurrency": 3,
 
-  "development_wave_size": 4,
-  "development_max_children_per_lineage": 24,
+  "finetune_wave_size": 4,
+  "finetune_max_children": 24,
   "layer_consecutive_miss_limit": 8,
 
   "anchor_equivalence_margin": 0.004,
@@ -43,8 +44,8 @@
   "degenerate_task_ids": [],
   "minimum_mean_effect_by_stage": {
     "discovery": 0.002,
-    "development": 0.002,
-    "research_in_depth": 0.002
+    "research_in_depth": 0.002,
+    "finetune": 0.002
   },
 
   "base_task_timeout_seconds": 3600,

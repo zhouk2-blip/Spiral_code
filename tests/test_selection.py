@@ -1,4 +1,4 @@
-"""Eligible Shortlist construction, Anchor Selector validation, and fallback."""
+"""Eligible Shortlist construction, Anchor selection validation, and fallback."""
 from __future__ import annotations
 
 import unittest
@@ -8,15 +8,12 @@ from tests import fixtures
 
 
 class WaveHarness(unittest.TestCase):
-    """Build one Development wave by hand so each selection case is exact."""
+    """Build one free-improvement wave by hand so each selection case is exact."""
 
     def setUp(self) -> None:
         self.campaign, self._handle = fixtures.temporary_campaign()
         self.addCleanup(self._handle.cleanup)
         self.campaign.run_discovery()
-        for ticket in self.campaign.plan()["tickets"]:
-            self.campaign.bind_blueprint(ticket)
-        self.campaign.close()
         self.work_plan = self.campaign.plan()
         self.lineage_id = self.work_plan["tickets"][0]["lineage_id"]
         self.tickets = [

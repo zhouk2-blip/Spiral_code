@@ -13,7 +13,7 @@ The hard outer contract that governs graph provenance, comparable evaluation, ev
 _Avoid_: Graph Policy, Agent Search Policy
 
 **Agent Search Policy**:
-The evidence-conditioned, locally generated strategy by which the research agent chooses Anchors, hypotheses, experiment portfolios, and follow-up directions inside the Research Graph Protocol.
+The evidence-conditioned, locally generated strategy by which the research agent arranges experiment portfolios, each experiment's Parent and change, hypotheses and follow-up directions inside the Research Graph Protocol, and, as a separate decision at each prescribed boundary, selects the Anchor.
 _Avoid_: Research Graph Protocol, fixed lane policy
 
 **Algorithm Node**:
@@ -29,23 +29,20 @@ One independent evaluation of an Algorithm Node under a specified seed. It adds 
 _Avoid_: Child, retry node, validation node
 
 **Method Lineage**:
-A single-parent family of Algorithm Nodes descending from one Discovery root. Discovery and Development preserve its method identity; Research in Depth preserves ancestry and investment while allowing evidence-driven method replacement.
+A single-parent family of Algorithm Nodes descending from one Discovery root. Discovery and Finetune preserve its method identity; Research in Depth preserves ancestry and investment while allowing evidence-driven method replacement.
 _Avoid_: Branch score, candidate group
 
 **Parent**:
-The Algorithm Node whose complete implementation a Child inherits and against which the Child's one coherent mechanism is evaluated.
-_Avoid_: Highest-score node, comparison-only baseline
+The Algorithm Node whose complete implementation a Child inherits and against which the Child's one coherent mechanism is evaluated. In a Discovery or Finetune wave it is the Anchor; in Research in Depth the Search Policy names one per experiment, and naming a node as a Parent promotes nothing.
+_Avoid_: Highest-score node, comparison-only baseline, Anchor
 
 **Child**:
 An Algorithm Node that differs from its Parent by one coherent, pre-registered intervention. In Research in Depth that intervention may replace the complete method and establishes a joint effect.
 _Avoid_: Replica, arbitrary descendant
 
 **Anchor**:
-The currently retained Parent from which a set of sibling experiments is created. An Anchor is selected for continued research, not defined as the highest single-seed score.
-
-Research in Depth can temporarily explore two qualifying Anchors for at most two
-rounds before retaining one. Each experimental Child still has one Parent.
-_Avoid_: Champion, leader
+A lineage's formal reference node: the one later nodes are compared with, and the Parent of every Child in a Discovery or Finetune wave. It changes only at a prescribed boundary, only to a node on the Eligible Shortlist, and is selected for continued research, not defined as the highest single-seed score.
+_Avoid_: Champion, leader, Parent
 
 **Sibling Wave**:
 A bounded set of Children that share one Anchor and one open research scope before the next Anchor decision.
@@ -58,28 +55,32 @@ _Avoid_: Execution Slot, Algorithm Node, permanent lane
 ## Campaign progression
 
 **Discovery**:
-The stage that creates diverse Method Lineages, evaluates each root and one initial improvement, and selects lineages for deeper development.
-_Avoid_: Random search, initialization only
+The stage that creates diverse Method Lineages, screens them on each root and one initial improvement, and then gives every Finalist a configured, finite budget of free improvement before a human selects one lineage. No Blueprint or Layer is used in it.
+_Avoid_: Random search, initialization only, Development
 
-**Development**:
-The stage that decomposes each surviving method's end-to-end workflow into dependency-ordered functional Layers and improves one active Layer at a time under equal lineage budgets.
-_Avoid_: Final tuning, unconstrained research
+**Free improvement**:
+The second part of Discovery: Sibling Waves in which each Child of a Finalist makes one coherent change of the improve role's own choosing to the lineage's current Anchor, on every Search Seed, until the lineage's improvement budget is spent.
+_Avoid_: Development, Layer wave, unconstrained research
 
 **Research in Depth**:
 The human-entered stage that concentrates the campaign on one selected Method Lineage without a Layer Blueprint. Its active ticket portfolio scales with the available Execution Slots rather than a fixed ticket count.
 _Avoid_: Finalization, consolidation
 
+**Finetune**:
+The stage after Research in Depth. A human selects one Algorithm Node; a Layer Blueprint decomposes it, and improve refines one active Layer at a time along that node's branch, under the same profile epoch. Every refinement is a new Child; the selected node and all earlier records are untouched. It replaces no method and introduces no new external model.
+_Avoid_: Development, further research, re-running the selected node
+
 **Layer Blueprint**:
-A versioned, method-specific workflow graph that names the method's functional Layers, their data and control flow, their interfaces, and their dependency-ordered Development sequence.
-_Avoid_: Universal component template, question list, code-module list
+A versioned workflow graph, written when Finetune opens, that names the selected node's functional Layers, their data and control flow, their interfaces, and the dependency-ordered sequence and wave plan of their refinement.
+_Avoid_: Universal component template, question list, code-module list, a pre-research requirement
 
 **Layer**:
 A functional stage or cross-cutting architectural concern in a method workflow. Its implementation may change while the interfaces and implementations of non-active Layers remain frozen for attribution.
 _Avoid_: Graph depth, source file, campaign stage
 
-**Survivor**:
-A Method Lineage that passes a stage gate and receives budget in the next stage.
-_Avoid_: Highest single-seed node
+**Finalist**:
+A Method Lineage that passes the Discovery screen and receives a free-improvement budget before the human gate.
+_Avoid_: Highest single-seed node, Survivor
 
 ## Evidence
 
@@ -114,12 +115,12 @@ A GPU-backed worker that can execute one Evaluation Replica at a time. The activ
 _Avoid_: Research lineage, fixed ticket, permanent lane
 
 **Eligible Shortlist**:
-The policy-produced set of protocol-compliant, sufficiently evaluated Algorithm Nodes that an Anchor Selector may choose from.
+The policy-produced set of protocol-compliant, sufficiently evaluated Algorithm Nodes that an Anchor selection may choose from.
 _Avoid_: LLM-generated candidate set
 
-**Anchor Selector**:
-A constrained research judge that chooses an Anchor from an Eligible Shortlist and provides an auditable rationale.
-_Avoid_: Graph policy, curator
+**Anchor selection**:
+The Search Policy's constrained judgment, asked for as its own request at a prescribed boundary, that chooses an Anchor from an Eligible Shortlist and provides an auditable rationale. The boundaries are the close of a free-improvement wave, an ended exploration window, and the close of a Finetune Layer wave. It is a different decision from arranging experiments: a portfolio never moves the Anchor and an Anchor selection never plans an experiment.
+_Avoid_: Anchor Selector (as a separate role), Graph policy, curator, Parent choice
 
 **Round Injection**:
 Advisory human context available for one round only. Its use or rejection is recorded, and it does not automatically claim a ticket or replace an Anchor.

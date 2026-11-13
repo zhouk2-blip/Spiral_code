@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from . import ProtocolError, canonical_hash, read_json, utc_now, write_json
-from . import agents, contexts, knowledge, knowledge_campaign, catalog_maintenance as maintenance
+from . import agents, campaign, contexts, knowledge, knowledge_campaign, catalog_maintenance as maintenance
 from .catalog import CatalogStore, LedgerChanged, settings
 from .research import SCIENTIFIC_LAYERS
 
@@ -36,14 +36,20 @@ SCOPE_KINDS = ('families', 'mechanisms', 'nodes', 'compositions')
 
 
 def _anchors_to_check(snapshot: Mapping[str, Any], config: Mapping[str, Any]) -> list[str]:
-    """Anchors whose component attribution must be known: the Depth Anchor, and gate Anchors."""
-    if snapshot['stage'] == 'research_in_depth':
+    """Anchors whose component attribution must be known: the Depth or Finetune Anchor, and gate Anchors."""
+    if snapshot['stage'] in {'research_in_depth', 'finetune'}:
         lineage = (snapshot.get('research_direction') or {}).get('selected_lineage')
         anchor = snapshot['lineages'].get(lineage, {}).get('anchor')
         return [anchor] if anchor else []
-    boundary = snapshot['stage'] == 'development' and (
-        snapshot['campaign_status'] == 'awaiting_human_selection'
-        or not any(l.get('children_used', 0) for l in snapshot['lineages'].values()))
+    # The two Discovery boundaries: the screen that names the finalists, before
+    # any of them spent improvement budget, and the human gate that follows it.
+    # A campaign recorded with a Development stage waits at that same gate.
+    if snapshot['stage'] not in {'discovery', 'development'}:
+        return []
+    improving = [l for l in snapshot['lineages'].values() if l.get('state') == 'discovery_improving']
+    screened = bool(snapshot.get('discovery_screen')) and bool(improving) and not any(
+        campaign.improvement_children_used(l) for l in improving)
+    boundary = snapshot['campaign_status'] == 'awaiting_human_selection' or screened
     if boundary and config['stage_boundary_review']:
         return sorted({l['anchor'] for l in snapshot['lineages'].values() if l.get('anchor')})
     return []

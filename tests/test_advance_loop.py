@@ -235,7 +235,7 @@ class AdvanceLoopTest(unittest.TestCase):
 
     # -- 1. advance → work → advance reaches each stage's human boundary ----------
 
-    def test_the_outer_loop_reaches_the_development_gate_and_opens_depth(self):
+    def test_the_outer_loop_reaches_the_discovery_gate_and_opens_depth(self):
         h = self.campaign()
         operator = Operator(h)
         gate = operator.drive({'human'})
@@ -244,7 +244,10 @@ class AdvanceLoopTest(unittest.TestCase):
         self.assertTrue(gate['human']['dossiers'])
         rounds = [event['detail']['round'] for event in events(h.paths, 'round_planned')]
         self.assertEqual(rounds, list(range(1, snapshot['round'] + 1)), 'each round planned once, in order')
-        self.assertTrue(any(r['stage'] == 'development' for r in operator.history))
+        self.assertEqual({r['stage'] for r in operator.history}, {'discovery'}, 'the finalists improve inside Discovery')
+        self.assertTrue(any(i.get('mode') == 'anchor_selection' and i['role'] == 'search_policy'
+                            for r in operator.history for i in r['work']),
+                        'each improvement wave is closed by the Search Policy selecting the Anchor')
         recorded = Counter(event['detail']['ticket_id'] for event in events(h.paths, 'ticket_recorded'))
         self.assertTrue(recorded and set(recorded.values()) == {1}, 'every ticket recorded exactly once')
         # At the gate, advance waits and changes nothing.
@@ -403,8 +406,9 @@ class AdvanceLoopTest(unittest.TestCase):
     def test_the_selector_is_waited_for_and_only_an_invalid_choice_falls_back(self):
         h = self.campaign()
         operator = Operator(h)
-        pending = operator.drive_until(lambda r: any(i.get('role') == 'anchor_selector' for i in r['work']))
-        selector = next(i for i in pending['work'] if i['role'] == 'anchor_selector')
+        pending = operator.drive_until(lambda r: any(i.get('mode') == 'anchor_selection' for i in r['work']))
+        selector = next(i for i in pending['work'] if i.get('mode') == 'anchor_selection')
+        self.assertEqual((selector['role'], selector['payload_kind']), ('search_policy', 'anchor_decision'))
         snapshot = gp.load_snapshot(h.paths)
         anchors = {lineage: state['anchor'] for lineage, state in snapshot['lineages'].items()}
         self.assertTrue(snapshot['pending_anchor_selection'])
@@ -550,6 +554,24 @@ class AdvanceLoopTest(unittest.TestCase):
         # Discovery roots have no Parent artifacts; any view written carries labels only.
         views = h.paths.root / 'views'
         self.assertFalse(views.is_dir() and any(names.search(p.name) for p in views.rglob('*')))
+
+    def test_the_anchor_selection_reads_labelled_objectives_like_the_portfolio(self):
+        """One role, one view of the benchmark: both of the Search Policy's requests carry labels."""
+        import re
+        h = self.campaign(managed=True)
+        write_json(h.paths.root / 'catalog/settings.json', {'anonymize_objectives': True})
+        operator = Operator(h)
+        operator.drive_until(lambda result: events(h.paths, 'round_closed'), limit=1500)
+        names = re.compile('|'.join(fixtures.TASKS))
+        selections = [p for p in (h.paths.root / 'requests').glob('search_policy-*.json')
+                      if read_json(p)['context'].get('mode') == 'anchor_selection']
+        self.assertTrue(selections, 'the first free-improvement wave closed with an Anchor selection')
+        for path in selections:
+            request = read_json(path)
+            self.assertEqual(request['payload_kind'], 'anchor_decision')
+            self.assertIsNone(names.search(path.read_text()), f'{path.name} names an Objective')
+            self.assertTrue(request['context']['eligible_shortlist']['candidates'])
+        self.assertTrue(gp.load_snapshot(h.paths)['discovery_screen'])
 
     def test_a_single_phase_depth_ticket_is_planned_and_implemented_in_one_request(self):
         h = self.campaign(managed=True)

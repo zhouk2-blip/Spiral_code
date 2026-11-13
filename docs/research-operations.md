@@ -58,7 +58,7 @@ overridden by `policy/catalog/settings.json`. Defaults:
 
 | Setting | Default | Meaning |
 | --- | ---: | --- |
-| stage_boundary_review | true | After Discovery and at the Development human gate, check every Anchor's component attribution |
+| stage_boundary_review | true | After the Discovery screen and at the Discovery human gate, check every Anchor's component attribution |
 | require_semantic_review | true | Block the next plan until a due semantic review is answered |
 | progress_review_interval_actions | 8 | Review after completed actions |
 | stagnation_review_actions | 4 | Review when no new supported learning/performance is recorded |
@@ -80,7 +80,7 @@ Every future close-round keeps new observations and ingests Curate interpretatio
 and sourced handoffs into a new catalog. Legacy clusters are not rewritten. A
 historical review is Curate's `historical_review` mode and is requested only on
 evidence: an unread or changed Anchor composition (in Research in Depth the
-Anchor; at the Development gate every Anchor when `stage_boundary_review` is on),
+Anchor; at the Discovery human gate every Anchor when `stage_boundary_review` is on),
 an ambiguous contribution identity, a mechanism whose conflicting experiments new
 evidence reopened, an interpretation older than its changed sources, or a manual
 request. Each request is bounded (at most 24 nodes); the rest is listed as
@@ -164,7 +164,7 @@ and a closed round is never closed twice. `status` lists unfinished plan,
 round-close and node-finalization work as `pending_transactions`. Keep both
 transaction directories and the `catalog/ingestions/` receipts when moving a run.
 An unclosed round cannot switch catalog versions merely because its evaluators
-finished; Curate and Anchor Selector retain the round's pin.
+finished; Curate and the Search Policy's Anchor selection retain the round's pin.
 
 Research evidence must cite `research/LINEAGE/versions/HASH.json`, not the mutable
 `CURRENT.json` pointer. New role contexts expose the immutable revision at
@@ -320,7 +320,7 @@ complete; unknown composition is explicitly not proof of settled contribution.
 The human still selects a lineage and may steer single rounds with Round Injections.
 The subsequent normal plan asks Search Policy to form persistent goals and routes,
 select the allowed oracle batch, then creates the mandatory profile baseline.
-No result from Development bypasses that baseline. New formal experiments require
+No result from Discovery bypasses that baseline. New formal experiments require
 normal campaign authorization; none were run by this maintenance task.
 
 Missing Parent seeds, the incomplete residual-correlation comparison, causal

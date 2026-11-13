@@ -8,6 +8,14 @@ Scope: implement the campaign protocol, research graph, evidence model, agent co
 
 Deployment assumption: this specification applies to a new campaign. Existing campaign artifacts remain untouched and are not imported; backward compatibility and data migration are out of scope.
 
+Amended 2026-11-12 (stage flow). Three decisions replace what Sections 1, 6-9, 12, 13 and 17 originally said, and those sections now state them:
+
+1. **Development is merged into Discovery.** No Blueprint or Layer stands before the human gate. After the screen, each finalist receives a configured, finite budget of free improvement inside Discovery (Section 6.5), and a human then selects the lineage that enters Research in Depth.
+2. **Finetune is a new stage after Research in Depth** (Section 9A). A human stops deep research and selects one Algorithm Node. A Blueprint decomposes that node and plans its refinement; `improve` refines it Layer by Layer along that node's branch, creating new Children and leaving every earlier record as it is. Hidden confirmation follows Finetune.
+3. **The Anchor Selector is merged into the Search Policy** (Section 12). One role holds both decisions as separate requests: ordinarily it arranges each experiment's Parent and change; at a prescribed boundary it selects the Anchor from the frozen Eligible Shortlist. The distinction between Parent and Anchor and every evaluation constraint behind the shortlist are unchanged.
+
+Section 7 is retained as the specification of the Sibling-Wave and Layer mechanics. It no longer describes a stage: read "Development" there as Finetune, applied to the one selected node rather than to four survivors.
+
 ## 0. Specification contract
 
 The complete design input consists of exactly two files:
@@ -35,8 +43,8 @@ This specification separates them.
 | Authority | Owns | Does not own |
 | --- | --- | --- |
 | **Research Graph Protocol** | graph provenance, comparable evaluation, stage gates, evidence requirements, resource boundaries, deterministic eligibility, and human decision points | scientific hypotheses or a fixed exploration direction |
-| **Agent Search Policy** | evidence-conditioned Anchor choice, hypotheses, experiment portfolio, slot allocation, and follow-up direction | scores, seed panels, oracle budgets, stage gates, or human-only actions |
-| **Human Control** | lineage selection, audit rationale, optional persistent guidance and constraints, optional one-round context, stopping, final nomination, and adjustable future budgets | rewriting completed evidence or retroactively changing a frozen round |
+| **Agent Search Policy** | hypotheses, experiment portfolio with each experiment's Parent and change, slot allocation, follow-up direction, and, as a separate decision at each prescribed boundary, the Anchor within the frozen Eligible Shortlist | scores, seed panels, oracle budgets, shortlist eligibility, stage gates, or human-only actions |
+| **Human Control** | lineage selection, audit rationale, optional one-round context, stopping deep research, the node Finetune refines, stopping Finetune, final nomination, and adjustable future budgets | rewriting completed evidence or retroactively changing a frozen round |
 
 The graph therefore remains useful, but as an experimental provenance and governance structure rather than a prescriptive search tree. The protocol keeps research comparable and recoverable; the agent generates the local search strategy from the current node, the selected lineage, historical experiments, and Curate findings.
 
@@ -44,31 +52,42 @@ The end-to-end campaign is:
 
 ```text
 A. Discovery
-   16 diverse method lineages
-   root + first Improve, both successful on seed 0
-   Top 8 receive two additional Search Seeds
-   Top 4 by three-seed mean survive
-                  |
-                  v
-B. Development
-   decompose each survivor into a method-specific workflow
-   improve one functional Layer at a time
-   four sibling experiments per active-Layer wave
-   three Search Seeds per Child
-   at most 24 Children per lineage
-   four developed Method Lineages
+   the screen
+     16 diverse method lineages
+     root + first Improve, both successful on seed 0
+     Top 8 receive two additional Search Seeds
+     Top 4 by three-seed mean are the finalists
+   free improvement of the finalists
+     no Blueprint, no Layer
+     four sibling experiments per wave, three Search Seeds per Child
+     the Anchor selected after each wave
+     a configured, finite Child budget per finalist
                   |
                   v
 Human gate: awaiting_human_selection
    choose one lineage + record an audit-only rationale
-   Research Brief and must-preserve constraints are optional
                   |
                   v
-C. Human-guided Research in Depth
+B. Human-guided Research in Depth
    no Layer Blueprint
-   Agent Search Policy generated round by round
+   the Search Policy arranges each experiment's Parent and change, round by round
    research portfolio scales with assigned GPUs
-   human stops and nominates one Algorithm Node
+   the Anchor is selected only at an ended exploration window
+                  |
+                  v
+Human gate: awaiting_finetune_selection
+   a human stops deep research and selects one Algorithm Node
+                  |
+                  v
+C. Finetune
+   a Blueprint decomposes the selected node and plans its refinement
+   improve one functional Layer at a time, along the selected node's branch
+   four sibling experiments per active-Layer wave, three Search Seeds per Child
+   new Children only; the selected node and all earlier records are untouched
+                  |
+                  v
+Human gate: awaiting_final_nomination
+   a human nominates one Algorithm Node
                   |
                   v
 Hidden confirmation evaluation
@@ -374,10 +393,12 @@ Continuing after failed confirmation requires a new campaign with a fresh hidden
 ```text
 discovery_lineage_budget = 16
 discovery_top_k = 8
-development_survivor_count = 4
+discovery_finalist_count = 4
+discovery_improvement_budget = 8
+discovery_improvement_wave_size = 4
 ```
 
-These counts freeze when Discovery starts. GPU count affects scheduling speed only.
+These counts freeze when Discovery starts; a human may change the improvement budget at a settled round boundary. GPU count affects scheduling speed only.
 
 ### 6.2 Required root pair
 
@@ -408,10 +429,10 @@ The eight representatives with the highest seed-0 macro score receive seeds 1 an
 After all three replicas complete:
 
 ```text
-Top 4 survivors = highest three-seed macro means
+Top 4 finalists = highest three-seed macro means
 ```
 
-No LLM Anchor Selector is used at this shallow gate. Mean ties use the deterministic simplicity rules defined for fallback selection.
+No Anchor selection is asked for at this shallow gate. Mean ties use the deterministic simplicity rules defined for fallback selection.
 
 ### 6.4 Discovery completion
 
@@ -423,7 +444,24 @@ Discovery is complete only when:
 - the Top 4 decision and rejected alternatives are persisted;
 - no Confirmation Seed has been used.
 
-## 7. Stage B — Development
+That completes the screen. Discovery itself is complete when every finalist has also spent its improvement budget (Section 6.5).
+
+### 6.5 Free improvement of the finalists
+
+The finalists stay in Discovery. No Blueprint is written and no Layer is declared before the human gate.
+
+Each finalist lineage receives `discovery_improvement_budget` Children, spent in Sibling Waves of `discovery_improvement_wave_size`:
+
+- every Child of a wave inherits the lineage's current Anchor, which starts as its screened representative;
+- every Child makes one coherent, pre-registered intervention on all Search Seeds. The `improve` role chooses the change from the Parent's evidence; nothing but the one-intervention rule scopes it, and the lineage keeps its method;
+- when a wave's Children are terminal, the protocol builds the lineage's Eligible Shortlist (Section 12.1) and asks the Search Policy for its Anchor selection (Section 12.2); the choice or the deterministic fallback becomes the Anchor of the next wave;
+- a failed Child still spends one position of the budget.
+
+A finalist that has spent its budget is `discovery_complete`. When every finalist is, the campaign enters `awaiting_human_selection`. A budget of zero sends the finalists to the human gate straight from the screen. A human may change the budget at a settled round boundary.
+
+## 7. Sibling Waves and Layers (the mechanics Finetune uses)
+
+Amended 2026-11-12: this section is no longer a stage. Its wave mechanics, without any Blueprint, are the finalists' free improvement in Discovery (Section 6.5). Its Blueprint and Layer mechanics are Finetune (Section 9A), where one Blueprint decomposes the one node a human selected, and the budgets are `finetune_wave_size` and `finetune_max_children`. Where the text below says "Development", "survivor" or "four lineages", read Finetune and its one selected node.
 
 ### 7.1 Independent Layer Blueprints
 
@@ -521,24 +559,24 @@ The next dependency-ready Layer opens after the current Layer satisfies its exit
 
 After component Layers close, the Blueprint runs its Integration and Ablation Layer when the method contains interacting parts. This Layer tests cross-Layer compatibility and removes mechanisms that no longer contribute; it does not permit an untracked bundle of changes.
 
-### 7.5 Development budget and completion
+### 7.5 Finetune budget and completion
 
 ```text
-development_wave_size = 4
-development_max_children_per_lineage = 24
+finetune_wave_size = 4
+finetune_max_children = 24
 ```
 
 The Child cap is human-adjustable before a frozen scheduling boundary. Historical snapshots remain immutable.
 
 A lineage completes naturally when every required Blueprint Layer, including the Integration and Ablation Layer when applicable, closes. It completes by budget when it reaches the configured Child cap. The Blueprint may revise future wave allocation at a boundary, but cannot exceed six waves or erase consumed budget. Unused budget from an early-complete lineage is not transferred, preserving comparable opportunity across the four lineages.
 
-Development ends only after all four lineages are Blueprint-complete or budget-complete. They are frozen and the campaign enters:
+Finetune ends when its one lineage is Blueprint-complete or budget-complete, or when a human stops it. It is frozen and the campaign enters:
 
 ```text
-awaiting_human_selection
+awaiting_final_nomination
 ```
 
-No Research-in-Depth ticket may be created before the human gate completes.
+No confirmation ticket may be created before a human nominates the final node. (The human gate that opens Research in Depth, `awaiting_human_selection`, now follows Discovery directly; see Section 6.5.)
 
 ## 8. Human selection gate
 
@@ -694,7 +732,23 @@ If removing a mechanism does not materially reduce reliable score, Curate marks 
 
 Curate may report saturation, and the agent may recommend stopping or extending. Neither action ends the stage.
 
-Only a human may stop Research in Depth. The human then nominates one eligible Algorithm Node for hidden confirmation.
+Only a human may stop Research in Depth. The human then selects one eligible Algorithm Node for Finetune (Section 9A).
+
+## 9A. Stage C — Finetune
+
+Finetune refines one Algorithm Node. It is not further research: the method is the one the selected node implements.
+
+**Entry.** After `stop_research_in_depth` the campaign waits at `awaiting_finetune_selection`. A round left open by the stop is recorded and closed first. The human action `select_finetune_node` names the node and an audit-only rationale. The node must belong to the selected lineage and hold complete Search Seed evidence with valid receipts in the current profile epoch; it need not be the formal Anchor.
+
+**The branch.** The selected node keeps its record. It becomes the Anchor of a branch below it, and every refinement is a new Child on that branch. Nothing recorded before Finetune is edited, re-run or superseded.
+
+**The profile.** Finetune keeps the profile epoch Research in Depth froze: the same oracle feedback batch, the same task timeout, the same Search Seeds and oracle budget. A Child is therefore directly comparable with the node it refines.
+
+**The Blueprint.** The first Finetune round is one `blueprint` ticket on the selected node. The Blueprint divides the node into functional Layers and plans their refinement: `workflow_layers`, `dependency_edges`, `development_order` (the order the Layers are refined in) and `planned_waves_by_layer`, fitted to `finetune_max_children`. It is written once and revised only as Section 7.1 allows.
+
+**The waves.** Each later round is one Sibling Wave of `finetune_wave_size` Children inside the active Layer (Sections 7.2-7.4). A Child changes one mechanism inside that Layer while every other Layer and its interfaces stay frozen. It may not replace the method or introduce a new external model; it may use or drop a model its node inherited. Each wave closes with the Search Policy's Anchor selection over the wave's Eligible Shortlist.
+
+**Completion.** Finetune is finished when every Layer is closed or exhausted, when `finetune_max_children` is reached, or when a human applies `stop_finetune` at a settled boundary. The campaign then waits at `awaiting_final_nomination`; a human nominates one Algorithm Node, and hidden confirmation follows.
 
 ## 10. Research Intent and two-part evidence
 
@@ -808,7 +862,9 @@ A Knowledge-only or refuted cluster may be revisited only if:
 
 The new Research Intent cites the old cluster and explains why the earlier result does not settle the new case.
 
-## 12. Eligible Shortlist and Anchor Selector
+## 12. Eligible Shortlist and Anchor selection
+
+Amended 2026-11-12: there is no separate Anchor Selector role. The Search Policy selects the Anchor, as a request distinct from its planning request: `mode: anchor_selection`, answered with an `anchor_decision`. The prescribed boundaries are the close of a finalist's free-improvement wave in Discovery, an ended exploration window in Research in Depth, and the close of a Layer wave in Finetune. Everything this section says about the shortlist, the judgment, validation and the fallback holds unchanged; read "Anchor Selector" and "selector" below as the Search Policy in that mode. Two things keep the decisions apart: a planning answer (a portfolio) can never move the Anchor, and an Anchor selection can never plan an experiment. A Parent, which the Search Policy names per experiment in Research in Depth, is not the Anchor and promotes nothing.
 
 ### 12.1 Deterministic shortlist
 
@@ -921,25 +977,31 @@ Method Lineage states are:
 
 ```text
 discovery_active
-discovery_screened
-development_active
-development_complete
+discovery_screened        screened out; not a finalist
+discovery_improving       a finalist with improvement budget left
+discovery_complete        a finalist that spent its budget; selectable at the human gate
 frozen_not_selected
 research_in_depth
+finetune
+finetune_complete
 confirmation_pending
 complete
 ```
 
-Legal stage transitions are:
+The stages are `discovery`, `research_in_depth`, `finetune` and `confirmation`. Legal campaign transitions are:
 
 ```text
-Discovery
-  -> Development
-  -> awaiting_human_selection
-  -> Research in Depth
+discovery                          (screen, then free improvement)
+  -> awaiting_human_selection      human: select_lineage
+  -> research_in_depth
+  -> awaiting_finetune_selection   human: stop_research_in_depth, then select_finetune_node
+  -> finetune
+  -> awaiting_final_nomination     human: nominate_final_node (stop_finetune ends Finetune early)
   -> confirmation_pending
   -> complete
 ```
+
+The snapshot carries `discovery_screen` (the finalists and the rejected alternatives) once the screen has run, and `finetune` (the lineage, the base node, Children and waves used, the completion reason) once Finetune has opened. A campaign recorded while Development was a stage keeps its `development` records and its `development_*` settings untouched; its `development_complete` lineages are selectable like `discovery_complete` ones, and its Development wave and Child budgets are read as its Finetune budgets.
 
 There is no `finalization` or `consolidation` stage. Debug and recovery are ticket outcomes inside a stage, not new research stages.
 
@@ -1051,7 +1113,9 @@ This is an explicit cooperative-Candidate trust model. Separate environments pre
 ```text
 discovery_lineage_budget = 16
 discovery_top_k = 8
-development_survivor_count = 4
+discovery_finalist_count = 4
+discovery_improvement_budget = 8      # Children per finalist; 0 disables free improvement
+discovery_improvement_wave_size = 4
 
 search_seeds = [0, 1, 2]
 confirmation_seed_count = 3
@@ -1059,8 +1123,7 @@ oracle_budget_per_task = 300
 
 suggestion_batch_size_by_stage =
     {discovery: 10,
-     development: 10,
-     research_in_depth: {agent_choice: [1, 2, 5, 10]}}
+     research_in_depth: {agent_choice: [1, 2, 5, 10]}}   # Finetune and confirmation keep the epoch's choice
 
 assigned_gpu_ids = supplied by runtime or human
 execution_slot_count = len(assigned_gpu_ids)
@@ -1069,8 +1132,8 @@ slot_memory_mb = 16000
 slot_gpu_count = 1
 slot_resource_enforcement = slurm-exclusive-exact
 
-development_wave_size = 4
-development_max_children_per_lineage = 24
+finetune_wave_size = 4
+finetune_max_children = 24
 layer_consecutive_miss_limit = 8
 
 anchor_equivalence_margin = calibrated value
@@ -1082,8 +1145,8 @@ prepare_timeout_seconds = supplied by campaign settings
 research_in_depth_timeout_multiplier = 2.0
 task_timeout_seconds_by_stage =
     {discovery: base_task_timeout_seconds,
-     development: base_task_timeout_seconds,
-     research_in_depth: base_task_timeout_seconds * research_in_depth_timeout_multiplier}
+     research_in_depth, finetune, confirmation:
+         base_task_timeout_seconds * research_in_depth_timeout_multiplier}
 node_timeout_grace_seconds = supplied by campaign settings
 node_timeout_seconds_by_stage =
     prepare_timeout_seconds

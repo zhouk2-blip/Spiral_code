@@ -27,19 +27,20 @@ SETTINGS: dict[str, Any] = {
     "task_ids": list(TASKS),
     "discovery_lineage_budget": 4,
     "discovery_top_k": 3,
-    "development_survivor_count": 2,
+    "discovery_finalist_count": 2,
+    "discovery_improvement_budget": 4,
+    "discovery_improvement_wave_size": 2,
     "search_seeds": [0, 1, 2],
     "confirmation_seeds": [811, 907, 1051],
     "oracle_budget_per_task": 300,
     "assigned_gpu_ids": [0, 1],
-    "development_wave_size": 2,
-    "development_max_children_per_lineage": 6,
+    "finetune_wave_size": 2,
+    "finetune_max_children": 6,
     "layer_consecutive_miss_limit": 8,
     "anchor_equivalence_margin": 0.01,
     "task_regression_margins": {task: 0.05 for task in TASKS},
     "minimum_mean_effect_by_stage": {
         "discovery": 0.001,
-        "development": 0.001,
         "research_in_depth": 0.001,
     },
     "base_task_timeout_seconds": 3600,
@@ -233,10 +234,13 @@ class FakeAdapter:
         self._responses: dict[str, Any] = dict(responses or {})
 
     def set(self, role: str, decision: Any) -> None:
+        """Preset one role's answer; ``search_policy:anchor_selection`` presets its Anchor selection."""
         self._responses[role] = decision
 
     def __call__(self, role: str, context: Mapping[str, Any]) -> dict[str, Any]:
-        decision = self._responses.get(role)
+        # One role may be asked for two decisions; the request's mode says which.
+        mode = context.get("mode")
+        decision = self._responses.get(f"{role}:{mode}" if mode else role)
         if callable(decision):
             decision = decision(context)
         if not isinstance(decision, Mapping):
@@ -375,10 +379,10 @@ class Campaign:
         return self.snapshot
 
     def run_discovery(self) -> None:
-        """Drive Discovery to its Top-K screen with successful pairs."""
+        """Drive Discovery through its Top-K screen with successful pairs; the finalists are named."""
         base = 0.30
         for _guard in range(8):
-            if self.snapshot["stage"] != "discovery":
+            if self.snapshot.get("discovery_screen"):
                 break
             work_plan = self.plan()
             for index, ticket in enumerate(work_plan["tickets"]):
@@ -393,16 +397,17 @@ class Campaign:
         lineage_id = str(ticket["lineage_id"])
         lineage = self.snapshot["lineages"][lineage_id]
         payload = blueprint(lineage_id, **overrides)
+        previous = campaign.finetune_blueprint(self.snapshot, self.view(), lineage_id)
         agents.validate(
             "blueprint",
             payload,
             agents.context_for(
                 "blueprint",
                 lineage_id=lineage_id,
-                blueprint_version=lineage.get("blueprint_version"),
+                blueprint_version=previous["blueprint_version"] if previous else None,
+                blueprint_floor=(self.snapshot.get("finetune") or {}).get("blueprint_floor", 0),
             ),
         )
-        previous = self.view()["blueprints"].get(lineage_id)
         carried, _waves = campaign.carry_layer_progress(lineage, payload, previous)
         campaign.validate_blueprint(
             payload,
@@ -416,18 +421,58 @@ class Campaign:
         self.snapshot["tickets"][ticket["ticket_id"]]["status"] = "completed"
         return payload
 
-    def run_development(self, *, macro_start: float = 0.50) -> None:
-        """Drive Development until every survivor lineage is frozen."""
+    def run_improvement(self, *, macro_start: float = 0.50) -> None:
+        """Drive the finalists' free improvement until Discovery reaches the human gate."""
         macro = macro_start
         for _guard in range(20):
-            if self.snapshot["campaign_status"] != "development":
+            if self.snapshot["campaign_status"] != "discovery":
+                break
+            work_plan = self.plan()
+            for index, ticket in enumerate(work_plan["tickets"]):
+                self.complete(ticket, macro=macro + 0.01 * index)
+            self.close()
+            macro += 0.02
+
+    def enter_finetune(self, node_id: str | None = None) -> str:
+        """Stop Research in Depth and open Finetune on one node; the Anchor by default."""
+        lineage_id = self.snapshot["research_direction"]["selected_lineage"]
+        node_id = node_id or self.snapshot["lineages"][lineage_id]["anchor"]
+        if self.snapshot["campaign_status"] == "research_in_depth":
+            self.snapshot = campaign.apply_human_action(self.snapshot, {"action": "stop_research_in_depth"})
+        self.snapshot = campaign.apply_human_action(
+            self.snapshot,
+            {
+                "action": "select_finetune_node",
+                "selected_node": node_id,
+                "selection_rationale": "the cleanest result of deep research, with headroom left to refine",
+            },
+            evidence_view=self.view(),
+        )
+        return node_id
+
+    def reach_finetune(self, *, batch_size: int = 10) -> str:
+        """Drive a fresh campaign to an open Finetune on its baselined Anchor; returns the lineage."""
+        self.run_discovery()
+        self.run_improvement()
+        lineage_id = self.enter_depth()
+        self.open_epoch(batch_size)
+        self.run_baseline(lineage_id)
+        self.enter_finetune()
+        return lineage_id
+
+    def run_finetune(self, *, macro_start: float = 0.70) -> None:
+        """Drive Finetune, Blueprint first, until it is finished."""
+        macro = macro_start
+        batch = int(self.snapshot["profile_epoch"]["suggestion_batch_size"])
+        for _guard in range(20):
+            if self.snapshot["campaign_status"] != "finetune":
                 break
             work_plan = self.plan()
             for index, ticket in enumerate(work_plan["tickets"]):
                 if ticket["kind"] == "blueprint":
                     self.bind_blueprint(ticket)
                 else:
-                    self.complete(ticket, macro=macro + 0.01 * index)
+                    self.complete(ticket, macro=macro + 0.01 * index, batch_size=batch)
             self.close()
             macro += 0.02
 
@@ -437,12 +482,12 @@ class Campaign:
             lineage_id = sorted(
                 key
                 for key, value in self.snapshot["lineages"].items()
-                if value["state"] == "development_complete"
+                if value["state"] == "discovery_complete"
             )[0]
         action: dict[str, Any] = {
             "action": "select_lineage",
             "selected_lineage": lineage_id,
-            "selection_rationale": "it holds the cleanest attribution of the four survivors",
+            "selection_rationale": "it holds the cleanest attribution of the four finalists",
         }
         self.snapshot = campaign.apply_human_action(self.snapshot, action)
         return lineage_id

@@ -132,7 +132,7 @@ class ResearchHandoffTest(unittest.TestCase):
         with self.assertRaisesRegex(ProtocolError, 'ticket_id'):
             gp.record_command(self.paths, r1['ticket']['ticket_id'], st / 'result.json')
         variants = []
-        for field,value in [('lineage_id','L99'),('stage','development'),('parent_node_id','n-ffffffffffff'),
+        for field,value in [('lineage_id','L99'),('stage','finetune'),('parent_node_id','n-ffffffffffff'),
                             ('profile_epoch',99),('run_tag','another')]:
             variants.append({**original,field:value})
         x=copy.deepcopy(original);x['research_intent']['mechanism']='Unbound mechanism.';variants.append(x)
@@ -275,7 +275,7 @@ class ResearchHandoffTest(unittest.TestCase):
         with self.assertRaisesRegex(ProtocolError,'another run'):gp.next_command(other,0)
 
     def test_blueprint_setup_and_completion_leave_no_worktree(self):
-        self.h.run_rounds(3);self.h.settle(gp.plan_command);r=gp.next_command(self.paths,0)
+        self.h.reach_finetune();self.h.settle(gp.plan_command);r=gp.next_command(self.paths,0)
         self.assertEqual(r['ticket']['kind'],'blueprint')
         subprocess.run(['git','init','-q',str(self.h.repo)],check=True,capture_output=True)
         script=self.h.repo/'server/slot_receipts.py';script.parent.mkdir()
@@ -292,10 +292,12 @@ class ResearchHandoffTest(unittest.TestCase):
         (wt/'optimize.py').write_text('old Blueprint setup\n')
         self.h.evaluate(0,.5)
         self.assertFalse(wt.exists());self.assertFalse((self.paths.slots/'slot-0.ticket.json').exists())
-        gp.next_command(self.paths,0)
+        # The slot is clean: the first Finetune wave claims it.
+        self.h.settle(gp.close_round_command);self.h.settle(gp.plan_command)
+        self.assertEqual(gp.next_command(self.paths,0)['ticket']['stage'],'finetune')
 
     def test_blueprint_retry_recovers_after_cleanup_before_commit(self):
-        self.h.run_rounds(3);self.h.settle(gp.plan_command);r=gp.next_command(self.paths,0)
+        self.h.reach_finetune();self.h.settle(gp.plan_command);r=gp.next_command(self.paths,0)
         self.assertEqual(r['ticket']['kind'],'blueprint')
         wt=self.h.repo/'.worktrees/slot-0';wt.mkdir(parents=True)
         path=self.h.repo/'blueprint.json';write_json(path,fixtures.blueprint(r['ticket']['lineage_id']))
@@ -307,9 +309,11 @@ class ResearchHandoffTest(unittest.TestCase):
         result=gp.bind_blueprint_command(self.paths,r['ticket']['ticket_id'],path)
         self.assertEqual(result['blueprint_version'],1)
         self.assertTrue(gp.bind_blueprint_command(self.paths,r['ticket']['ticket_id'],path)['already_bound'])
+        # A repeated binding stays a no-op and leaves the freed slot alone.
+        self.assertFalse((self.paths.slots/'slot-0.ticket.json').exists())
+        self.h.settle(gp.close_round_command);self.h.settle(gp.plan_command)
         new=gp.next_command(self.paths,0)
-        gp.bind_blueprint_command(self.paths,r['ticket']['ticket_id'],path)
-        self.assertEqual(read_json(self.paths.slots/'slot-0.ticket.json'),new)
+        self.assertEqual((new['ticket']['kind'],new['ticket']['stage']),('improve','finetune'))
 
     def test_optional_search_field_is_optional_in_both_validators(self):
         payload=self.h.depth_policy('n-000000000001');payload.pop('curate_findings_used')
@@ -318,7 +322,7 @@ class ResearchHandoffTest(unittest.TestCase):
     def test_current_curate_report_reaches_same_round_selector(self):
         seen=[];ordinary=self.h.decide
         def decide(role,context):
-            if role=='anchor_selector':seen.append(context.get('current_curate_report'))
+            if agents.selecting_anchor(role,context):seen.append(context.get('current_curate_report'))
             result=ordinary(role,context)
             if role=='curate':result['open_questions']=['CURRENT_ROUND_QUESTION']
             return result

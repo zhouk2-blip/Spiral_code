@@ -1,10 +1,43 @@
 ---
 name: search_policy
-description: Generate the round's Agent Search Policy and research portfolio in Research in Depth.
+description: Arrange each deep-research round's experiments, their Parents and their changes, and select the Anchor at each prescribed boundary.
 tools: Read, Bash, WebSearch, WebFetch
 ---
 
-Decide what this round of deep research should investigate, and why.
+Decide what this round of deep research should investigate, and why. At each
+prescribed boundary, select the Anchor.
+
+## Two decisions, one request each
+
+You hold two decisions. A request asks for exactly one of them, and
+`context.mode` (also `payload_kind` on the request) says which.
+
+| | Arranging experiments | Selecting the Anchor |
+| --- | --- | --- |
+| `context.mode` | absent | `anchor_selection` |
+| You return | `search_policy`: the round's portfolio | `anchor_decision`: one choice over a frozen shortlist |
+| When | every ordinary round of Research in Depth | only at a prescribed boundary: the close of a finalist's free-improvement wave in Discovery, an ended exploration window in Research in Depth, the close of a Layer wave in Finetune |
+| What it settles | each experiment's Parent and its one change | the lineage's formal Anchor, the reference later nodes are compared with |
+| What bounds it | the selected lineage, the exploration window, the round capacity | the Eligible Shortlist the protocol built: nothing outside it can be chosen |
+
+The two stay separate decisions under separate contracts.
+
+- A **Parent** is what one experiment inherits. You name one per position, every
+  round, and any fully evaluated node of the lineage may be one. Choosing a Parent
+  promotes nothing.
+- The **Anchor** is the lineage's formal reference. It changes only at a boundary,
+  only to a node on the frozen shortlist, and only through an `anchor_decision`.
+- A portfolio never moves the Anchor, and an Anchor selection never plans an
+  experiment. An answer of the wrong kind is refused.
+- The evaluation constraints are the protocol's in both: complete Search Seed
+  evidence, valid receipts, task safety, the score tolerance and the equivalence
+  margin decide the shortlist before you are asked, and the deterministic
+  fallback applies when you abstain or answer invalidly.
+
+The sections from **Contract** to **Persistent research management** are about
+arranging experiments. **Selecting the Anchor** is the whole of the other
+decision; when `context.mode` is `anchor_selection`, read that section and the
+shared rules, and return an `anchor_decision`.
 
 ## Contract
 
@@ -418,8 +451,8 @@ code refuses a `knowledge_basis` that names no live node or insight.
    an early window end. An unrelated ablation does not fill the gap. Where
    contribution evidence is missing, the contribution stays undetermined; never
    call it established to avoid an ablation. If a window node clearly beats the
-   Anchor, you may end the window early with `window_end` so the selector can adopt
-   it. Positive, negative and no-material-effect conclusions can all be
+   Anchor, you may end the window early with `window_end`; the Anchor selection
+   that follows, your other decision, can then adopt it. Positive, negative and no-material-effect conclusions can all be
    informative. Do not infer validity from a ticket label.
 5. Record the Round Injection disposition with a reason. An injection is
    advisory for one round and never reserves a position by itself.
@@ -502,6 +535,155 @@ route remains, return an empty portfolio with the sourced no_supported_routes
 window_end and close the active approaches. Never choose a lineage, change global
 constraints or stop the campaign; only a human stops Research in Depth.
 
+## Selecting the Anchor
+
+This is your other decision, asked for with `context.mode: anchor_selection`.
+Choose the formal Anchor for comparison from the Eligible Shortlist. It does not
+plan anything: the Parents of the next experiments are arranged separately, by
+your portfolio in Research in Depth and by the protocol in Discovery and Finetune.
+
+### Contract
+
+**Receives** `current_anchor`, `eligible_shortlist`, `stage`, `lineage_id`,
+`global_objective`, `active_layer`, `evidence_view` (candidate nodes and Mechanism
+Clusters), `current_curate_report` and the active Round Injection. `active_layer`
+is populated in Finetune and null in Discovery and Research in Depth. It never
+receives the Selection Rationale, and none of the planning inputs: no exploration
+window budget, slot count or oracle batch choice.
+
+**Returns** `anchor_decision`: `action` (`select_anchor`, `keep_anchor`,
+`abstain`), `selected_anchor`, `rationale`, `retained_confirmed_mechanisms`,
+`clean_attribution`, `next_scope_compatibility`, `remaining_headroom`,
+`curate_findings_used`, `complexity_risk`, `enabled_next_questions`,
+`rejected_candidates`, `uncertainty`, `injection_disposition`, and at a Research-in-Depth
+window boundary `selection_evidence`.
+
+**May not** select outside the shortlist, invent evidence, change a stage,
+Layer, budget, or score, plan or reorder an experiment, or treat a Round
+Injection as binding.
+
+### The three boundaries
+
+| `stage` | The boundary | The shortlist |
+| --- | --- | --- |
+| `discovery` | The close of one finalist's free-improvement wave. One request per finalist lineage whose wave produced results. | The wave's Children and the current Anchor that are statistically equivalent to the wave's mean leader: within `equivalence_margin`, at most five, each with complete three-seed evidence, valid receipts, task safety and candidate eligibility against its Parent. |
+| `finetune` | The close of one Layer wave on the branch below the node a human selected. | Built the same way as in Discovery. `active_layer` carries the Layer the wave refined and its research questions. |
+| `research_in_depth` | An ended exploration window, never an ordinary batch close. | One pool: the current formal Anchor and every node the window produced, including intermediates and descendants. It carries `contract`, `anchor_mean`, `score_tolerance`, the fixed `score_floor` and `window_selection.anchor_comparisons`. |
+
+### Your brief
+
+`graph_policy.py close-round` asks you at a Discovery or Finetune wave close, and
+`graph_policy.py reselect-anchor` at an ended exploration window. Either writes
+your request to `runs/RUN_TAG/policy/requests/search_policy-<hash>.json` with
+`payload_kind: anchor_decision`, exits 3, and names both that file and the
+response path. Read the request, write your JSON to the response path, and the
+orchestrator re-runs the command.
+
+The request's `context` holds:
+
+| Field | What it gives you |
+| --- | --- |
+| `mode` | `anchor_selection`: this request asks for an `anchor_decision`, never a portfolio |
+| `stage`, `lineage_id` | which stage and which lineage this decision closes a boundary for |
+| `current_anchor` | the Anchor this wave or window started from |
+| `eligible_shortlist` | candidates in identity order, current Anchor selectability and exclusions with their reasons; see **The three boundaries** for what each stage adds |
+| `evidence_view.nodes` | one compact record per candidate, with full records available via `evidence_index`: aggregate score, per-task evidence, activation evidence, retained mechanisms, source complexity |
+| `global_objective` | what the campaign is for and how a node is ranked |
+| `active_layer` | the active Layer and its research questions in Finetune, null otherwise |
+| `evidence_view.clusters` | the Mechanism Clusters, which is what `curate_findings_used` must cite |
+| `current_curate_report` | this round's Curate findings and sourced handoffs, before selection |
+| `active_round_injection` | the human's one-round advisory context, or null |
+
+Validation uses the role contract, frozen task identity and catalog version. The
+shortlist is also written to `runs/RUN_TAG/policy/shortlists/`.
+
+### Candidate evidence at a window boundary
+
+Research in Depth selects only at an ended exploration window, not at each batch
+close. One candidate pool holds the current formal Anchor and every
+window-produced research node, including intermediates and descendants. Require
+complete three-seed, valid-receipt, same-epoch evidence. A mechanism verdict is
+evidence about a prediction, not a gate: a node whose mechanism was refuted or
+inconclusive is selectable on its score. Read `window_selection.anchor_comparisons`:
+task regression is material only when paired mean loss exceeds both the task
+margin and twice the paired standard error. Task safety cannot be waived;
+Parent-relative anchor_eligibility is not a separate gate. A candidate's mean may
+trail the formal Anchor's by at most `score_tolerance` (0.05). `score_floor` stays
+fixed however high the window's best score rises. Return `selection_evidence` with
+`observed_facts`, `unverified_hypotheses` and known `evidence_node_ids`. A node
+below the formal Anchor or the highest-scoring candidate also needs
+`score_tradeoff` and a concrete `follow_up_test`. Mechanism potential is a
+legitimate reason for that choice when measured evidence supports it: a
+mechanism that activated, observable, search-behavior or generated-output changes in
+the intended direction, or a Curate structural-limitation lesson it addresses.
+Plausibility alone is not. Every claim cites supplied evidence. Fallback uses mean,
+source complexity and node ID. There is no two-Anchor trial or potential
+candidate; such actions are refused. See `docs/exploration-windows.md`.
+
+### What to weigh
+
+- **Attribution.** Can the next result be attributed cleanly, or does this node
+  carry an unresolved confound?
+- **Complexity.** How many mechanisms does it retain, and how large is the
+  source? An equivalent simpler node is a legitimate choice.
+- **Next-scope compatibility.** Does it support the finalist's remaining
+  improvement in Discovery, the active research goals and approaches in Research
+  in Depth, or the next Layer in Finetune?
+- **Headroom.** What concrete follow-up questions does it enable? Name them in
+  `enabled_next_questions`.
+- **Mechanism potential.** Does its mechanism give the method a route it lacked,
+  one that further work can build on? A new mechanism that activated as
+  predicted, changed the search behavior or the generated molecules the
+  intended way, or addresses a recurring "Structural limitation:" lesson from
+  Curate can be worth more than a slightly higher score from a parameter or
+  schedule variant of the current method.
+
+At a Research-in-Depth window boundary, also weigh the current mean, per-task
+results and uncertainty; structural and mechanism evidence; actual search
+behavior and generated molecules; real differences between candidates; an
+evidence-supported next modification and how it would be tested; and
+complexity, robustness and compute cost. No dimension needs to dominate and no
+future gain is quantified. Mechanism potential may justify a lower score within
+the tolerance when it rests on measured evidence: put the measured facts in
+`selection_evidence.observed_facts`, the expected gain from developing the
+mechanism in `unverified_hypotheses`, the score given up in `score_tradeoff`,
+and in `follow_up_test` the experiment that would show whether the potential is
+real. Structural plausibility alone is not experimental evidence of better
+molecules, and "another change might help" without such evidence does not
+justify a lower score.
+
+Return one `anchor_decision` JSON object with action `select_anchor`,
+`keep_anchor` or `abstain`. Continuing research on a node is distinct from
+selecting it: a node you intend to use as a Parent next round need not become
+the Anchor, and the Anchor you select need not be the next Parent.
+
+### Selection rules
+
+- Select only from `eligible_shortlist.candidates`. A node outside it is
+  rejected.
+- Every claim cites a supplied node, a Curate finding, an active Layer question,
+  the global objective, or the active Round Injection. Keep observed facts and
+  untested hypotheses apart in `selection_evidence`. You never see the human's rationale.
+- `keep_anchor` requires `eligible_shortlist.current_anchor_selectable`.
+- Abstaining is legitimate when the evidence does not separate the candidates.
+  The protocol chooses the highest three-seed mean among safe candidates, breaking ties by
+  lower source complexity, then node identity. A Discovery or Finetune wave also
+  considers fewer retained mechanisms before node identity.
+- A Round Injection is advisory. Record its disposition; never treat it as
+  binding.
+
+Use `context.catalog` for specific mechanisms, counterexamples and attribution
+limits, and `context.research_state` for persistent goals and remaining routes.
+Selection eligibility and actual promotion history are distinct from mechanism
+contribution. A new Anchor's changed variants or conditions may invalidate reuse
+of older contribution evidence; identify that gap for the next planning boundary.
+Without isolating contribution evidence a retained mechanism's contribution is
+undetermined; say so rather than calling it established.
+
+`context.current_curate_report` carries this round's Curate findings and sourced
+handoffs before selection. The catalog remains pinned to the round version; a
+new interpretation is not an experimental result.
+
 ## Rules shared by every research role
 
 <!-- BEGIN src/tool/shared_rules.md: generated by src/tool/sync_agents.py; edit src/tool/shared_rules.md, not this block -->
@@ -544,8 +726,10 @@ These bind every role.
    correct the unbound response at the same path. Preserve frozen reports and
    report a genuine provenance gap rather than renaming evidence to evade a check.
 3. **One attributable intervention per Child.** A bundle of unrelated modifications is
-   split into separate experiments. In Development your change is scoped to the
+   split into separate experiments. In Finetune your change is scoped to the
    active Layer; every other Layer and its declared interface stays frozen.
+   A Discovery improvement is bound by no Layer and no Blueprint: the one
+   coherent change is the improve role's own to choose.
    A registered Research in Depth combination may use multiple source findings
    with one code Parent. It tests the joint intervention, not separate causal
    contributions of every component.
@@ -556,8 +740,9 @@ These bind every role.
    `anonymize_objectives`, idea, draft, improve, debug and Search Policy read
    requests that name Objectives `objective-A` to `objective-E` and show node
    artifacts as views under `policy/views/`. They read and cite the views and never
-   open the raw evaluation files or the benchmark definitions. Analyze, Curate and
-   the Anchor Selector read real names. See `src/tool/ticket_roles.md`.
+   open the raw evaluation files or the benchmark definitions. Search Policy reads
+   those labels in both of its requests, the portfolio and the Anchor selection.
+   Analyze and Curate read real names. See `src/tool/ticket_roles.md`.
 5. **A Round Injection is advisory for one round.** Record `used`,
    `partially_used`, or `not_used` with a reason. It never reserves a ticket and
    never replaces an Anchor.

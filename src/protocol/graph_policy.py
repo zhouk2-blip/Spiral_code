@@ -445,7 +445,7 @@ def _ticket_mechanisms(ticket, release, view):
     registered mechanisms come first and the catalog assignment second.
     """
     if (ticket.get('mechanism_ids') or ticket['kind'] not in {'replication', 'recovery'}
-            or ticket.get('stage') != 'research_in_depth'):
+            or ticket.get('stage') not in {'research_in_depth', 'finetune'}):
         return list(ticket.get('mechanism_ids') or [])
     target = ticket.get('node_id') or ticket.get('parent_node_id')
     intent = ((view.get('nodes') or {}).get(target) or {}).get('research_intent') or {}
@@ -503,24 +503,26 @@ def _raw_agent_context(
     lineage_id = str(ticket["lineage_id"])
     settings = snapshot["settings"]
     if role in {"draft", "improve", "debug"}:
-        # Research in Depth runs without a Blueprint, so it is not supplied there.
-        in_development = str(ticket["stage"]) == "development"
+        # Only Finetune works under a Blueprint. Discovery improves freely and
+        # Research in Depth plans its own experiments, so neither is given one.
+        refining = str(ticket["stage"]) == "finetune"
         return agents.context_for(
             role,
             evidence_view=view,
             suggestion_batch_size=(snapshot.get("active_plan") or {}).get(
                 "suggestion_batch_size"
             ),
-            minimum_mean_effect=settings["minimum_mean_effect_by_stage"][str(ticket["stage"])],
-            blueprint=view["blueprints"].get(lineage_id) if in_development else None,
-            active_layer=ticket.get("layer_id") if in_development else None,
+            minimum_mean_effect=evidence.minimum_mean_effect(settings, str(ticket["stage"])),
+            blueprint=campaign.finetune_blueprint(snapshot, view, lineage_id) if refining else None,
+            active_layer=ticket.get("layer_id") if refining else None,
         )
     if role == "blueprint":
-        lineage = snapshot["lineages"][lineage_id]
+        current = campaign.finetune_blueprint(snapshot, view, lineage_id)
         return agents.context_for(
             "blueprint",
             lineage_id=lineage_id,
-            blueprint_version=lineage.get("blueprint_version"),
+            blueprint_version=current["blueprint_version"] if current else None,
+            blueprint_floor=int((snapshot.get("finetune") or {}).get("blueprint_floor", 0)),
             evidence_view=view,
         )
     if role == "analyze":
@@ -638,7 +640,7 @@ def agent_context(paths, snapshot, ticket, role, view, *, node_id=None):
                         if (staging / 'requirements.lock').is_file():
                             replica['environment_lock_hash'] = file_sha256(staging / 'requirements.lock')
         result['comparison'] = catalog.comparison({'parent_id': parent_id}, replicas, parent_replicas,
-            snapshot['settings']['search_seeds'], snapshot['settings']['minimum_mean_effect_by_stage'][ticket['stage']])
+            snapshot['settings']['search_seeds'], evidence.minimum_mean_effect(snapshot['settings'], ticket['stage']))
         if reused_node(ticket):
             result['comparison']['baseline_type'] = 'same_code_profile_baseline' if ticket['kind'] == 'baseline' else 'same_node_replication'
             code_parent = view['nodes'].get(parent_id, {}).get('parent_id')
@@ -650,7 +652,7 @@ def agent_context(paths, snapshot, ticket, role, view, *, node_id=None):
                         replica['environment_lock_hash'] = file_sha256(lock)
                 result['code_parent_comparison'] = catalog.comparison({'parent_id': code_parent},
                     {**parent_replicas, **replicas}, original_replicas, snapshot['settings']['search_seeds'],
-                    snapshot['settings']['minimum_mean_effect_by_stage'][ticket['stage']])
+                    evidence.minimum_mean_effect(snapshot['settings'], ticket['stage']))
         result['evidence_layers'] = list(catalog.LAYERS)
     return result
 
@@ -872,7 +874,8 @@ def _raw_agent_focus(
     worktree = paths.worktree(slot) if slot is not None else None
     parent_id = reused_node(ticket) or ticket.get("parent_node_id")
     anchor_id = lineage.get("anchor")
-    blueprint = view["blueprints"].get(lineage_id) or {}
+    # The Blueprint this Finetune wrote; an older one of the lineage is history.
+    blueprint = campaign.finetune_blueprint(snapshot, view, lineage_id) or {}
     active_layer = next(
         (
             layer
@@ -917,7 +920,7 @@ def _raw_agent_focus(
                         lineage_id, int(blueprint["blueprint_version"])
                     )
                 )
-                if blueprint and snapshot["stage"] == "development"
+                if blueprint and snapshot["stage"] == "finetune"
                 else None
             ),
             "blueprint_versions": str(paths.root / "blueprints"),
@@ -1406,7 +1409,7 @@ def _cleanup_unevaluated_slot(paths, ticket):
 
 
 class BlueprintHandoff(Handoff):
-    """blueprint → the lineage's Layer Blueprint; the binding completes its ticket.
+    """blueprint → the Layer Blueprint of the node Finetune refines; the binding completes its ticket.
 
     Slot cleanup precedes the commit under a slot marker, so an interrupted
     binding never frees a dirty slot. The journal keeps the original receipt
@@ -1445,7 +1448,7 @@ class BlueprintHandoff(Handoff):
             view = paths.ledger().view('campaign', snapshot)
             blueprint = agents.validate('blueprint', response, agent_context(
                 paths, snapshot, ticket, 'blueprint', view))
-            previous = view['blueprints'].get(lineage_id)
+            previous = campaign.finetune_blueprint(snapshot, view, lineage_id)
         carried, _waves = campaign.carry_layer_progress(lineage, blueprint, previous)
         campaign.validate_blueprint(
             blueprint,
@@ -1488,7 +1491,7 @@ class BlueprintHandoff(Handoff):
         return snapshot
 
     def follow_up(self, paths, snapshot, ticket_id, record):
-        # Development tickets come from the next plan, so nothing is requested.
+        # The Finetune waves come from the next plan, so nothing is requested.
         if self.owes(paths, snapshot, ticket_id):
             self._marker(paths, snapshot['tickets'][ticket_id]).unlink()
         return None
@@ -1901,11 +1904,11 @@ def _publish_site_after_close(paths: Paths, payload: dict[str, Any]) -> dict[str
 
 
 def close_round_command(paths: Paths) -> dict[str, Any]:
-    """Close the wave or round: Curate, shortlist, Anchor Selector, next Anchor.
+    """Close the wave or round: Curate, shortlist, the Search Policy's Anchor selection, next Anchor.
 
     The close is resumable. Curate runs once and its shortlist is committed
-    before the Anchor Selector is consulted, so a pending agent decision can be
-    answered and the command re-run without re-deriving evidence.
+    before the Search Policy is asked to select the Anchor, so a pending agent
+    decision can be answered and the command re-run without re-deriving evidence.
     """
     with campaign_lock(paths):
         snapshot = load_snapshot(paths)
@@ -2065,7 +2068,7 @@ def _anchor_decision(
     shortlist: Mapping[str, Any],
     *, frozen_context: Mapping[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    """Ask the Anchor Selector, and treat an invalid answer as an abstention.
+    """Ask the Search Policy for its Anchor selection, and treat an invalid answer as an abstention.
 
     An invalid decision must not stall the round. The protocol records why it
     was rejected and applies the deterministic gate-priority fallback, exactly as
@@ -2073,7 +2076,7 @@ def _anchor_decision(
     """
     try:
         return agents.request(
-            "anchor_selector",
+            "search_policy",
             frozen_context if frozen_context is not None else _anchor_context(paths, snapshot, view, lineage_id, shortlist),
             paths.adapter(),
         )
@@ -2094,13 +2097,27 @@ def _anchor_decision(
 
 
 def _anchor_context(paths, snapshot, view, lineage_id, shortlist):
-    return contexts.compact_context('anchor_selector', agents.context_for(
-        'anchor_selector', current_anchor=shortlist['current_anchor'], eligible_shortlist=shortlist,
+    """The Search Policy's request in its Anchor-selection mode.
+
+    The same role that arranges each experiment's Parent and change selects the
+    Anchor here, over the Eligible Shortlist the protocol froze. The mode names
+    the decision asked for, so the answer is held to the Anchor contract and
+    never to the portfolio contract.
+    """
+    context = contexts.compact_context('search_policy', agents.context_for(
+        'search_policy', mode=agents.ANCHOR_SELECTION, lineage_id=lineage_id,
+        current_anchor=shortlist['current_anchor'], eligible_shortlist=shortlist,
         current_curate_report=snapshot.get('last_curate_report'), stage=snapshot['stage'],
         global_objective=campaign.global_objective(snapshot),
         active_layer=_active_layer(snapshot, lineage_id, view),
         active_round_injection=snapshot.get('active_injection'),
     ), paths.root, snapshot, view=view)
+    if anonymity.enabled(paths.root):
+        # One role, one view of the benchmark: it reads labelled Objectives in both of its modes.
+        labels = anonymity.for_campaign(paths.root, snapshot)
+        context = anonymity.present(context, paths.run, labels)
+        _refuse_leaked_objectives(context, labels, 'the Anchor selection request')
+    return context
 
 
 def reselect_anchor_command(paths: Paths) -> dict[str, Any]:
@@ -2166,11 +2183,11 @@ def _round_results(snapshot: Mapping[str, Any]) -> list[dict[str, Any]]:
 def _active_layer(
     snapshot: Mapping[str, Any], lineage_id: str, view: Mapping[str, Any]
 ) -> dict[str, Any] | None:
-    """The active Layer during Development, and null in Research in Depth."""
-    if snapshot["stage"] != "development":
+    """The active Layer during Finetune, and null where no Blueprint governs the wave."""
+    if snapshot["stage"] != "finetune":
         return None
     lineage = snapshot["lineages"][lineage_id]
-    blueprint = view["blueprints"].get(lineage_id) or {}
+    blueprint = campaign.finetune_blueprint(snapshot, view, lineage_id) or {}
     return {
         "layer_id": lineage.get("active_layer"),
         "layer_status": lineage.get("layer_status"),
@@ -2189,7 +2206,8 @@ def human_command(paths: Paths, input_path: Path) -> dict[str, Any]:
         action = read_json(input_path)
         if not isinstance(action, dict):
             raise ProtocolError(f"{input_path} is not a human-action object")
-        view = paths.ledger().view('campaign', snapshot) if action.get('action') == 'select_anchor' else None
+        view = (paths.ledger().view('campaign', snapshot)
+                if action.get('action') in {'select_anchor', 'select_finetune_node'} else None)
         snapshot = campaign.apply_human_action(snapshot, action, evidence_view=view)
         # The audit log is where a human action is kept in full. The snapshot
         # every agent can read keeps only the fact that one happened.
@@ -2200,6 +2218,7 @@ def human_command(paths: Paths, input_path: Path) -> dict[str, Any]:
             "campaign_status": snapshot["campaign_status"],
             "stage": snapshot["stage"],
             "research_direction": snapshot.get("research_direction"),
+            "finetune": snapshot.get("finetune"),
             "nominated_node": snapshot.get("nominated_node"),
         }
 
@@ -2211,7 +2230,8 @@ def dossiers_command(paths: Paths) -> dict[str, Any]:
         written = []
         comparison = []
         for lineage_id, lineage in sorted(snapshot["lineages"].items()):
-            if lineage["state"] not in {"development_complete", "frozen_not_selected", "research_in_depth"}:
+            if lineage["state"] not in {*campaign.SELECTABLE_LINEAGE_STATES, "frozen_not_selected",
+                                        "research_in_depth"}:
                 continue
             dossier = ledger.dossier(lineage_id, snapshot)
             comparison.append(
@@ -2423,6 +2443,8 @@ def status_command(paths: Paths) -> dict[str, Any]:
         "execution_slot_count": snapshot["settings"]["execution_slot_count"],
         "slurm_allocation": snapshot.get("slurm_allocation"),
         "profile_epoch": snapshot.get("profile_epoch"),
+        "finetune": snapshot.get("finetune"),
+        "nominated_node": snapshot.get("nominated_node"),
         "nodes": len(view["nodes"]),
         "clusters": len(view["clusters"]),
         "lineages": {
@@ -2430,6 +2452,7 @@ def status_command(paths: Paths) -> dict[str, Any]:
                 "state": lineage["state"],
                 "anchor": lineage["anchor"],
                 "children_used": lineage["children_used"],
+                "children_remaining": campaign.children_remaining(snapshot, lineage),
                 "active_layer": lineage["active_layer"],
                 "anchor_exploration": campaign.research_anchor_context(snapshot, view, lineage_id)
                     if snapshot['stage'] == 'research_in_depth' and lineage['state'] == 'research_in_depth' else None,
@@ -2649,8 +2672,7 @@ def _write_report(
         },
         "budgets_remaining": {
             lineage_id: {
-                "children": int(settings["development_max_children_per_lineage"])
-                - int(lineage["children_used"]),
+                "children": campaign.children_remaining(snapshot, lineage),
                 "state": lineage["state"],
             }
             for lineage_id, lineage in sorted(snapshot["lineages"].items())
@@ -2721,7 +2743,7 @@ def build_parser() -> argparse.ArgumentParser:
     for name, run, help_text in (
         ("bind-idea", bind_idea_command, "attach a method proposal to a Discovery lineage"),
         ("bind-intent", bind_intent_command, "attach a pre-registered Research Intent to a ticket"),
-        ("bind-blueprint", bind_blueprint_command, "attach a Layer Blueprint to a Development lineage"),
+        ("bind-blueprint", bind_blueprint_command, "attach the Layer Blueprint of the node Finetune refines"),
         ("bind-implementation", bind_implementation_command, "attach a verified implementation record after apply"),
         ("bind-implement", bind_implement_command, "attach a single-phase implement response: intent, then implementation record"),
         ("record", record_command, "record one completed ticket, its replicas, and its analysis"),

@@ -24,7 +24,7 @@ class ManagedCampaignTest(unittest.TestCase):
         for folder in [self.h.paths.root / 'requests', self.h.paths.root / 'catalog/reviews/requests']:
             for path in sorted(folder.glob('*.json')):
                 req = read_json(path); dest = Path(req['response_path'])
-                if req['role'] not in {'curate', 'anchor_selector', 'search_policy'}:
+                if req['role'] not in {'curate', 'search_policy'}:
                     continue
                 if not dest.is_file():
                     write_json(dest, self.decide(req['role'], req['context'])); count += 1
@@ -40,7 +40,8 @@ class ManagedCampaignTest(unittest.TestCase):
             payload['lessons'] = [{'statement': 'A matched control remains necessary.',
                 'source_node_ids': [o['node_id'] for o in context['new_observations']],
                 'conditions': ['fixed profile'], 'status': 'open'}]
-        if role == 'search_policy' and context.get('catalog', {}).get('version'):
+        if (role == 'search_policy' and not agents.selecting_anchor(role, context)
+                and context.get('catalog', {}).get('version')):
             anchor = context['current_anchor']; version = context['catalog']['version']
             updates = {'review': {'decision': 'continue', 'reason': 'Complete the explicitly scoped comparison.'}}
             if not context['research_state']['goals']:

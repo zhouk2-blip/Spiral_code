@@ -20,11 +20,12 @@ class ImplementationRecordTest(unittest.TestCase):
     def setUp(self):
         self.h = campaign_fixture.EndToEndCampaignTest(); self.h.setUp(); self.addCleanup(self.h.doCleanups)
         self.paths = self.h.paths
-        self.h.run_rounds(4)
+        self.h.reach_finetune()
+        self.h.run_rounds(1)  # the Blueprint round; the next plan is a Layer-scoped wave
         self.h.settle(gp.plan_command)
         self.reservation = gp.next_command(self.paths, 0)
         self.ticket = self.reservation['ticket']
-        self.assertEqual((self.ticket['kind'], self.ticket['stage']), ('improve', 'development'))
+        self.assertEqual((self.ticket['kind'], self.ticket['stage']), ('improve', 'finetune'))
         self.observable = f"{self.ticket['layer_id']}_entropy"
         intent = fixtures.intent(observables=(self.observable,),
                                  batch_size=self.reservation['stage_profile']['suggestion_batch_size'])

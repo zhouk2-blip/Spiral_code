@@ -24,23 +24,44 @@ Top-1 values. A node is ranked by the arithmetic mean of its seed-level scores.
 
 ```text
 A. Discovery
-   16 diverse Method Lineages, each with a root and one Improve on seed 0
-   Top 8 representatives receive seeds 1 and 2
-   Top 4 by three-seed mean survive
-                  |
-B. Development
-   each survivor gets a method-specific Layer Blueprint
-   one active Layer at a time, four siblings per wave, three seeds per Child
-   at most 24 Children per lineage
+   the screen
+     16 diverse Method Lineages, each with a root and one Improve on seed 0
+     Top 8 representatives receive seeds 1 and 2
+     Top 4 by three-seed mean are the finalists
+   free improvement of the finalists
+     no Blueprint and no Layer: each Child makes one change of its own choosing
+     four siblings per wave, three seeds per Child, the Anchor selected after each wave
+     at most 8 Children per finalist (discovery_improvement_budget)
                   |
    human gate: choose one lineage and record why
                   |
-C. Research in Depth
-   no Blueprint; the agent regenerates its search policy every round
+B. Research in Depth
+   no Blueprint; the Search Policy arranges each experiment's Parent and change every round
    portfolio width follows the assigned GPUs
    explore at most 20 new research nodes per window, with agent-chosen width/depth
    close batches without Anchor selection; select once at the window boundary
    no lifetime research ceiling; only a human stops the stage
+                  |
+   human gate: stop deep research, then choose the one node to refine and record why
+                  |
+C. Finetune
+   a Layer Blueprint decomposes the selected node and plans its refinement
+   one active Layer at a time, four siblings per wave, three seeds per Child
+   every refinement is a new Child on the selected node's branch; its record is untouched
+   at most 24 Children (finetune_max_children); no method replacement, no new external model
+                  |
+   human gate: nominate the final node
+                  |
+D. Confirmation
+   the nominated node on the hidden Confirmation Seeds; the campaign locks
+```
+
+One role, the Search Policy, holds both research decisions. Ordinarily it arranges
+each experiment's Parent and change; at a prescribed boundary - the close of a
+Discovery or Finetune wave, an ended exploration window - it is asked separately
+to select the Anchor from the frozen Eligible Shortlist. The two are different
+requests under different contracts, and the evaluation constraints behind the
+shortlist stay the protocol's.
 
 
 
@@ -75,7 +96,7 @@ schemas/ tests/ .claude/ .codex/
 | `.claude/agents/<role>.md` | Each research role's complete prompt: what it receives, must return and may not do. |
 | `src/tool/shared_rules.md`, `src/tool/ticket_roles.md` | Rules several roles share, copied into their agent files by `src/tool/sync_agents.py`. |
 | `schemas/research_protocol.schema.json` | Every payload, in one versioned artifact. |
-| `runs/RUN_TAG/policy/blueprints/` | Each surviving method's own workflow decomposition, produced by the `blueprint` role. There is no generic workflow document; the Blueprint replaces it. |
+| `runs/RUN_TAG/policy/blueprints/` | The workflow decomposition and refinement plan of the node Finetune selected, produced by the `blueprint` role. There is no generic workflow document; the Blueprint replaces it. |
 | `src/tool/smiles_method.md`, `src/tool/cross_domain_black_box_methods.md` | Method catalogues the Idea role mines. |
 
 ## Architecture
@@ -139,8 +160,8 @@ Candidate code receives only public protocol inputs and permitted feedback.
 | Who | Owns | Does not own |
 | --- | --- | --- |
 | Research Graph Protocol | provenance, comparable evaluation, stage gates, evidence rules, resource boundaries, deterministic eligibility | scientific hypotheses or a fixed exploration direction |
-| Agent research roles | Search Policy: goals, hypotheses, the experiment portfolio and its Parents, the deep-research oracle feedback batch, ending a window; Anchor Selector: the formal Anchor within the frozen shortlist at a window boundary; Curate: cross-experiment knowledge | scores, seeds, oracle budgets, stage gates, human-only actions, the order of work |
-| Human Control | entry to deep research, one-round context (Round Injection), budgets, stopping, final nomination | rewriting completed evidence or a frozen round |
+| Agent research roles | Search Policy: goals, hypotheses, the experiment portfolio and its Parents, the deep-research oracle feedback batch, ending a window, and, as a separate request, the formal Anchor within the frozen shortlist at each prescribed boundary; Blueprint: the Finetune decomposition; Curate: cross-experiment knowledge | scores, seeds, oracle budgets, stage gates, human-only actions, the order of work |
+| Human Control | entry to deep research, one-round context (Round Injection), budgets, stopping deep research, the node Finetune refines, stopping Finetune, final nomination | rewriting completed evidence or a frozen round |
 
 ## Running a campaign
 
@@ -159,6 +180,15 @@ base task timeout, the prepare timeout, the node timeout grace, the Anchor
 equivalence margin, the per-task regression margins, and the minimum mean effect
 per stage. Bootstrap fails with the exact missing field name rather than
 starting on a default.
+
+The stage budgets are settings too. `discovery_finalist_count` is how many
+screened lineages go on; `discovery_improvement_budget` and
+`discovery_improvement_wave_size` are each finalist's free-improvement Children
+and its wave (a budget of 0 sends the finalists straight to the human gate);
+`finetune_max_children` and `finetune_wave_size` bound Finetune. A human may
+change the two budgets at a settled round boundary with `adjust_budget`. The
+`development_*` settings of the retired Development stage are refused for a new
+campaign and kept, untouched, by a campaign that was frozen with them.
 
 `slot_seed_concurrency` is optional. The example sets it to 3, so a slot runs a
 ticket's three seeds at once inside its one resource lease; without it a slot
@@ -186,8 +216,8 @@ synchronization. Without a Slurm job id, the saved GPU list remains the fallback
 for offline planning and replay. No allocation is requested by these commands.
 
 Adding GPUs changes execution concurrency and the next deep-research portfolio
-capacity. It does not change Discovery quotas, Development wave size, per-slot
-CPU/memory requirements, seed requirements, oracle budgets, or completed evidence.
+capacity. It does not change Discovery quotas, the Discovery and Finetune wave
+sizes, per-slot CPU/memory requirements, seed requirements, oracle budgets, or completed evidence.
 
 ## Viewing a campaign
 

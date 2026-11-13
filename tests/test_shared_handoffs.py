@@ -116,8 +116,8 @@ class SharedHandoffTest(unittest.TestCase):
         self.assertEqual(len(self.events('method_proposed')), 1)
         self.assertEqual(len(self.events('intent_bound')), 1)
 
-    def test_blueprint_reaches_development_and_its_layer_scoped_apply(self):
-        self.h.run_rounds(3)
+    def test_blueprint_reaches_finetune_and_its_layer_scoped_apply(self):
+        self.h.reach_finetune()
         work = self.h.settle(gp.plan_command)
         blueprints = [t['ticket_id'] for t in work['tickets'] if t['kind'] == 'blueprint']
         self.assertTrue(blueprints)
@@ -150,7 +150,7 @@ class SharedHandoffTest(unittest.TestCase):
         self.assertEqual(apply['context']['blueprint']['development_order'], ['generator', 'acquisition', 'integration'])
 
     def test_a_receipt_written_before_the_shared_journal_still_replays(self):
-        self.h.run_rounds(3)
+        self.h.reach_finetune()
         work = self.h.settle(gp.plan_command)
         for position, _ in enumerate(work['tickets']):
             gp.next_command(self.paths, position % 2); self.h.evaluate(position % 2, .5)
