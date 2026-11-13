@@ -27,7 +27,8 @@ your JSON to the `response_path` the brief names.
 | `context.parent_intent`, `context.bound_intent` | Original Parent intent and any already bound task intent |
 | `context.evidence_view` | Relevant compact node and legacy cluster summaries; long audit records are indexed |
 | `context.evidence_index` | Valid citation IDs, exact path templates, catalog version and guidance for reading full evidence on demand; search seeds only |
-| `context.catalog` | Specific mechanisms, relevant support and counterexamples, applicability conditions and contribution gaps |
+| `context.knowledge` | In a campaign joined to a knowledge tree, what to read first: mechanisms, insights and counterexamples, each insight's support (campaign, round, experiment node IDs), and `trace`, the command that follows a support to its experiment |
+| `context.catalog` | With a knowledge tree: the background experiment index, as its pinned version and its on-demand `query` and `locate` commands; nothing of it is inlined. Without one: specific mechanisms, relevant support and counterexamples, applicability conditions and contribution gaps |
 | `context.task_research`, `context.research_state` | Task rationale and, in Research in Depth, persistent goals, approaches, prior attempts, investment and review conditions |
 | `context.pending_intents` | Bound, unfinished same-round work; explain complementary or deliberate overlapping interventions |
 | `context.handoff` | Open questions, removable mechanisms and lessons with their source and status |
@@ -43,9 +44,11 @@ When the campaign anonymizes Objectives, your request names them `objective-A` t
 `objective-E` in benchmark order, and every evaluation artifact under `nodes/`
 appears as a view under `policy/views/` with the same labels. Read and cite those
 views. `catalog.detail_path` is a labelled copy of the published catalog, not the
-original. The ledger record, the Curate observation and the cluster file are not
-reachable from your request at all - their content is already inlined, labelled,
-in `evidence_view` and `catalog`. Do not open `data/benchmark_tasks.json`,
+original, and the catalog's `query` and `locate` commands label their output and
+hand you views in the same way. The ledger record, the Curate observation and the
+cluster file are not reachable from your request at all - their content is already
+inlined, labelled, in `evidence_view` and `catalog`, and `locate` serves a labelled
+copy of an experiment's record. Do not open `data/benchmark_tasks.json`,
 `data/heldout_tasks.json`, the evaluator, or a node's raw `nodes/<node>/` files, and do
 not try to infer which Objective a label is: the optimizer never learns it, and a
 design built for a named Objective is overfitting, not research. Per-objective diagnostics (one label stalls, another
@@ -142,8 +145,19 @@ plan, register each in the intent's `preparation_inputs` with `load` (`full` or
 checkpoint unlabeled yourself; eligibility comes only from the trusted
 preparation record.
 
-### Catalog identity selection in plan
+### Mechanism identity in plan
 
+In a campaign joined to a knowledge tree, classification is neither yours nor the
+catalog's. Name the tree node or insight your change builds on in
+`knowledge_basis`; Curate decides where the result belongs after it is recorded,
+and no `catalog_selection` is needed. Before you bind, read the tree card you
+target, and when it leaves doubt ask the catalog whether this change was already
+run on this Parent (`context.catalog.query` with `--parent` and `--text` or
+`--mechanism`). A matching row is a prior attempt only if its conditions and
+profile match yours; say what differs in `revisit_rationale` or
+`parallel_rationale`.
+
+In a campaign without a knowledge tree the catalog also holds the identities.
 When the request has a catalog version, inspect its global family navigation and
 read the closest identities at catalog.detail_path. Bind an existing mechanism
 ID for reuse or a variant whenever its principle is unchanged. Declaring a new

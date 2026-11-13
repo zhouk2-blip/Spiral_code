@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from . import ProtocolError, read_json, utc_now, write_json
-from . import agents, contexts
+from . import agents, anonymity, contexts
 from . import knowledge_migration as migration
 from . import knowledge_tree as kt
 
@@ -129,6 +129,14 @@ def check_basis(policy: Path, basis: Mapping[str, Any], *, label: str = 'knowled
     for ident in basis.get('insight_ids', []):
         if state['insights'].get(ident, {}).get('status') != 'active':
             raise ProtocolError(f'{label} names {ident}, which is no active insight')
+    # An experiment it drew on is one this campaign recorded, or one a live
+    # insight names as support, whichever campaign ran it.
+    cited = {node_id for insight in state['insights'].values() if insight.get('status') == 'active'
+             for node_id in (insight.get('support') or {}).get('node_ids', [])}
+    for ident in basis.get('experiment_node_ids', []):
+        if ident not in cited and not (Path(policy) / 'nodes' / f'{ident}.json').is_file():
+            raise ProtocolError(f'{label} names experiment {ident}, which this campaign did not record and no '
+                                'live insight cites as support')
 
 
 def require_basis(policy: Path, position: Mapping[str, Any], *, label: str) -> None:
@@ -154,10 +162,20 @@ def require_basis(policy: Path, position: Mapping[str, Any], *, label: str) -> N
     if not basis:
         raise ProtocolError(
             f'{label} has no knowledge_basis. A planned position names the live knowledge node or '
-            'insight it builds on - the axis or family it varies, when the mechanism itself is new. '
+            'insight it builds on - the axis or family it varies, when the mechanism itself is new or '
+            'comes from the catalog or the literature. '
             'A change with nothing in the tree to anchor it is either local tuning or coupled to '
             'this scenario\'s chemistry, and neither is a research position')
     check_basis(policy, basis, label=f'{label} knowledge_basis')
+
+
+def live_nodes(policy: Path) -> set[str]:
+    """Every reference that names an active node of this campaign's tree, legacy aliases included."""
+    if not enabled(policy):
+        return set()
+    state = tree(policy).view()
+    active = {ident for ident, node in state['nodes'].items() if node.get('status') == 'active'}
+    return active | {alias for alias, target in aliases(policy).items() if kt.resolve(state, target) in active}
 
 
 def _record_path(policy, ticket_id):
@@ -249,7 +267,21 @@ def context(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str, Any],
         tree={'path': str(store.root), 'base_seq': state['seq'], 'outline': kt.outline(state),
               'cards': {ident: kt.card(state, ident) for ident in _related(state, policy, ticket)},
               'read': f'python3 src/protocol/knowledge_tree.py show|search --tree {store.root}'},
+        # The background experiment index, asked on demand: which experiments
+        # already sit at a tree node, which the tree does not hold, and where an
+        # experiment's evidence lives. Classification and insights stay in the tree.
+        catalog=_catalog_pointer(policy),
         known_experiment_node_ids=sorted(view['nodes']))
+
+
+def _catalog_pointer(policy: Path) -> dict[str, Any] | None:
+    """How node-mode Curate asks the catalog, labelled like everything else it reads; None without one."""
+    from . import catalog_query
+    from .catalog import CatalogStore
+    current = read_json(CatalogStore(policy).root / 'CURRENT.json')
+    if not current:
+        return None
+    return catalog_query.pointer(policy, current['version'], view='labelled')
 
 
 #: Roles that may read the tree, and whether they get the whole outline or the cards
@@ -308,14 +340,31 @@ def reader_context(policy: Path, snapshot: Mapping[str, Any], ticket: Mapping[st
     result = {'path': str(store.root), 'seq': state['seq'], 'campaign': campaign,
               'read': (f'python3 src/protocol/knowledge_tree.py search|show|outline --tree {store.root} '
                        f"--seq {state['seq']}"),
-              'note': ('Optional, beside web search. A position or intent that draws on the tree names what it used '
-                       "in knowledge_basis. An insight from another campaign or scenario is a prior to adapt, never "
-                       "this campaign's evidence.")}
+              'order': ('1. Read the tree first: the outline or the cards here, then `read` with search or show '
+                        'for the problem at hand. Its mechanisms, insights and counterexamples are what campaigns '
+                        'have learned, classified and kept current by Curate. '
+                        "2. An insight's support names its campaign, round and experiment node IDs: follow it with "
+                        "`trace` to the experiment's summary, code, results, Analyze report, logs and "
+                        'trajectories, and open only the files the question needs. '
+                        '3. When the tree is not enough, query the catalog (`context.catalog.query`) for the full '
+                        'history and for experiments the tree does not hold, or search the literature for a '
+                        'method. 4. Record what you adopt in knowledge_basis: the tree nodes and insights, the '
+                        'experiments you traced or found (`experiment_node_ids`) and outside sources '
+                        '(`literature`).'),
+              # A design role in a campaign that anonymizes reads labels whichever campaign it traces into.
+              'trace': ('python3 src/protocol/research_catalog.py --run-tag CAMPAIGN locate NODE_ID'
+                        + (' --view labelled' if anonymity.enabled(policy) else '')
+                        + f'  (this campaign is {campaign}; use the campaign the support names)'),
+              'note': ('An insight from another campaign or scenario is a prior to adapt, never this '
+                       "campaign's evidence.")}
     if READERS[role] == 'outline':
         result['outline'] = kt.outline(state)
         result['tried_here'] = coverage(policy, state, entries)
     else:
         result['cards'] = {ident: kt.card(state, ident) for ident in _related(state, policy, ticket)}
+        if not result['cards']:
+            # The task names no tree node yet: start from the outline, then show or search.
+            result['outline'] = kt.outline(state)
     return result
 
 

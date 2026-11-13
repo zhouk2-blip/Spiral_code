@@ -63,8 +63,11 @@ Research in Depth plans and implements algorithmic or structural changes only. L
 mechanism's own settings are chosen once, with a reason, before evaluation. A frozen
 ticket that is in substance a retune returns a `requires_scope_change` plan obstacle.
 
-In a campaign with a knowledge tree, search policy, idea and improve read it
-beside web search (`context.knowledge`). Every planned position records
+In a campaign with a knowledge tree, search policy, idea and improve read it first
+(`context.knowledge`), trace an insight's support to its experiment when they
+rely on it, and query the catalog, the campaign's background experiment index,
+only for history the tree does not hold or to check for a repeated attempt. Web
+search stays beside it. Every planned position records
 `knowledge_basis` (`node_ids` and/or `insight_ids`, and `how_used`) naming live
 tree objects, and trusted code refuses a portfolio position without one. This is
 where the recording standard reaches planning: Curate keeps local tuning,
@@ -165,7 +168,8 @@ your JSON to the `response_path` the brief names.
 | `context.parent_intent`, `context.bound_intent` | Original Parent intent and any already bound task intent |
 | `context.evidence_view` | Relevant compact node and legacy cluster summaries; long audit records are indexed |
 | `context.evidence_index` | Valid citation IDs, exact path templates, catalog version and guidance for reading full evidence on demand; search seeds only |
-| `context.catalog` | Specific mechanisms, relevant support and counterexamples, applicability conditions and contribution gaps |
+| `context.knowledge` | In a campaign joined to a knowledge tree, what to read first: mechanisms, insights and counterexamples, each insight's support (campaign, round, experiment node IDs), and `trace`, the command that follows a support to its experiment |
+| `context.catalog` | With a knowledge tree: the background experiment index, as its pinned version and its on-demand `query` and `locate` commands; nothing of it is inlined. Without one: specific mechanisms, relevant support and counterexamples, applicability conditions and contribution gaps |
 | `context.task_research`, `context.research_state` | Task rationale and, in Research in Depth, persistent goals, approaches, prior attempts, investment and review conditions |
 | `context.pending_intents` | Bound, unfinished same-round work; explain complementary or deliberate overlapping interventions |
 | `context.handoff` | Open questions, removable mechanisms and lessons with their source and status |
@@ -181,9 +185,11 @@ When the campaign anonymizes Objectives, your request names them `objective-A` t
 `objective-E` in benchmark order, and every evaluation artifact under `nodes/`
 appears as a view under `policy/views/` with the same labels. Read and cite those
 views. `catalog.detail_path` is a labelled copy of the published catalog, not the
-original. The ledger record, the Curate observation and the cluster file are not
-reachable from your request at all - their content is already inlined, labelled,
-in `evidence_view` and `catalog`. Do not open `data/benchmark_tasks.json`,
+original, and the catalog's `query` and `locate` commands label their output and
+hand you views in the same way. The ledger record, the Curate observation and the
+cluster file are not reachable from your request at all - their content is already
+inlined, labelled, in `evidence_view` and `catalog`, and `locate` serves a labelled
+copy of an experiment's record. Do not open `data/benchmark_tasks.json`,
 `data/heldout_tasks.json`, the evaluator, or a node's raw `nodes/<node>/` files, and do
 not try to infer which Objective a label is: the optimizer never learns it, and a
 design built for a named Objective is overfitting, not research. Per-objective diagnostics (one label stalls, another
@@ -280,8 +286,19 @@ plan, register each in the intent's `preparation_inputs` with `load` (`full` or
 checkpoint unlabeled yourself; eligibility comes only from the trusted
 preparation record.
 
-### Catalog identity selection in plan
+### Mechanism identity in plan
 
+In a campaign joined to a knowledge tree, classification is neither yours nor the
+catalog's. Name the tree node or insight your change builds on in
+`knowledge_basis`; Curate decides where the result belongs after it is recorded,
+and no `catalog_selection` is needed. Before you bind, read the tree card you
+target, and when it leaves doubt ask the catalog whether this change was already
+run on this Parent (`context.catalog.query` with `--parent` and `--text` or
+`--mechanism`). A matching row is a prior attempt only if its conditions and
+profile match yours; say what differs in `revisit_rationale` or
+`parallel_rationale`.
+
+In a campaign without a knowledge tree the catalog also holds the identities.
 When the request has a catalog version, inspect its global family navigation and
 read the closest identities at catalog.detail_path. Bind an existing mechanism
 ID for reuse or a variant whenever its principle is unchanged. Declaring a new
@@ -352,14 +369,34 @@ Recovery is different: it repairs a technical failure that left the mechanism
 untested, never a refuted mechanism. Trusted code binds the original intent and
 signature, with at most two recovery registrations per failed original node.
 
-### The research knowledge tree (optional)
+### The knowledge tree first, the catalog on demand
 
-In a campaign with a knowledge tree, `context.knowledge.cards` shows the tree nodes
-your ticket targets or its position drew on, and `context.knowledge.read` the
-command that searches or shows any other node at the round's pinned sequence. Use
-it beside web search when it helps; it is never required. An intent that draws on
-the tree names what it used in `knowledge_basis` (`node_ids` and/or `insight_ids`,
-and `how_used`). Under stagnation, a recorded blocker or a method change, a
+In a campaign with a knowledge tree, read it before you plan.
+
+1. `context.knowledge.cards` shows the tree nodes your ticket targets or its
+   position drew on: the mechanism, its best known recipe, and every insight and
+   counterexample with the conditions it held in. `context.knowledge.read` is the
+   command that searches or shows any other node at the round's pinned sequence.
+2. Each insight ends with its support: a campaign, a round and experiment node
+   IDs. When an insight shapes your change, follow it with `context.knowledge.trace`
+   to the experiment's intent, source, results, Analyze report and logs. An
+   insight is a summary; the experiment is the evidence.
+3. `context.catalog` is not a second knowledge source. It is the background index
+   of this campaign's experiments, and its `query` command is for what the tree
+   does not answer: what was already run on this Parent
+   (`--parent NODE`), under which conditions, and experiments the tree does not
+   hold (`--not-in-tree`). Use it before you bind when a card leaves you unsure
+   whether your change repeats an earlier one. Do not open the catalog whole.
+
+4. When neither settles the design, search the literature and adopt a method with
+   its source.
+
+Read only what the question needs: a card, one experiment's files, the rows a
+query returns. Record what you adopt in `knowledge_basis`: `node_ids` and/or
+`insight_ids` and `how_used`, plus `experiment_node_ids` for experiments you
+traced or found in the catalog and `literature` (`title`, `url`, `finding`,
+`applicability`) for an outside method. It always names at least one tree node or
+insight. Under stagnation, a recorded blocker or a method change, a
 `knowledge_basis` may stand in for the `literature_review`; an introduced model or
 package still needs its web source in a review. An insight from another campaign or
 scenario is a prior to adapt, not evidence about this Parent. In such a campaign a
@@ -564,18 +601,63 @@ These bind every role.
    never replaces an Anchor.
 6. **Write JSON only.** One object, no Markdown fence, no commentary.
 
-### With a published research catalog
+### Where to look: the knowledge tree first, the catalog on demand
 
-These additions are enabled by publishing a complete catalog. Legacy experiment
-records remain readable and unchanged. See `docs/research-design.md` and
-`docs/research-operations.md` for storage and operations.
+Knowledge and evidence are kept in two places with two different jobs.
 
-Every role receives compact direct evidence, a frozen catalog version and an
-independent history index. Parent intent, the task's registered intent and key
-comparisons are direct inputs; long audit receipts stay in published artifacts.
-Read catalog counterexamples and applicability conditions as well as support.
-Full node/observation records, historical aliases and old catalog versions remain
-addressable. Missing artifacts are gaps, not zero-valued measurements.
+- **The knowledge tree** holds what campaigns have learned: mechanisms, the
+  insights experiments taught about them, and counterexamples. Curate classifies
+  it and keeps its insights current, and no one else does. In a campaign joined
+  to one, `context.knowledge` carries it for the roles that plan and build.
+- **The catalog** is the background experiment index of this campaign: every
+  recorded experiment, its Parent, conditions and results, where its evidence
+  lives, and the checks that keep citations honest. It classifies nothing and
+  concludes nothing.
+
+Look things up in this order.
+
+1. **Read the tree first.** `context.knowledge` gives the outline, or the cards
+   your task targets, and the command that searches or shows any node at the
+   round's pinned sequence. Read counterexamples and conditions as well as support.
+2. **Trace a support.** Every insight names the campaign, round and experiment
+   node IDs that support it. `context.knowledge.trace`
+   (`research_catalog.py --run-tag CAMPAIGN locate NODE_ID`, also
+   `context.catalog.locate`) returns that experiment's Research Intent, source,
+   per-seed results, Analyze report and logs. Open them before you rely on an
+   insight, cite a node, or assert execution, a counterexample, equivalence or
+   contribution.
+3. **Query the catalog only when the tree is not enough**: for the full history,
+   for experiments no insight of the tree cites (`--not-in-tree`), or to judge whether a
+   change was already tried on a Parent and under which conditions (`--parent`,
+   `--mechanism`, `--text`). `context.catalog.query` is the command. It returns
+   compact rows for exactly what you asked. A row locates and describes: whether
+   two experiments are the same attempt is your judgement, made from their
+   `parent_id`, `conditions` and `profile`. When campaign knowledge still falls
+   short, search the literature for a method.
+4. **Record what you adopt in `knowledge_basis`**: the tree nodes and insights,
+   the experiments you traced or found (`experiment_node_ids`), and outside
+   sources (`literature`), with `how_used`.
+
+Read on demand at every step: one card, one experiment's files, the rows of one
+query. What your role may see does not change: a design role in a campaign that
+anonymizes its Objectives gets labels and views from these commands, Analyze and
+Curate read what they read today, and no command locates confirmation or held-out
+evidence.
+
+In such a campaign no request carries a slice of the catalog, and you never open
+`catalog.json` whole: `context.catalog` is the pinned version and the two
+commands. A campaign with no knowledge tree keeps the catalog inline instead:
+`context.catalog` then carries the mechanisms, evidence and contribution gaps
+relevant to the task, and `catalog.detail_path` the frozen full catalog to read on
+demand.
+
+Either way every role receives compact direct evidence, a frozen catalog version
+and an independent history index. Parent intent, the task's registered intent and
+key comparisons are direct inputs; long audit receipts stay in published
+artifacts. Legacy experiment records, historical aliases and old catalog versions
+remain readable, unchanged and addressable. Missing artifacts are gaps, not
+zero-valued measurements. See `docs/knowledge-tree.md`, `docs/research-design.md`
+and `docs/research-operations.md` for storage and operations.
 
 ### Ticket handoff identity
 

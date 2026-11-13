@@ -4881,12 +4881,23 @@
     },
     "knowledge_basis": {
       "type": "object", "additionalProperties": false,
-      "description": "Knowledge-tree nodes and insights a position or intent drew on, read at the round's pinned tree sequence; optional, beside web search.",
+      "description": "The knowledge a position or intent adopted: knowledge-tree nodes and insights read at the round's pinned sequence, the experiments reached by tracing a support or querying the catalog, and outside sources. It names at least one tree node or insight.",
       "required": ["how_used"],
       "properties": {
         "node_ids": {"type": "array", "items": {"type": "string", "pattern": "^[fkm]-[0-9a-z][0-9a-z-]{0,63}$"}},
         "insight_ids": {"type": "array", "items": {"type": "string", "pattern": "^i-[0-9a-z][0-9a-z-]{0,63}$"}},
-        "how_used": {"type": "string", "minLength": 20,
+                "experiment_node_ids": {
+          "description": "Experiments drawn on directly: reached by tracing an insight's support, or found in the catalog when the tree did not hold them.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node_id"
+          }
+        },
+        "literature": {
+          "description": "Outside sources whose method was adopted when the tree and the catalog were not enough.",
+          "$ref": "#/$defs/literature_sources"
+        },
+"how_used": {"type": "string", "minLength": 20,
           "description": "Which mechanism or insight is reused, adapted or fused, and how it differs here."}
       }
     },

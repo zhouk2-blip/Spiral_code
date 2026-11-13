@@ -169,6 +169,13 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
     # The Search Policy's Anchor selection judges a frozen shortlist. It reads
     # that shortlist's candidates, not the planning state its portfolio reads.
     asked = 'anchor_selection' if raw.get('mode') == 'anchor_selection' and role == 'search_policy' else role
+    from . import catalog_query, knowledge_campaign
+    # A campaign joined to a knowledge tree reads the tree first: mechanisms,
+    # insights and counterexamples are Curate's, kept there. The catalog stays the
+    # background experiment index and is queried on demand, so the request names
+    # how to ask it instead of carrying a slice of it. Curate's own catalog review
+    # is the one reader that still works inside the catalog.
+    tree_first = knowledge_campaign.enabled(policy) and role != 'curate'
     focused = bool(ticket.get('single_phase')) and role in BRIEF_ROLES
     related_limit = FOCUSED_RELATED if focused else config['context_related_nodes']
     # Planning keeps its breadth but reads history compactly; full records stay indexed.
@@ -227,7 +234,7 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
     if release:
         mechanisms = {mid for reference in mechanisms for mid in resolve_reference(release, reference)}
     related = []
-    if release:
+    if release and not tree_first:
         related = [e for e in release['entries'].values()
                    if mechanisms.intersection(e['mechanism_ids']) or
                    mechanisms.intersection(e['contribution'].get('resolved_target_mechanism_ids',
@@ -270,7 +277,8 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
         'node_path_template': str(policy / 'nodes/{node_id}.json'),
         'observation_path_template': str(policy / 'curate/observations/{node_id}.json'),
         'published_path_template': str(policy.parent / 'nodes/{node_id}'),
-        'catalog_version': version, 'catalog_path': str(store.version_dir(version) / 'catalog.json') if version else None,
+        'catalog_version': version,
+        'catalog_path': str(store.version_dir(version) / 'catalog.json') if version and not tree_first else None,
         'when_to_read': 'Read full intent/measurements, source or logs before asserting execution, a counterexample, equivalence or contribution. Read other indexed nodes when a cited dependency or analogy needs checking.',
         'seed_scope': 'search seeds only', 'search_seeds': list(snapshot['settings']['search_seeds']),
         'cluster_path_template': str(policy / 'curate/clusters/{cluster_id}.json'),
@@ -281,7 +289,15 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
     context['catalog'] = {'version': version, 'mechanisms': [], 'evidence': [], 'contribution_gaps': [],
         'composition_status': 'reviewed' if parent in (release or {}).get('retained_compositions', {}) else 'needs_review',
         'composition_note': 'An unknown composition is an evidence gap; an empty gap list does not establish all contributions.'}
-    if release:
+    if tree_first:
+        # Roles that read real names say so; a design role's view follows the campaign.
+        view = 'real' if role not in anonymity.DESIGN_ROLES else ('labelled' if anonymity.enabled(policy) else None)
+        context['catalog'] = catalog_query.pointer(policy, version, view=view)
+        context['evidence_index']['when_to_read'] = (
+            'Read the knowledge tree first. Follow an insight\'s support, or any node ID here, with catalog.locate '
+            'to its intent, source, results, Analyze report and logs before asserting execution, a counterexample, '
+            'equivalence or contribution. Ask catalog.query for history this request does not carry.')
+    elif release:
         active_families = maintenance.active(release['families'])
         active_mechanisms = maintenance.active(release['mechanisms'])
         context['catalog']['family_navigation'] = [{
@@ -399,7 +415,6 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
             'max_goal_dependency_depth')}
     if role in anonymity.DESIGN_ROLES and anonymity.enabled(policy):
         _withhold_raw_stores(context, policy, snapshot, version)
-    from . import knowledge_campaign
     tree_view = knowledge_campaign.reader_context(policy, snapshot, ticket, asked, (release or {}).get('entries', {}))
     if tree_view is not None:
         context['knowledge'] = tree_view

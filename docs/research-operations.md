@@ -128,6 +128,28 @@ after publication, retrying completes the same review without issuing a new
 semantic request. Per-report ingestion receipts prevent a repeated close from
 reapplying old Curate interpretations over a later semantic review.
 
+## Querying the catalog on demand
+
+The catalog is the campaign's background experiment index. In a campaign joined
+to a knowledge tree no request carries a slice of it: research roles read the tree
+first, follow an insight's support to its experiment, and ask the catalog only for
+the full history, for experiments the tree does not hold, or to judge a repeated
+attempt. Two read-only commands serve that; neither takes the campaign lock or
+writes below `catalog/`.
+
+```bash
+python3 -B src/protocol/research_catalog.py --run-tag RUN_TAG query --parent NODE --text "batch selection"
+python3 -B src/protocol/research_catalog.py --run-tag RUN_TAG query --not-in-tree --rounds 40-60
+python3 -B src/protocol/research_catalog.py --run-tag RUN_TAG locate NODE_ID
+```
+
+`query` returns compact rows from one catalog version (`--version`, default the
+published one). `locate` reads the experiment's ledger record and lists its
+Research Intent, source, per-seed summaries, logs and trajectories, Analyze report
+and Curate decision; it needs no catalog. See
+[the knowledge tree](knowledge-tree.md#the-tree-first-the-catalog-on-demand) for
+the filters, the row fields and the labelled view.
+
 ## Context preview and recovery
 
 ```bash

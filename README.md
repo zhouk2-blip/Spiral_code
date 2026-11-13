@@ -15,6 +15,13 @@ For catalog maintenance and persistent research, see
 For the shared, Curate-maintained research memory, see
 [the research knowledge tree](docs/knowledge-tree.md).
 
+Knowledge is looked up in one order. Agents read the knowledge tree first, for
+mechanisms, insights and counterexamples; follow an insight's support to the
+experiment, its code and its reports; and query the catalog, the background
+experiment index, only for the full history, for experiments the tree does not
+hold, or to judge a repeated attempt. The catalog is never loaded whole:
+`research_catalog.py query` and `research_catalog.py locate` are its entry points.
+
 The benchmark is five independent GuacaMol and PMO objectives. Each task allows
 exactly 300 unique oracle calls, ten of which are fixed initial molecules. The
 score of one evaluation is `val_score`, the equal-weight mean of the five final

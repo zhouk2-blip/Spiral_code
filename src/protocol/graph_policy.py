@@ -344,11 +344,18 @@ def _plan_locked(paths, answered):
                 knowledge_campaign.require_basis(paths.root, position,
                                                  label=f'portfolio position {index}')
             if managed:
+                # In a tree campaign the tree classifies: a position's mechanisms are the
+                # tree nodes it targets, and the ones its knowledge_basis names by default.
+                tree_nodes = knowledge_campaign.live_nodes(paths.root)
                 for position in decision['portfolio']:
+                    references = position.get('mechanism_ids') or (
+                        list((position.get('knowledge_basis') or {}).get('node_ids', [])) if tree_nodes else [])
                     position['mechanism_ids'] = catalog_maintenance.resolve_mechanisms(
-                        release, position.get('mechanism_ids', []),
+                        release, references,
                         ambiguous='ambiguous mechanism alias in portfolio; select concrete catalog identities',
-                        unknown='unknown mechanism reference in portfolio')
+                        unknown='unknown mechanism reference in portfolio; name a live knowledge-tree node, '
+                                'an existing identity, or a new m- identity',
+                        known=tree_nodes)
                 for index, position in enumerate(decision['portfolio'], 1):
                     if not exploration.contribution_probe(position) or not position.get('mechanism_ids'):
                         continue
@@ -1345,7 +1352,9 @@ def _catalog_intent(paths, ticket, intent):
     mids = catalog_maintenance.resolve_mechanisms(
         release, intent.get('mechanism_ids') or ticket.get('mechanism_ids') or [],
         ambiguous='ambiguous mechanism alias; select concrete identities from its catalog mapping',
-        unknown='unknown mechanism reference; declare a new stable m- identity explicitly')
+        unknown='unknown mechanism reference; name a live knowledge-tree node or declare a new stable '
+                'm- identity explicitly',
+        known=knowledge_campaign.live_nodes(paths.root))
     if not mids:
         mids = ['m-' + canonical_hash({'ticket': ticket['ticket_id']})[:16]]
     selection = intent.get('catalog_selection')

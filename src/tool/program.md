@@ -397,9 +397,28 @@ A campaign with a knowledge tree (`runs/RUN_TAG/policy/knowledge/settings.json`)
 dispatches no round-level Curate and no historical review. Each recorded research
 node was already curated into the tree in node mode, and the round closes only
 after all of them were; its report is assembled from their campaign findings. The
-catalog remains the campaign's internal evidence index: it is still built at the
-close, from Analyze and the ledger, and reads only sources modified since the last
-build. Each plan pins the tree sequence it read beside the catalog version.
+catalog remains the campaign's background experiment index: it is still built at
+the close, from Analyze and the ledger, and reads only sources modified since the
+last build. Each plan pins the tree sequence it read beside the catalog version.
+
+In such a campaign knowledge is looked up in one order. A research role reads the
+knowledge tree first (`context.knowledge`): mechanisms, insights and
+counterexamples, classified and kept current by Curate. It follows an insight's
+support to the experiment itself, and only for the full history, for experiments
+the tree does not hold, or to judge a repeated attempt does it query the catalog.
+No request carries a slice of the catalog; `context.catalog` names its pinned
+version and its two read-only commands:
+
+```bash
+# What was tried, where and under which conditions: compact rows, nothing loaded whole.
+python3 src/protocol/research_catalog.py --run-tag RUN_TAG query [--version V] [--parent NODE] \
+    [--tree-node ID | --not-in-tree] [--mechanism REF] [--text "words"] [--rounds A-B] [--result R]
+# One experiment's Research Intent, source, per-seed results, Analyze report and logs.
+python3 src/protocol/research_catalog.py --run-tag RUN_TAG locate NODE_ID
+```
+
+You do not run these for a subagent or paste their output into a request. Each
+role's request names the commands, and the role runs them when it needs them.
 
 Research in Depth uses exploration windows of at most 20 registered improve/ablation
 nodes across all descendants. **Round capacity:** each ordinary round must fill

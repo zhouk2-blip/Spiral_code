@@ -314,14 +314,20 @@ def resolve_reference(release: Mapping[str, Any], reference: str, seen=()) -> li
     )
 
 
-def resolve_mechanisms(release: Mapping[str, Any], references, *, ambiguous: str, unknown: str) -> list[str]:
-    """Resolve each reference to one catalog identity; a new ``m-`` identity passes through."""
+def resolve_mechanisms(release: Mapping[str, Any], references, *, ambiguous: str, unknown: str,
+                       known=()) -> list[str]:
+    """Resolve each reference to one catalog identity; a new ``m-`` identity passes through.
+
+    ``known`` holds the live knowledge-tree nodes of a campaign joined to a tree.
+    There the tree classifies and the catalog only indexes, so a tree node ID is a
+    valid reference as it stands and the catalog files the experiment under it.
+    """
     mids = []
     for reference in references:
         resolved = resolve_reference(release, reference)
         if len(resolved) > 1:
             raise ProtocolError(ambiguous)
-        if not resolved and not reference.startswith('m-'):
+        if not resolved and not reference.startswith('m-') and reference not in known:
             raise ProtocolError(unknown)
         mids.extend(resolved or [reference])
     return sorted(set(mids))

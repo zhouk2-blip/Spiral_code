@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""Catalog operations and read-only historical context replay; never run experiments."""
+"""Catalog operations, on-demand experiment queries and read-only historical context replay.
+
+``query`` and ``locate`` are how a research role uses the catalog: as a background
+experiment index it asks, after the knowledge tree, for the full history, for
+experiments the tree does not hold, or to judge a repeated attempt. Neither loads
+the catalog into a request, and neither writes anything. No command here runs an
+experiment.
+"""
 from __future__ import annotations
 import argparse
 import contextlib
@@ -13,6 +20,7 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 from src.protocol.policy_core import ProtocolError, read_json, write_json
 from src.protocol.policy_core import agents, catalog, contexts, evidence, reviews, campaign, research, catalog_maintenance
+from src.protocol.policy_core import catalog_query
 
 
 def preview_request(policy: Path, request: dict, view: dict, snapshot: dict) -> dict:
@@ -85,6 +93,24 @@ def main(argv=None):
     sub.add_parser('review')
     sub.add_parser('initialize')
     p = sub.add_parser('resolve'); p.add_argument('reference'); p.add_argument('--version')
+    p = sub.add_parser('query', help='compact rows for the experiments that match every filter; reads only')
+    p.add_argument('--version', help='catalog version to read (default: the published one)')
+    p.add_argument('--node', action='append', default=[], help='one experiment node ID; repeatable')
+    p.add_argument('--parent', help='experiments whose Parent is this node: what was already tried on it')
+    p.add_argument('--lineage'); p.add_argument('--stage')
+    p.add_argument('--rounds', help='one round or a range, such as 12 or 12-20')
+    p.add_argument('--direction', choices=sorted(catalog.DIRECTIONS))
+    p.add_argument('--result', choices=['confirmed', 'refuted', 'inconclusive'], help="Analyze's mechanism result")
+    p.add_argument('--mechanism', help='a knowledge-tree node ID, a catalog mechanism ID or a registered signature')
+    p.add_argument('--tree-node', help='experiments the knowledge tree holds at or below this node')
+    p.add_argument('--not-in-tree', action='store_true', help='experiments the knowledge tree does not hold')
+    p.add_argument('--text', help='words to match against mechanisms, findings, observables and conditions')
+    p.add_argument('--limit', type=int, default=catalog_query.DEFAULT_LIMIT)
+    p.add_argument('--view', choices=['auto', 'labelled', 'real'], default='auto',
+                   help='labelled: Objectives as labels and artifacts as views (auto: when the campaign anonymizes)')
+    p = sub.add_parser('locate', help="where one experiment's intent, code, results, Analyze report and logs live")
+    p.add_argument('node')
+    p.add_argument('--view', choices=['auto', 'labelled', 'real'], default='auto')
     p = sub.add_parser('context-preview')
     target = p.add_mutually_exclusive_group(required=True)
     target.add_argument('--request', type=Path)
@@ -94,7 +120,8 @@ def main(argv=None):
         parser.error('invalid run tag')
     policy = args.repo.resolve() / 'runs' / args.run_tag / 'policy'
     store = catalog.CatalogStore(policy)
-    lock = catalog.publication_lock(policy) if args.command not in {'preview', 'resolve', 'validate'} else contextlib.nullcontext()
+    lock = (catalog.publication_lock(policy)
+            if args.command not in {'preview', 'resolve', 'validate', 'query', 'locate'} else contextlib.nullcontext())
     with lock:
         return execute(args, policy, store)
 
@@ -119,6 +146,17 @@ def execute(args, policy, store):
         result = store.publish(args.version, rollback=args.command == 'rollback')
     elif args.command == 'resolve':
         result = {'reference': args.reference, 'mechanism_ids': store.resolve(args.reference, args.version)}
+    elif args.command in {'query', 'locate'}:
+        if args.command == 'query':
+            result = catalog_query.query(
+                policy, version=args.version, nodes=args.node, parent=args.parent, lineage=args.lineage,
+                stage=args.stage, rounds=args.rounds, direction=args.direction, result=args.result,
+                mechanism=args.mechanism, tree_node=args.tree_node, not_in_tree=args.not_in_tree,
+                text=args.text, limit=args.limit)
+        else:
+            result = catalog_query.locate(policy, args.node)
+        if catalog_query.view_for(policy, args.view):
+            result = catalog_query.labelled(result, policy)
     else:
         snapshot = read_json(policy / 'snapshot.json')
         view = evidence.Ledger(policy).view('campaign', snapshot)
