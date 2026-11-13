@@ -2,12 +2,13 @@
 #
 # Run the seed evaluations the protocol makes due, each slot advancing on its own.
 #
-# `slot_run.sh` launches a formal seed and returns at once, so a seed finishes
-# when its `execution.json` appears - the `done_when` its work item carries.
-# This watches those receipts and re-runs `advance` the moment any one lands, so
-# a slot that finishes early starts its next seed instead of waiting for the
-# slowest slot. Seeds still run one at a time on each slot; what goes away is
-# the barrier between slots, which the protocol never asked for.
+# `slot_run.sh` launches a slot's due seeds and returns at once, so a seed work
+# item finishes when every `execution.json` in its `receipts` exists (one seed
+# alone names its receipt in `done_when`). This watches those receipts and
+# re-runs `advance` the moment any item is complete, so a slot that finishes
+# early starts its next seeds instead of waiting for the slowest slot. How many
+# seeds a slot runs together is the campaign's `slot_seed_concurrency`; `advance`
+# hands them out, and there is no barrier between slots.
 #
 # It decides nothing. Every command it runs is a command `advance` handed it,
 # and it stops at the first thing it is not meant to do: any work that is not a
@@ -31,8 +32,18 @@ cd "$repo" || exit 1
 work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 
-declare -A pending=()   # work id -> receipt path of a launched seed
-declare -A done_ids=()  # work id -> 1 once its receipt landed
+declare -A pending=()   # work id -> receipt paths of a launched item, joined by the unit separator
+declare -A done_ids=()  # work id -> 1 once every receipt landed
+sep=$'\x1f'
+
+landed() {  # every receipt of one launched item exists
+    local receipt
+    local IFS=$sep
+    for receipt in $1; do
+        [ -e "$receipt" ] || return 1
+    done
+    return 0
+}
 
 stamp() { date -u +%H:%M:%SZ; }
 
@@ -50,7 +61,8 @@ for item in data.get('work') or []:
     if item.get('step') != 'seed':
         print(f"other:{item.get('step')}:{item.get('id')}")
         continue
-    print('seed\t' + '\t'.join([item['id'], item['commands'][0], item['done_when']]))
+    receipts = item.get('receipts') or [item['done_when']]
+    print('seed\t' + '\t'.join([item['id'], item['commands'][0], '\x1f'.join(receipts)]))
 PY
 }
 
@@ -105,7 +117,7 @@ while :; do
     while :; do
         moved=0
         for id in "${!pending[@]}"; do
-            if [ -e "${pending[$id]}" ]; then
+            if landed "${pending[$id]}"; then
                 echo "slot_seeds: $(stamp) $id finished"
                 done_ids[$id]=1
                 unset 'pending['"$id"']'

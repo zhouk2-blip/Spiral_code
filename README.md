@@ -160,6 +160,11 @@ equivalence margin, the per-task regression margins, and the minimum mean effect
 per stage. Bootstrap fails with the exact missing field name rather than
 starting on a default.
 
+`slot_seed_concurrency` is optional. The example sets it to 3, so a slot runs a
+ticket's three seeds at once inside its one resource lease; without it a slot
+runs them one after another. The seeds share the slot's GPU, cores and memory.
+Lower it for Candidates whose seeds do not fit in GPU memory together.
+
 With `data/heldout_tasks.json` present, advance also evaluates each new Anchor of
 Research in Depth on the held-out Objectives (eight seeds, every slot) before
 it plans the next round. `python3 src/protocol/heldout_report.py --run-tag NAME`

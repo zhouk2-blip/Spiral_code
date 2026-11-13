@@ -26,6 +26,7 @@
   "slot_memory_mb": 16000,
   "slot_gpu_count": 1,
   "slot_resource_enforcement": "slurm-exclusive-exact",
+  "slot_seed_concurrency": 3,
 
   "development_wave_size": 4,
   "development_max_children_per_lineage": 24,

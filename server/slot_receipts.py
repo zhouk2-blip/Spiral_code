@@ -12,7 +12,7 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 from src.protocol import graph_policy as gp
 from src.protocol.policy_core import ProtocolError, canonical_hash, read_json, utc_now, write_json
-from src.protocol.policy_core import handoffs
+from src.protocol.policy_core import handoffs, loop
 from src.evaluator.evaluation_contract import EvaluationContractError, validate_candidate_evaluation_payload
 
 
@@ -65,7 +65,12 @@ def inspect_slot(repo, run_tag, slot, *, seed=None, exit_code=None, ticket_id=No
             receipt = previous
         write_json(directory / 'execution.json', receipt)
         (directory / 'parsed.env').write_text(f'status={status}\nseed={seed}\nexit={exit_code}\n')
-        (paths.slots / f'slot-{slot}.state').write_text(f'parsed seed={seed}\n')
+        # Seeds that share the slot's lease finish one after another: the state
+        # keeps naming the ones still running, so none of them is due again.
+        state_file = paths.slots / f'slot-{slot}.state'
+        current = state_file.read_text(encoding='utf-8').strip() if state_file.is_file() else None
+        remaining = [value for value in loop.running_seeds(current) if value != seed]
+        state_file.write_text((loop.running_state(remaining) if remaining else f'parsed seed={seed}') + '\n')
         return receipt
 
 

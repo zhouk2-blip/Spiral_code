@@ -74,9 +74,10 @@ commitment; return a rejection to the same role under the same work id.
   error a refused response got; give it to the role, which writes a corrected
   response to the same path. `note` explains a repeated request (a failed smoke,
   or a bound response that did not finish its phase).
-- `kind: slot`: run `commands` for `slot` (`setup`, `smoke`, one `seed`, or
-  `finalize`) and wait until `done_when`. A seed run continues in the background;
-  until its receipt exists advance reports it under `waiting`.
+- `kind: slot`: run `commands` for `slot` (`setup`, `smoke`, `seed`, or
+  `finalize`) and wait until `done_when`. A `seed` item names its `seeds` and
+  their `receipts`; it is done when every receipt exists. A seed run continues in
+  the background; until its receipts exist advance reports it under `waiting`.
 - `kind: agent` with `step: knowledge` (`role: curate`, `mode: node`): in a
   campaign with a knowledge tree, curate one recorded research node into the
   shared tree. It is issued as soon as the node's ticket is recorded, while other
@@ -281,19 +282,31 @@ Then drive the formal seeds with:
 
 `bash server/slot_seeds.sh RUN_TAG`
 
-A formal `slot_run.sh` launches its seed and returns at once, persisting the
+A formal `slot_run.sh` launches its seeds and returns at once, persisting each
 receipt itself when the run ends, so a seed finishes when its `execution.json`
 appears. The driver watches those receipts and calls `advance` again the moment
-any one lands, which starts that slot's next seed while the others are still
-running. Seeds still run one at a time on a slot, and the slot belongs to this
-ticket until it is recorded; what the driver avoids is making the slots wait for
-each other, which the protocol never asked for. It decides nothing - it runs the
-commands `advance` hands it - and stops at the first step that is not a seed, so
-setup, smoke and finalize stay here.
+a slot's launched seeds have all landed, which starts that slot's next seeds
+while the other slots are still running. The slot belongs to this ticket until
+it is recorded; the slots never wait for each other. The driver decides nothing -
+it runs the commands `advance` hands it - and stops at the first step that is
+not a seed, so setup, smoke and finalize stay here.
 
-Driving the seeds in lockstep instead costs real time: in SPIRAL2 round 80 the
-four slots ran their three seeds as three waves, and the block took 64.6 minutes
-against 42.3 minutes of the slowest slot's own work.
+How many seeds a slot runs together is the campaign setting
+`slot_seed_concurrency`. Without it a slot runs one seed at a time. With it,
+`advance` hands out that many of the ticket's seeds as one `seed` item
+(`slot_run.sh N RUN_TAG 0,1,2`), and they run at once inside the slot's single
+resource lease: one `srun` step with the slot's cores, memory and GPU, so the
+slot's boundary and the GPU each slot is given stay what they were. Every seed
+keeps its own staging directory, session root, log and receipt, and a seed that
+fails does not stop the others. The seeds share one GPU, so a Candidate whose
+three seeds do not fit in its memory together needs a smaller setting.
+
+Measured on SPIRAL2 node `n-6a2f134b12dc` (one A40): its three seeds took 36.1
+minutes of computation one after another and 16.5 minutes together, no seed ran
+slower than it had alone, and the three scores were identical to the serial run.
+Driving slots in lockstep costs time too: in SPIRAL2 round 80 the four slots ran
+their seeds as three waves, and the block took 64.6 minutes against 55.5 minutes
+of the slowest slot's own seeds.
 
 `scripts/slot_parse.sh N RUN_TAG SEED EXIT_CODE` re-persists one seed's receipt
 by hand, for a run whose own parse did not finish. It is recovery, not a step.

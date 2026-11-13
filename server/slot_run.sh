@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
-# Evaluate one Evaluation Replica: one Algorithm Node under one seed.
-# Usage: slot_run.sh N run_tag seed [--smoke]
+# Evaluate Evaluation Replicas of one Algorithm Node: one seed, or several at once.
+# Usage: slot_run.sh N run_tag seed[,seed...] [--smoke]
+#
+# Several seeds run together inside the slot's one resource lease, so they share
+# its GPU, cores and memory while the slot's boundary stays what the campaign
+# settings name. Each seed keeps its own staging directory, session root, log
+# and exit receipt. A smoke run takes one seed.
 #
 # Every stage policy value — seed, oracle feedback batch, task timeout, prepare
 # timeout, node timeout, CPU and memory — arrives from the frozen stage profile
@@ -9,19 +14,30 @@ set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 cd "$(git rev-parse --show-toplevel)"
 
-N="$1"; run_tag="$2"; seed="$3"; mode="${4:-}"; repo="$PWD"; WT=".worktrees/slot-$N"
+N="$1"; run_tag="$2"; seed_list="$3"; mode="${4:-}"; repo="$PWD"; WT=".worktrees/slot-$N"
+[[ "$seed_list" =~ ^[0-9]+(,[0-9]+)*$ ]] || { echo "slot_run: seeds must be integers separated by commas" >&2; exit 2; }
+IFS=, read -r -a seeds <<< "$seed_list"
+[ "$(printf '%s\n' "${seeds[@]}" | sort -u | wc -l)" -eq "${#seeds[@]}" ] \
+  || { echo "slot_run: a seed is listed twice" >&2; exit 2; }
+if [ "$mode" = --smoke ] && [ "${#seeds[@]}" -gt 1 ]; then
+  echo "slot_run: a smoke run takes one seed" >&2; exit 2
+fi
+seed="${seeds[0]}"
 ticket_file=".slots/slot-$N.ticket.json"
 require_evaluator slot_run
-# One evaluation per slot at a time. The lock is inherited by the background
+# One launch per slot at a time. The lock is inherited by the background
 # evaluation below and released only when it exits, so a second dispatch of a
-# running seed (or of the next seed) is refused instead of sharing its staging.
+# running seed (or of the next seeds) is refused instead of sharing its staging.
 mkdir -p .slots
 exec 8>".slots/slot-$N.run.lock"
 # Wait briefly: the previous seed's runner releases the lock just after its receipt appears.
 flock -w 30 8 || { echo "slot_run: slot $N is already running an evaluation" >&2; exit 1; }
 # A seed is finished once its exit receipt exists, success or failure.
-if [ "$mode" != --smoke ] && [ -e "$WT/runs/staging/seed-$seed/execution.json" ]; then
-  echo "slot_run: slot $N seed $seed already has an exit receipt" >&2; exit 1
+if [ "$mode" != --smoke ]; then
+  for value in "${seeds[@]}"; do
+    [ ! -e "$WT/runs/staging/seed-$value/execution.json" ] \
+      || { echo "slot_run: slot $N seed $value already has an exit receipt" >&2; exit 1; }
+  done
 fi
 fields="$("$evaluator_py" -B server/slot_receipts.py check --slot "$N" --run-tag "$run_tag" --seed "$seed" --ready \
   --fields stage_profile.suggestion_batch_size stage_profile.task_timeout_seconds \
@@ -29,6 +45,10 @@ fields="$("$evaluator_py" -B server/slot_receipts.py check --slot "$N" --run-tag
     stage_profile.memory_mb stage_profile.oracle_budget_per_task stage_profile.gpu_count \
     ticket.ticket_id stage_profile.stage)"
 mapfile -t profile <<< "$fields"
+# Every further seed must belong to the frozen ticket panel too.
+for value in "${seeds[@]:1}"; do
+  "$evaluator_py" -B server/slot_receipts.py check --slot "$N" --run-tag "$run_tag" --seed "$value" >/dev/null
+done
 candidate_staging="$WT/runs/staging"
 candidate_py="$candidate_staging/.venv/bin/python"
 [ -s "$WT/optimize.py" ] || { echo "slot_run: missing optimize.py" >&2; exit 1; }
@@ -42,6 +62,7 @@ stage="${profile[9]}"
 staging="$candidate_staging/seed-$seed"
 [ "$mode" = --smoke ] && staging="$candidate_staging/smoke"
 mkdir -p "$staging" "$repo/.slots" "$repo/.candidate-cache"
+for value in "${seeds[@]:1}"; do mkdir -p "$candidate_staging/seed-$value"; done
 
 require_uv slot_run
 VIRTUAL_ENV="$candidate_staging/.venv" "$UV_BIN" pip freeze > "$candidate_staging/requirements.lock"
@@ -61,34 +82,35 @@ if [ "$mode" != --smoke ]; then
   "$evaluator_py" src/candidate/candidate_snapshot.py "$WT" "$stage" "$repo/.candidate-assets"
 fi
 
-session_root="${TMPDIR:-/tmp}/haco-$run_tag-slot-$N-seed-$seed"
-mkdir -p "$session_root"
-command=(
+# What every seed of this launch shares; the seed, its session root and its
+# output directory are added per seed.
+evaluate=(
   "$evaluator_py" "$repo/src/evaluator/evaluate.py"
   --candidate "$WT/optimize.py"
   --candidate-python "$candidate_py"
-  --session-root "$session_root"
   --config "$repo/data/benchmark_tasks.json"
   --data-dir "$repo/data/guacamol"
-  --output-dir "$staging"
   --artifact-cache "$repo/.candidate-cache"
   --requirements-lock "$candidate_staging/requirements.lock"
   --asset-cache "$repo/.candidate-assets"
   "${package_manifest_args[@]}"
   --device cuda
-  --seed "$seed"
   --suggestion-batch-size "$batch"
   --task-timeout-seconds "$task_timeout"
   --prepare-timeout-seconds "$prepare_timeout"
 )
 if [ "$stage" = research_in_depth ] || [ "$stage" = confirmation ]; then
-  command+=(--allow-external-models)
+  evaluate+=(--allow-external-models)
 fi
 # A smoke run derives its own one-batch budget; only a formal replica uses the
 # frozen per-task oracle budget.
 if [ "$mode" != --smoke ]; then
-  command+=(--budget "$budget")
+  evaluate+=(--budget "$budget")
 fi
+session_prefix="${TMPDIR:-/tmp}/haco-$run_tag-slot-$N-seed"
+session_root="$session_prefix-$seed"
+mkdir -p "$session_root"
+command=("${evaluate[@]}" --seed "$seed" --session-root "$session_root" --output-dir "$staging")
 
 "$evaluator_py" -B src/protocol/graph_policy.py execution-started --run-tag "$run_tag" --ticket "$ticket_id" >/dev/null
 if [ "$mode" = --smoke ]; then
@@ -104,6 +126,16 @@ if [ "$mode" = --smoke ]; then
   fi
   printf '%s\n' smoke_passed > ".slots/slot-$N.state"
   echo "slot_run smoke ok: slot=$N seed=$seed batch=$batch"
+  exit 0
+fi
+
+if [ "${#seeds[@]}" -gt 1 ]; then
+  # One lease, every seed inside it; seed_group.sh persists each seed's receipt.
+  printf '%s\n' "running seeds=$seed_list" > ".slots/slot-$N.state"
+  nohup bash "$repo/server/seed_group.sh" "$N" "$run_tag" "$ticket_id" "$seed_list" \
+    "$cpu_cores" "$memory_mb" "$gpu_count" "$node_timeout" "$evaluator_py" \
+    "$candidate_staging" "$session_prefix" "${evaluate[@]}" </dev/null >/dev/null 2>&1 &
+  echo "slot_run launched: slot=$N ticket=$ticket_id seeds=$seed_list batch=$batch budget=$budget"
   exit 0
 fi
 

@@ -188,7 +188,13 @@ class Operator:
         (self.paths.slots / f"slot-{item['slot']}.state").write_text('smoke_failed\n' if failed else 'smoke_passed\n')
 
     def slot_seed(self, item):
-        seed, directory = item['seed'], self.staging(item) / f"seed-{item['seed']}"
+        # slot_run.sh marks every launched seed as running, then each ends with its own receipt.
+        (self.paths.slots / f"slot-{item['slot']}.state").write_text(loop.running_state(item['seeds']) + '\n')
+        for seed in item['seeds']:
+            self.finish_seed(item, seed)
+
+    def finish_seed(self, item, seed):
+        directory = self.staging(item) / f'seed-{seed}'
         directory.mkdir(parents=True, exist_ok=True)
         batch = read_json(Path(item['reservation']))['stage_profile']['suggestion_batch_size']
         failing = item['slot'] in self.failing_slots

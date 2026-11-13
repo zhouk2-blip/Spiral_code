@@ -15,6 +15,7 @@ from __future__ import annotations
 import contextlib
 import fcntl
 import os
+import re
 from pathlib import Path
 from typing import Any, Iterator, Mapping, Protocol
 
@@ -369,15 +370,15 @@ def _ticket_step(port: Port, snapshot, ticket, refused):
     role = handoffs.due_role(snapshot, ticket)
     if role and not handoffs.formal_evaluation_started(paths, ticket):
         return _role_step(port, ticket, role, refused)
-    progress, detail = evaluation(paths, ticket)
+    progress, detail = evaluation(paths, ticket, seed_concurrency(snapshot))
     if progress == 'smoke':
         # Research agents start on the source; smoke needs the installed environment.
         return environment_wait(paths, ticket_id, slot) or _slot_work(paths, 'smoke', ticket_id, slot,
                                                                         seed=ticket['seeds'][0])
     if progress == 'seed':
-        return _slot_work(paths, 'seed', ticket_id, slot, seed=detail)
+        return _slot_work(paths, 'seed', ticket_id, slot, seeds=detail)
     if progress in {'smoke_running', 'seed_running'}:
-        return {'id': f"{ticket_id}:{progress.removesuffix('_running')}" + (f'-{detail}' if detail is not None else ''),
+        return {'id': f"{ticket_id}:{progress.removesuffix('_running')}" + (f'-{_seed_label(detail)}' if detail else ''),
                 'kind': 'wait', 'ticket_id': ticket_id, 'slot': slot, 'reason': f'{progress} on slot {slot}'}
     if progress == 'smoke_failed':
         if ticket['kind'] in handoffs.INTENT_ROLE:
@@ -437,18 +438,37 @@ def _campaign_agent_work(step, exc, rejection=None):
             'request_path': str(exc.request_path), 'response_path': str(exc.response_path), 'rejection': rejection}
 
 
-def _slot_work(paths, step, ticket_id, slot, seed=None):
+def _seed_label(seeds) -> str:
+    return '-'.join(str(seed) for seed in seeds)
+
+
+def _slot_work(paths, step, ticket_id, slot, seed=None, seeds=None):
+    """One slot command and what finishes it.
+
+    A ``seed`` item covers every seed the slot runs together. One seed keeps the
+    single-seed shape: ``seed`` holds it and ``done_when`` is its receipt. Several
+    share one resource lease, and the item is done once every path in
+    ``receipts`` exists.
+    """
     tag, staging = paths.run_tag, paths.worktree(slot) / 'runs/staging'
+    seeds = [int(value) for value in seeds or ()]
+    receipts = [str(staging / f'seed-{value}' / 'execution.json') for value in seeds]
+    if len(seeds) == 1:
+        seed = seeds[0]
     command, done = {
         'setup': (f'bash server/slot_setup.sh {slot} {tag}', f'.slots/slot-{slot}.state exists'),
         'smoke': (f'bash server/slot_run.sh {slot} {tag} {seed} --smoke',
                   f'.slots/slot-{slot}.state reads smoke_passed or smoke_failed'),
-        'seed': (f'bash server/slot_run.sh {slot} {tag} {seed}', str(staging / f'seed-{seed}' / 'execution.json')),
+        'seed': (f"bash server/slot_run.sh {slot} {tag} {','.join(str(value) for value in seeds)}",
+                 receipts[0] if len(receipts) == 1 else 'every path in receipts exists'),
         'finalize': (f'bash server/slot_finalize.sh {slot} {tag}', 'the ticket is recorded and the slot is clean'),
     }[step]
-    return {'id': f'{ticket_id}:{step}' + (f'-{seed}' if step == 'seed' else ''), 'kind': 'slot', 'step': step,
-            'ticket_id': ticket_id, 'slot': slot, 'seed': seed,
+    work = {'id': f'{ticket_id}:{step}' + (f'-{_seed_label(seeds)}' if step == 'seed' else ''), 'kind': 'slot',
+            'step': step, 'ticket_id': ticket_id, 'slot': slot, 'seed': seed,
             'reservation': str(paths.slot_file(slot, 'ticket.json')), 'commands': [command], 'done_when': done}
+    if step == 'seed':
+        work.update(seeds=seeds, receipts=receipts)
+    return work
 
 
 def _step_summary(result):
@@ -487,13 +507,36 @@ def slot_state(paths, slot) -> str | None:
     return path.read_text(encoding='utf-8').strip() if path.is_file() else None
 
 
-def evaluation(paths, ticket: Mapping[str, Any]) -> tuple[str, Any]:
+def seed_concurrency(snapshot: Mapping[str, Any]) -> int:
+    """How many of a ticket's formal seeds its slot runs together.
+
+    ``slot_seed_concurrency`` is optional in the campaign settings. Without it a
+    slot runs one seed at a time, as every campaign frozen before it did.
+    """
+    return max(1, int((snapshot.get('settings') or {}).get('slot_seed_concurrency') or 1))
+
+
+def running_seeds(state: str | None) -> list[int]:
+    """The seeds a slot state names as running: ``running seed=0`` or ``running seeds=0,1,2``."""
+    match = re.fullmatch(r'running seeds?=(\d+(?:,\d+)*)', state or '')
+    return [int(value) for value in match[1].split(',')] if match else []
+
+
+def running_state(seeds) -> str:
+    """The slot state for these running seeds; one seed keeps the single-seed spelling."""
+    seeds = [int(value) for value in seeds]
+    return f'running seed={seeds[0]}' if len(seeds) == 1 else 'running seeds=' + ','.join(map(str, seeds))
+
+
+def evaluation(paths, ticket: Mapping[str, Any], concurrency: int = 1) -> tuple[str, Any]:
     """Where a reserved ticket's evaluation stands on its slot.
 
     One of ``smoke``, ``smoke_running``, ``smoke_failed`` (with the log),
-    ``seed`` or ``seed_running`` (with the seed), or ``evaluated`` (with
-    whether any seed succeeded). Seeds run one at a time, in ticket order; a
-    seed is finished when its execution receipt exists, success or failure.
+    ``seed`` or ``seed_running`` (with the seeds), or ``evaluated`` (with
+    whether any seed succeeded). Seeds are due in ticket order, at most
+    ``concurrency`` together, and no new seed is due while one of the slot's
+    seeds still runs. A seed is finished when its execution receipt exists,
+    success or failure.
     """
     staging = handoffs.staging(paths, ticket)
     state = slot_state(paths, ticket['slot'])
@@ -505,9 +548,12 @@ def evaluation(paths, ticket: Mapping[str, Any]) -> tuple[str, Any]:
             return 'smoke_failed', staging / 'smoke' / 'smoke.log'
         if state in SMOKE_DUE:
             return 'smoke', None
-    for seed in ticket['seeds']:
-        if not receipts[seed]:
-            return ('seed_running' if state == f'running seed={seed}' else 'seed'), seed
+    missing = [seed for seed in ticket['seeds'] if not receipts[seed]]
+    if missing:
+        running = [seed for seed in missing if seed in running_seeds(state)]
+        if running:
+            return 'seed_running', running
+        return 'seed', missing[:max(1, int(concurrency))]
     return 'evaluated', any((receipt or {}).get('status') == 'ok' for receipt in receipts.values())
 
 

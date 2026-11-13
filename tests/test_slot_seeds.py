@@ -151,6 +151,37 @@ class SlotSeedDriverTest(unittest.TestCase):
         # It relaunched nothing: one receipt, written once.
         self.assertTrue(self.receipt("0", "0").is_file())
 
+    def test_seeds_launched_together_are_one_item_done_when_every_receipt_landed(self) -> None:
+        """A slot that runs its seeds at once hands them out as one item with several receipts."""
+        self.policy.write_text(textwrap.dedent('''\
+            import json, os, sys
+            from pathlib import Path
+            root = Path(os.environ["STUB_ROOT"])
+            receipts = [root / f"receipt-0-{seed}.json" for seed in (0, 1)]
+            work = [] if all(r.exists() for r in receipts) else [
+                {"id": "t0:seed-0-1", "kind": "slot", "step": "seed", "slot": 0, "seed": None, "seeds": [0, 1],
+                 "commands": ["bash server/slot_run.sh 0 TAG 0,1"],
+                 "done_when": "every path in receipts exists", "receipts": [str(r) for r in receipts]}]
+            json.dump({"status": "work" if work else "idle", "work": work}, sys.stdout)
+            '''))
+        (self.repo / "server" / "slot_run.sh").write_text(textwrap.dedent('''\
+            #!/usr/bin/env bash
+            # Launch both seeds of the list at once and return, the way slot_run.sh does.
+            echo "$3" >> "$STUB_ROOT/launches.log"
+            for seed in ${3//,/ }; do
+              ( sleep "$(( seed * 2 + 1 ))e-1"; sleep "$seed"; echo "{}" > "$STUB_ROOT/receipt-$1-$seed.json" ) &
+            done
+            disown -a
+            echo "slot_run launched: slot=$1 seeds=$3"
+            '''))
+        done = self.drive("1")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(self.receipt("0", "0").is_file() and self.receipt("0", "1").is_file())
+        self.assertLess(self.receipt("0", "0").stat().st_mtime, self.receipt("0", "1").stat().st_mtime)
+        # The first receipt alone finished nothing: the item was launched once and never asked for again.
+        self.assertEqual((self.stub / "launches.log").read_text().split(), ["0,1"])
+        self.assertEqual(done.stdout.count("t0:seed-0-1 finished"), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

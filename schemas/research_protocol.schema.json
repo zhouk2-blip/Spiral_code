@@ -189,6 +189,11 @@
           "type": "integer",
           "minimum": 1
         },
+        "slot_seed_concurrency": {
+          "description": "How many of a ticket's formal seeds a slot runs together inside its one resource lease. Absent means one at a time.",
+          "type": "integer",
+          "minimum": 1
+        },
         "slot_memory_mb": {
           "type": "integer",
           "minimum": 1

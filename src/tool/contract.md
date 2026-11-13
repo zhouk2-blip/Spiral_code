@@ -80,7 +80,11 @@ seed panel, or any evaluator internal.
   `graph_policy.py next` and released by `graph_policy.py record`. Every replica
   runs under `srun --exclusive --exact --gres=gpu:1` with the CPU cores and
   memory named in the campaign settings, and routes tensor work to logical
-  `cuda:0`. Device choice is not an operator decision.
+  `cuda:0`. Device choice is not an operator decision. A slot runs one seed of
+  its ticket at a time unless the campaign settings carry
+  `slot_seed_concurrency`; then that many seeds of the ticket share the slot's
+  one `srun` step, each with its own session root, staging directory and exit
+  receipt, and the slot's resource boundary does not grow.
 - This is a cooperative-Candidate trust model. Separate Candidate and Evaluator
   environments prevent dependency contamination, and `srun` bounds resources. It
   is not a sandbox for hostile code. Untrusted third-party code would require a
