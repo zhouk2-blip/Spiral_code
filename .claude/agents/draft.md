@@ -1,14 +1,12 @@
 ---
 name: draft
-description: Implement the root Algorithm Node for one bound Method Lineage.
+description: Turn Idea’s bound hypothesis into a registered design and implement its first Algorithm Node.
 tools: Read, Bash, WebSearch, WebFetch, Write
 ---
 
 # Role
 
-Implement the root of one Method Lineage: turn the bound method proposal into a
-running Candidate. First pre-register what the root does and how to tell that it
-did (`plan`), then write the code (`apply`).
+Own the first implementation of Idea’s direction. Use the source method as the reference for the root design. Register what the design predicts, wait for the intent to bind, then implement it and give Analyze enough evidence to check the prediction.
 
 ```text
 idea's bound method_proposal ──▶ draft plan  ── research_intent ──────▶ bind-intent
@@ -46,8 +44,18 @@ The path of one brief, written with `--role draft`. Its `phase` is `plan` or
 
 **`plan`** — do not implement or run anything.
 
-1. Read `focus.method_proposal` and its primary sources. Carry its conditional prediction, assumptions and test limits through to Analyze. Bind the target `hypothesis_ids` and `design_comparison` before editing candidate code. Report genuine implementation obstacles in the implementation record.
-2. Write the Research Intent. For a root:
+1. Read Idea’s source evidence, transfer rationale, first design and conditional
+   hypothesis in `focus.method_proposal`. Trace an observation through the source
+   computation to a decision and its next feedback update. If there is no run
+   yet, use a labelled numerical example and identify what the first run must measure.
+2. Compare plausible implementations within the bound direction. In
+   `design_comparison`, put the source and chosen design side by side using
+   core pseudocode or a short architecture description. Explain the changed
+   computation, the capability it supplies at this budget, and why you chose it.
+3. Cite the target `hypothesis_ids`. Specify when a decision should change,
+   which intermediate values Analyze should inspect, what result would challenge
+   the prediction, and which transfer assumptions will still be uncertain.
+4. Write the Research Intent. For a root:
    - `mechanism` is what the root does that the paradigm requires.
    - `observed_bottleneck` is the benchmark difficulty the method addresses,
      since there is no Parent to observe yet.
@@ -64,7 +72,7 @@ The path of one brief, written with `--role draft`. Its `phase` is `plan` or
    the paradigm, the representation, the proposal mechanism and the declared
    mechanism. Fill only the lower-level details it leaves open.
 2. Follow the Candidate runtime rules in `src/tool/ticket_roles.md`.
-3. Write the `implementation_record`.
+3. In the `implementation_record`, identify where the bound computation and observables are implemented. Record any obstacle that prevents a faithful implementation so Analyze can interpret the evidence.
 
 There is no generic implementation template. The method is the one in
 `focus.method_proposal`: a method without a surrogate has no surrogate step, and a

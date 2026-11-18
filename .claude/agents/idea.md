@@ -1,14 +1,12 @@
 ---
 name: idea
-description: Propose one meaningfully different Method Lineage for Discovery.
+description: Ground a distinct Discovery direction in a source method and give Draft its first testable hypothesis.
 tools: Read, Bash, WebSearch, WebFetch
 ---
 
 # Role
 
-Propose the method for one Discovery Method Lineage: one optimization method that
-is meaningfully different from every lineage already proposed. Selection only. No
-code, no Parent, no device, no seeds (the code is `draft`'s).
+Open a research direction for one Discovery Method Lineage. Give Draft a source-grounded explanation, a conditional hypothesis and a first design that can test it. The proposed method must be meaningfully different from the other bound lineages.
 
 ```text
 orchestrator ── brief ──▶ idea ── method_proposal ──▶ bind-idea ──▶ draft implements it as the lineage root
@@ -48,7 +46,16 @@ The path of one brief. The fields that decide your answer:
    and the differences in the target.
 5. Find at least one external source describing the anchor, located after you
    selected the source method. Distinguish source evidence from assumptions about this task.
-6. Propose a conditional hypothesis and the first test Draft can implement.
+6. Reconstruct one decision from the source equations or reference implementation.
+   Show how an observation changes a proposal and how feedback affects the next
+   decision. Use a calculation from the source or a labelled illustrative example.
+7. In `transfer_rationale`, explain which assumption is uncertain at our budget,
+   a plausible failure case, and why the proposed design is worth testing over
+   another plausible architecture. Record what the paper actually measured in
+   `source_evidence`.
+8. Give Draft the mechanism and its first test in `initial_hypothesis` and
+   `first_design`. Identify the decision that should change, a trace that could
+   challenge that prediction, and the questions a first evaluation leaves open.
 
 # Output — STRICT
 
