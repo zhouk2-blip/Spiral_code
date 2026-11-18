@@ -27,8 +27,7 @@ With a `continuation`:
 - Implement its `mechanism_change` as registered. The Child's mechanism is the
   declared `child_mechanism`, not the Parent's mechanism under a new name or with
   new numbers.
-- A `different_mechanism` intent may not repeat the Parent's
-  `mechanism_signature`.
+- Explain the actual computational distinction of a `different_mechanism` intent using the Parent and candidate designs.
 - Rely only on the `inherited_capabilities` the Parent code actually implements.
   A mechanism the Parent tested and refuted is not a capability.
 - `ticket.continuation_parent` keeps the Parent's recorded result.
@@ -93,34 +92,9 @@ An optional `method_change` names `scope` (`component` or `method_replacement`),
   it does not prove that untouched code is semantically unchanged. That is your
   obligation, and Analyze inspects the diff.
 
-## 5. Knowledge basis
+## 5. Hypothesis and design
 
-In a campaign joined to a knowledge tree (see `src/tool/shared_rules.md`, **Where
-to look**):
-
-1. `context.knowledge.cards` shows the tree nodes your ticket targets or its
-   position drew on: the mechanism, its best known recipe, and every insight and
-   counterexample with the conditions it held in. `context.knowledge.read`
-   searches or shows any other node at the round's pinned sequence.
-2. When an insight shapes your change, follow its support with
-   `context.knowledge.trace`. An insight is a summary; the experiment is the
-   evidence.
-3. Before you bind, when a card leaves you unsure whether your change repeats an
-   earlier one, ask `context.catalog.query` what was already run on this Parent
-   (`--parent NODE`), under which conditions, and what the tree does not hold
-   (`--not-in-tree`). Do not open the catalog whole.
-4. When neither settles the design, search the literature and adopt a method with
-   its source.
-
-Record what you adopt in the intent's `knowledge_basis`. A mechanism nobody has
-tried is still representable: cite the axis or family it varies, which is where
-its result will be recorded. A change with nothing in the tree to anchor it is
-not a research position, because Curate keeps local tuning, hardcoded constants
-and element or substructure filters out of the tree. A new mechanism needs no
-`catalog_selection`; Curate places it in the tree after its result.
-
-Without a knowledge tree, mechanism identity follows **Mechanism identity in
-plan** in `src/tool/ticket_roles.md`.
+Study the Parent source and registered evidence. Compare materially different designs as described in `src/tool/research_strategy.md`. Bind `hypothesis_ids` and `design_comparison` at plan time. The frozen question scopes the design. If it must change, return a scope-change obstacle.
 
 ## 6. Literature review
 
@@ -130,7 +104,7 @@ plan** in `src/tool/ticket_roles.md`.
 | Situation | Review |
 | --- | --- |
 | the ticket has `literature_basis`, or the intent introduces a model (`new_assets`) or a package (`new_dependencies`) | required, with its web source |
-| stagnation or a progress blocker is recorded, or the intent declares `method_change` | required, unless a `knowledge_basis` stands in for it |
+| stagnation or a progress blocker is recorded, or the intent declares `method_change` | required |
 | anything else | optional; a supplied review is still validated |
 
 Review primary papers and official model or code releases. The review records

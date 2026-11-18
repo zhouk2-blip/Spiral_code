@@ -52,6 +52,10 @@ similarity never creates an identity mapping.
 
 ## Incremental Curate and knowledge review
 
+This section documents pre-adoption catalog curation. In a hypothesis campaign,
+Curate synthesizes the registered hypotheses at round close and the catalog
+indexes the resulting experiments. [Current workflow](hypothesis-tree.md).
+
 A published catalog enables the new lifecycle. Without one, legacy campaign
 behavior remains available. Configuration is `config/research_settings.json`, optionally
 overridden by `policy/catalog/settings.json`. Defaults:
@@ -130,12 +134,9 @@ reapplying old Curate interpretations over a later semantic review.
 
 ## Querying the catalog on demand
 
-The catalog is the campaign's background experiment index. In a campaign joined
-to a knowledge tree no request carries a slice of it: research roles read the tree
-first, follow an insight's support to its experiment, and ask the catalog only for
-the full history, for experiments the tree does not hold, or to judge a repeated
-attempt. Two read-only commands serve that; neither takes the campaign lock or
-writes below `catalog/`.
+The catalog indexes sources, performance, execution evidence and reports. Use
+the hypothesis frontier to locate a question, then query its experiments by
+`--tree-node` or inspect their actual code Parent with `--parent`.
 
 ```bash
 python3 -B src/protocol/research_catalog.py --run-tag RUN_TAG query --parent NODE --text "batch selection"
@@ -146,9 +147,7 @@ python3 -B src/protocol/research_catalog.py --run-tag RUN_TAG locate NODE_ID
 `query` returns compact rows from one catalog version (`--version`, default the
 published one). `locate` reads the experiment's ledger record and lists its
 Research Intent, source, per-seed summaries, logs and trajectories, Analyze report
-and Curate decision; it needs no catalog. See
-[the knowledge tree](knowledge-tree.md#the-tree-first-the-catalog-on-demand) for
-the filters, the row fields and the labelled view.
+and related hypothesis IDs. [Campaign hypotheses and adoption](hypothesis-tree.md).
 
 ## Context preview and recovery
 

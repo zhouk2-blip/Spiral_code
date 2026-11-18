@@ -58,8 +58,7 @@ mechanism, that mechanism moves this observable, and that may move the score.
   remove, validate or combination. Signatures remain legacy aliases, not identity.
 - `parallel_rationale` explains deliberate overlap with an intent in
   `context.pending_intents`.
-- In a campaign joined to a knowledge tree, `knowledge_basis` names what the
-  change builds on (see `src/tool/shared_rules.md`).
+- Supply `hypothesis_ids` and `design_comparison` with source and candidate computations, alternative design, numerical basis, decision rationale and new capability. `activation_observables`, applicability and falsifier register the test before code is written.
 
 ## Plan, then apply
 
@@ -171,29 +170,9 @@ plan, register each in the intent's `preparation_inputs` with `load` (`full` or
 checkpoint unlabeled yourself; eligibility comes only from the trusted
 preparation record.
 
-## Mechanism identity in plan
+## Scientific scope in plan
 
-In a campaign joined to a knowledge tree, classification is neither yours nor the
-catalog's. Name the tree node or insight your change builds on in
-`knowledge_basis`; Curate decides where the result belongs after it is recorded,
-and no `catalog_selection` is needed. Before you bind, read the tree card you
-target, and when it leaves doubt ask the catalog whether this change was already
-run on this Parent (`context.catalog.query` with `--parent` and `--text` or
-`--mechanism`). A matching row is a prior attempt only if its conditions and
-profile match yours; say what differs in `revisit_rationale` or
-`parallel_rationale`.
-
-In a campaign without a knowledge tree the catalog also holds the identities.
-When the request has a catalog version, inspect its global family navigation and
-read the closest identities at catalog.detail_path. Bind an existing mechanism
-ID for reuse or a variant whenever its principle is unchanged. Declaring a new
-mechanism requires catalog_selection with catalog_version, nearest_mechanism_ids,
-nearest_family_ids, choice, reason, distinction and family_ids. Choices are reuse,
-variant, new_mechanism or new_family; variants describe their implementation
-difference and new families provide family_reason. Do not infer equivalence from
-wording, layer names or equal scores. Preserve the frozen ticket target, question,
-source evidence and conditions. A repair that preserves the method normally
-reuses its identity with an implementation variant.
+Use `src/tool/research_strategy.md`. A mechanism ID indexes code or a catalog contribution. A hypothesis ID identifies a conditional scientific claim. A new grounded hypothesis may enter without an earlier catalog classification. Preserve the frozen goal, approach, Parent and account revision. One scientific design can coordinate several interacting architectural changes. Later designs get separately planned tickets.
 
 ## Freeze rules
 

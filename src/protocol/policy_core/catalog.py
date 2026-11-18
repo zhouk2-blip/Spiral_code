@@ -360,6 +360,8 @@ class CatalogStore:
         for path, digest in manifest.items():
             if path.startswith('nodes/') and path.count('/') >= 2:
                 node_files.setdefault(path.split('/', 2)[1], {})[path] = digest
+        from .hypotheses import catalog_membership
+        hypothesis_ids = catalog_membership(snapshot['hypothesis_tree']) if 'hypothesis_tree' in snapshot else {}
         for nid, node in nodes.items():
             obs = observations.get(nid, {})
             intent = node['research_intent']
@@ -449,6 +451,7 @@ class CatalogStore:
             entries[nid] = {
                 'node_id': nid, 'parent_id': node.get('parent_id'), 'lineage_id': node['lineage_id'],
                 'stage': node['stage'], 'original_round': obs.get('round'),
+                **({'hypothesis_ids': sorted(hypothesis_ids.get(nid, []))} if 'hypothesis_tree' in snapshot else {}),
                 'recorded_at': obs.get('recorded_at', node.get('created_at')),
                 'source_hash': manifest[original], 'mechanism_ids': mids,
                 'evidence_revision': evidence_revision,

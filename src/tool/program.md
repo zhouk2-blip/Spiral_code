@@ -98,12 +98,6 @@ commitment; return a rejection to the same role under the same work id.
   `finalize`) and wait until `done_when`. A `seed` item names its `seeds` and
   their `receipts`; it is done when every receipt exists. A seed run continues in
   the background; until its receipts exist advance reports it under `waiting`.
-- `kind: agent` with `step: knowledge` (`role: curate`, `mode: node`): in a
-  campaign with a knowledge tree, curate one recorded research node into the
-  shared tree. It is issued as soon as the node's ticket is recorded, while other
-  slots still run, and holds no slot. Write the `knowledge_curation` to
-  `response_path`; a refusal comes back under the same `id` with `rejection`, and
-  a conflict with another writer names a fresh attempt in its paths.
 - `kind: slot` with `step: heldout`: run `commands` (one held-out seed of
   `node_id`) concurrently with the other held-out items. These come only at a
   closed round in Research in Depth, as described under Held-out evaluation.
@@ -154,10 +148,9 @@ for its Anchor selection over the frozen shortlist, applies the choice, the
 abstention or the fallback for an invalid answer, and opens the next window
 without advancing the round. Stages change only through their own gates.
 
-A work item for the Search Policy carries `payload_kind` and `mode`. With
-`mode: anchor_selection` it asks for an `anchor_decision`; without a mode it asks
-for the round's `search_policy` portfolio. Run the same `search_policy` subagent
-for both and hand it the request: the request says which decision is wanted.
+Dispatch the named Search Policy mode. `method_research` binds an account or
+its explicit reuse. `experiment_planning` binds the portfolio against that
+revision. `anchor_selection` returns an `anchor_decision` over the shortlist.
 
 A `human` result names its `gate`, the allowed `actions` and the `command` that
 applies one:
@@ -195,12 +188,11 @@ plan  ..  next --slot N  ..  slot_setup  ..  subagent  ..  slot_run --smoke
 
 `python3 src/protocol/graph_policy.py plan --run-tag RUN_TAG`
 
-The work plan is frozen and hashed. A catalog-enabled run first resolves every
-due historical review (`curate` requests in `historical_review` mode, one bounded
-request at a time): applying an answer asks for the next due request at once, so
-nothing is planned between two of them. In Research in Depth it then dispatches `search_policy`. If its decision file is missing the
-command exits 3 and names the request and response paths. Run the subagent, write
-its JSON to the named response path, and re-run.
+The work plan is frozen and hashed. Research in Depth asks Search Policy for
+method research and then experiment planning. If an answer is missing, the
+command exits 3 with its request and response paths. Resume the same command
+after the role answers. Legacy catalog review requests can still be resolved
+before adoption.
 
 ### 2. Claim a slot
 
@@ -394,32 +386,7 @@ current Curate report while retaining the round's catalog pin. Research-in-Depth
 batch close dispatches Curate but asks for no Anchor selection. The close result reports
 any pending historical review; a subsequent plan resumes it before new work.
 
-A campaign with a knowledge tree (`runs/RUN_TAG/policy/knowledge/settings.json`)
-dispatches no round-level Curate and no historical review. Each recorded research
-node was already curated into the tree in node mode, and the round closes only
-after all of them were; its report is assembled from their campaign findings. The
-catalog remains the campaign's background experiment index: it is still built at
-the close, from Analyze and the ledger, and reads only sources modified since the
-last build. Each plan pins the tree sequence it read beside the catalog version.
-
-In such a campaign knowledge is looked up in one order. A research role reads the
-knowledge tree first (`context.knowledge`): mechanisms, insights and
-counterexamples, classified and kept current by Curate. It follows an insight's
-support to the experiment itself, and only for the full history, for experiments
-the tree does not hold, or to judge a repeated attempt does it query the catalog.
-No request carries a slice of the catalog; `context.catalog` names its pinned
-version and its two read-only commands:
-
-```bash
-# What was tried, where and under which conditions: compact rows, nothing loaded whole.
-python3 src/protocol/research_catalog.py --run-tag RUN_TAG query [--version V] [--parent NODE] \
-    [--tree-node ID | --not-in-tree] [--mechanism REF] [--text "words"] [--rounds A-B] [--result R]
-# One experiment's Research Intent, source, per-seed results, Analyze report and logs.
-python3 src/protocol/research_catalog.py --run-tag RUN_TAG locate NODE_ID
-```
-
-You do not run these for a subagent or paste their output into a request. Each
-role's request names the commands, and the role runs them when it needs them.
+Campaign initialization creates a hypothesis root. Binding Idea adds the direction and passes its source account to Draft. Bind each detailed design before implementation. After the prescribed panel, Analyze contributes experiment evidence and round Curate synthesizes affected hypotheses and their ancestors. In Research in Depth, dispatch `method_research` and then `experiment_planning` to Search Policy. The second request cites the persisted method account. Anchor selection remains a separate boundary request. See `docs/hypothesis-tree.md` for replay, adoption and the evidence index.
 
 Research in Depth uses exploration windows of at most 20 registered improve/ablation
 nodes across all descendants. **Round capacity:** each ordinary round must fill

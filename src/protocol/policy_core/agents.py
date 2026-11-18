@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from . import anonymity, literature
+from . import anonymity, hypotheses, literature
 from .catalog import LAYERS, check_search_source
 from .campaign import validate_anchor_decision
 from .exploration import check_end_decision
@@ -102,7 +102,8 @@ CURATE_MODES = {'historical_review': 'catalog_review', 'node': 'knowledge_curati
 #: separate decisions under separate contracts: a portfolio never moves the
 #: Anchor, and an Anchor selection never plans an experiment.
 ANCHOR_SELECTION = 'anchor_selection'
-SEARCH_POLICY_MODES = {ANCHOR_SELECTION: 'anchor_decision'}
+SEARCH_POLICY_MODES = {ANCHOR_SELECTION: 'anchor_decision', 'method_research': 'method_research',
+                       'experiment_planning': 'search_policy'}
 
 
 def payload_kind(role: str, context: Mapping[str, Any]) -> str:
@@ -159,6 +160,10 @@ def validate(
     payload = validate_payload(kind, dict(decision), label=f"{role} decision")
     if sources_root is not None:
         _check_cited_sources(kind, payload, sources_root)
+    if context.get('hypotheses'):
+        _check_hypothesis_contract(role, kind, payload, context)
+    if kind == 'method_research':
+        return payload
     if kind == 'knowledge_curation':
         _check_knowledge_curation(payload, context)
         return payload
@@ -180,6 +185,45 @@ def validate(
     if checker is not None:
         checker(payload, context)
     return payload
+
+
+def _check_hypothesis_contract(role, kind, payload, context):
+    tree = context['hypotheses']
+    if kind == 'method_proposal':
+        hypotheses.require_keys(payload, ('references', 'initial_hypothesis', 'source_evidence',
+                                          'transfer_rationale', 'first_design'), 'Idea')
+        if not any(s.get('url') and s['kind'] in ('paper', 'repository', 'documentation')
+                   for s in payload['references']):
+            raise AgentContractError('Idea needs a traceable primary reference')
+    elif kind == 'research_intent' and not context.get('recovery_intent'):
+        if 'knowledge_basis' in payload or 'catalog_selection' in payload:
+            raise AgentContractError('register hypothesis IDs and evidence in the scientific design')
+        hypotheses.require_keys(payload, ('hypothesis_ids', 'design_comparison'), 'design')
+        if set(payload['used_evidence_node_ids']) - _known_nodes(context):
+            raise AgentContractError('design cites unknown experiment evidence')
+    elif kind == 'method_research':
+        if 'account' in payload:
+            if not payload['account']['claims'] and len(tree['frontier']) == 1:
+                raise AgentContractError('initial method research needs a candidate hypothesis')
+        elif tree.get('review_due') or payload['reuse_revision'] != tree.get('account_revision'):
+            raise AgentContractError('method review requires a substantive account')
+    elif kind == 'search_policy' and context.get('mode') == 'experiment_planning':
+        if payload.get('method_account_revision') != tree['account_revision']:
+            raise AgentContractError('portfolio must cite the bound method-account revision')
+        for position in payload['portfolio']:
+            if 'knowledge_basis' in position:
+                raise AgentContractError('portfolio positions use hypothesis IDs and source evidence')
+            hypotheses.require_keys(position, ('question', 'rationale', 'hypothesis_ids', 'parent_capabilities',
+                                               'outcome_decisions', 'goal_id', 'approach_id'), 'experiment planning')
+            ids = position['hypothesis_ids']
+            if len(set(ids)) != len(ids) or set(ids) - tree['frontier'].keys():
+                raise AgentContractError('portfolio cites duplicate or unknown hypothesis targets')
+            if not set(ids) & set(tree['targets']) or 'root' in ids:
+                raise AgentContractError('portfolio must address its selected method')
+    elif kind == 'curate_report':
+        hypotheses.validate_summaries(payload, context)
+        if payload.get('cluster_updates') or payload.get('catalog_review'):
+            raise AgentContractError('record scientific syntheses in hypothesis_summaries')
 
 
 def context_for(role: str, **fields: Any) -> dict[str, Any]:
@@ -317,7 +361,8 @@ def _check_intent(payload: Mapping[str, Any], context: Mapping[str, Any]) -> Non
         )
     change = (context.get('continuation') or {}).get('mechanism_change') or {}
     inherited = str((context.get('parent_intent') or {}).get('mechanism_signature') or '')
-    if change.get('relation') == 'different_mechanism' and _words(inherited) and _words(inherited) == _words(signature):
+    if (not context.get('hypotheses') and change.get('relation') == 'different_mechanism'
+            and _words(inherited) and _words(inherited) == _words(signature)):
         raise AgentContractError(
             "the frozen continuation registers a different mechanism, but this intent repeats its Parent's "
             "mechanism_signature; implement the registered mechanism or return a plan obstacle"
@@ -391,6 +436,13 @@ def _check_layer_scope(
 
 
 def _check_analysis(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:
+    targets = context.get('hypothesis_targets')
+    if targets is not None:
+        ids = [row['hypothesis_id'] for row in payload.get('hypothesis_implications', [])]
+        known = context.get('known_hypotheses') or (context.get('hypotheses') or {}).get('frontier', {})
+        if (len(ids) != len(set(ids)) or set(targets) - set(ids)
+                or set(ids) - set(known) or 'root' in ids):
+            raise AgentContractError('Analyze must assess each registered hypothesis once')
     failure = payload.get('execution_failure')
     if failure:
         if not failure['mechanism_executed'] and payload['mechanism_result'] != 'inconclusive':
@@ -508,7 +560,7 @@ def _check_curate(payload: Mapping[str, Any], context: Mapping[str, Any]) -> Non
         )
     offered = {str(item["node_id"]) for item in (context.get("new_observations") or [])}
     managed = bool((context.get('catalog') or {}).get('version'))
-    if not managed and 'cluster_updates' not in payload:
+    if not context.get('hypotheses') and not managed and 'cluster_updates' not in payload:
         raise AgentContractError('without a catalog, Mechanism Clusters remain the knowledge record; return cluster_updates')
     interpreted = {str(item['node_id']) for item in (context.get('new_observations') or []) if item.get('analysis_interpreted')}
     replaced = sorted(set(review.get('interpretations') or {}) & interpreted)
@@ -517,7 +569,7 @@ def _check_curate(payload: Mapping[str, Any], context: Mapping[str, Any]) -> Non
                                  'claim through catalog_review.revisions with the evidence and reason')
     if {revision['node_id'] for revision in review.get('revisions', [])} - (_known_nodes(context) | offered):
         raise AgentContractError('Curate revises unknown nodes')
-    if offered and managed:
+    if offered and managed and not context.get('hypotheses'):
         receipts = (review.get('coverage') or {}).get('nodes', {})
         if offered - set(receipts):
             raise AgentContractError('catalog-enabled Curate must record processing coverage for every new node')

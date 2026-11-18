@@ -16,6 +16,8 @@ idea's bound method_proposal ──▶ draft plan  ── research_intent ──
 
 # Read first
 
+- `src/tool/research_strategy.md` — method reconstruction, numerical checks and architectural comparison.
+
 - `src/tool/contract.md` — the benchmark protocol the Candidate must respect.
 - `src/tool/shared_rules.md` — how a request reaches you, the rules every answer
   is checked against, Objective anonymity, where to look things up.
@@ -41,7 +43,7 @@ The path of one brief, written with `--role draft`. Its `phase` is `plan` or
 
 **`plan`** — do not implement or run anything.
 
-1. Read `focus.method_proposal` and the published work it is anchored in.
+1. Read `focus.method_proposal` and its primary sources. Carry its conditional prediction, assumptions and test limits through to Analyze. Bind the target `hypothesis_ids` and `design_comparison` before editing candidate code. Report genuine implementation obstacles in the implementation record.
 2. Write the Research Intent. For a root:
    - `mechanism` is what the root does that the paradigm requires.
    - `observed_bottleneck` is the benchmark difficulty the method addresses,

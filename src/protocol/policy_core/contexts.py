@@ -54,6 +54,7 @@ def focused_node(node: Mapping[str, Any]) -> dict[str, Any]:
             'finding': excerpt((activation.get('finding_summary') or {}).get('headline')
                                if isinstance(activation.get('finding_summary'), Mapping)
                                else activation.get('finding_summary'), 400),
+            'hypothesis_implications': excerpt(activation.get('hypothesis_implications', []), 400),
             'detail_note': 'Compact: read the indexed node for intent, measurements and chemistry.'}
 
 
@@ -80,7 +81,7 @@ def node_summary(node: Mapping[str, Any], limit: int = 800) -> dict[str, Any]:
     summary['research_intent']['observable_count'] = len(intent.get('activation_observables', []))
     activation = node.get('activation_evidence') or {}
     summary['activation_evidence'] = excerpt({k: activation[k] for k in ('finding_summary',
-        'falsifier_status') if k in activation}, limit)
+        'falsifier_status', 'hypothesis_implications') if k in activation}, limit)
     # What Analyze measured, beside the Parent's value, for every registered observable.
     summary['activation_evidence']['observable_measurements'] = [excerpt({k: m[k] for k in (
         'name', 'observed_direction', 'value', 'parent_value') if k in m}, 400)
@@ -169,13 +170,14 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
     # The Search Policy's Anchor selection judges a frozen shortlist. It reads
     # that shortlist's candidates, not the planning state its portfolio reads.
     asked = 'anchor_selection' if raw.get('mode') == 'anchor_selection' and role == 'search_policy' else role
-    from . import catalog_query, knowledge_campaign
+    from . import catalog_query, hypotheses, knowledge_campaign
     # A campaign joined to a knowledge tree reads the tree first: mechanisms,
     # insights and counterexamples are Curate's, kept there. The catalog stays the
     # background experiment index and is queried on demand, so the request names
     # how to ask it instead of carrying a slice of it. Curate's own catalog review
     # is the one reader that still works inside the catalog.
-    tree_first = knowledge_campaign.enabled(policy) and role != 'curate'
+    hypothesis_mode = 'hypothesis_tree' in snapshot
+    tree_first = hypothesis_mode or (knowledge_campaign.enabled(policy) and role != 'curate')
     focused = bool(ticket.get('single_phase')) and role in BRIEF_ROLES
     related_limit = FOCUSED_RELATED if focused else config['context_related_nodes']
     # Planning keeps its breadth but reads history compactly; full records stay indexed.
@@ -415,6 +417,26 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
             'max_goal_dependency_depth')}
     if role in anonymity.DESIGN_ROLES and anonymity.enabled(policy):
         _withhold_raw_stores(context, policy, snapshot, version)
+    if hypothesis_mode:
+        if role == 'curate' and snapshot['stage'] != 'confirmation':
+            context['round_experiments'] = {}
+            for tid, task in snapshot.get('tickets', {}).items():
+                receipt_path = policy / 'recordings' / (tid + '.json')
+                receipt = read_json(receipt_path, {})
+                if receipt.get('outcome'):
+                    context['round_experiments'][tid] = {
+                        'node_id': task.get('node_id'), 'kind': task['kind'], 'receipt': str(receipt_path),
+                        'hypothesis_implications': (receipt.get('analysis') or {}).get('hypothesis_implications', [])}
+        for observation in context.get('new_observations', []):
+            activation = (nodes.get(observation['node_id'], {}).get('activation_evidence') or {})
+            observation['hypothesis_implications'] = activation.get('hypothesis_implications', [])
+        context['hypotheses'] = hypotheses.context(policy, snapshot, ticket, lineage_id, role)
+        if role == 'analyze' and snapshot['stage'] != 'confirmation':
+            context['hypothesis_targets'] = hypotheses.targets(snapshot, ticket)
+        context['catalog'].update(role='Index of implemented experiments and their evidence.',
+            when_to_query='Trace source versions, registered designs and measurements. Use --tree-node for a hypothesis.')
+        context['evidence_index']['when_to_read'] = 'Trace cited experiments using catalog.locate.'
+        return context
     tree_view = knowledge_campaign.reader_context(policy, snapshot, ticket, asked, (release or {}).get('entries', {}))
     if tree_view is not None:
         context['knowledge'] = tree_view
@@ -428,7 +450,7 @@ APPLY_KEYS = ('role', 'bound_intent', 'parent_intent', 'evidence_index', 'evalua
               'comparison_parent_id', 'continuation', 'literature_basis', 'search_policy_review',
               'recovery_intent', 'recovery_repair', 'inherited_literature', 'parent_changes', 'new_assets',
               'new_dependencies', 'lineage_asset_uses', 'cached_assets', 'require_literature_review',
-              'allow_method_replacement', 'knowledge', 'knowledge_basis')
+              'allow_method_replacement', 'knowledge', 'knowledge_basis', 'hypotheses')
 
 
 def apply_context(context: Mapping[str, Any]) -> dict[str, Any]:
@@ -440,7 +462,7 @@ def apply_context(context: Mapping[str, Any]) -> dict[str, Any]:
     nodes = (context.get('evidence_view') or {}).get('nodes', {})
     result['evidence_view'] = {'scope': 'apply', 'nodes': {nid: copy.deepcopy(node) for nid, node in nodes.items()
                                                           if nid in direct}, 'clusters': {}}
-    result['catalog'] = {key: (context.get('catalog') or {})[key] for key in ('version', 'detail_path')
+    result['catalog'] = {key: (context.get('catalog') or {})[key] for key in ('version', 'detail_path', 'query', 'locate')
                          if key in (context.get('catalog') or {})}
     result['history_note'] = ('Planning history, questions and research state are indexed in evidence_index; '
                               'read a referenced record when the implementation needs it.')

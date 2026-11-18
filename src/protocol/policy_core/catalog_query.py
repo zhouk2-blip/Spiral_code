@@ -89,6 +89,9 @@ def tree_positions(policy: Path, entries: Mapping[str, Any]) -> dict[str, dict[s
     active insights that name it as support. An experiment is held by the tree
     only when an insight cites it; sitting under a node is not being recorded.
     """
+    if 'hypothesis_tree' in read_json(Path(policy) / 'snapshot.json', {}):
+        return {nid: {'nodes': entry['hypothesis_ids'], 'insights': []}
+                for nid, entry in entries.items() if entry.get('hypothesis_ids')}
     if not knowledge_campaign.enabled(policy):
         return None
     state = knowledge_campaign.tree(policy).view()
@@ -134,7 +137,10 @@ def _row(release: Mapping[str, Any], entry: Mapping[str, Any],
         'finding': excerpt(finding.get('headline') if isinstance(finding, Mapping) else finding, 260),
         'gaps': list(entry.get('gaps') or []),
     }
-    if positions is not None:
+    if 'hypothesis_ids' in entry:
+        row['hypothesis_ids'] = entry['hypothesis_ids']
+        row['in_tree'] = bool(row['hypothesis_ids'])
+    elif positions is not None:
         position = positions.get(entry['node_id']) or {}
         row['knowledge_nodes'] = position.get('nodes', [])
         row['insights'] = position.get('insights', [])
@@ -179,7 +185,13 @@ def query(policy: Path, *, version: str | None = None, nodes: Iterable[str] = ()
     if tree_node or not_in_tree:
         if positions is None:
             raise ProtocolError('--tree-node and --not-in-tree need a campaign joined to a knowledge tree')
-    if tree_node:
+    hypotheses = read_json(policy / 'snapshot.json', {}).get('hypothesis_tree')
+    if tree_node and hypotheses:
+        from .hypotheses import ancestors
+        if tree_node not in hypotheses['nodes']:
+            raise ProtocolError('unknown hypothesis id')
+        under = {i for i in hypotheses['nodes'] if tree_node in ancestors(hypotheses['nodes'], i)}
+    elif tree_node:
         state = knowledge_campaign.tree(policy).view()
         ident = kt.resolve(state, knowledge_campaign.aliases(policy).get(tree_node, tree_node))
         if ident not in state['nodes']:
@@ -210,7 +222,7 @@ def query(policy: Path, *, version: str | None = None, nodes: Iterable[str] = ()
                 continue
         if under is not None and not under.intersection(held):
             continue
-        if not_in_tree and position.get('insights'):
+        if not_in_tree and (held if hypotheses else position.get('insights')):
             continue
         overlap = len(words & _searchable(release, entry)) if words else 0
         if words and not overlap:
@@ -255,18 +267,36 @@ def locate(policy: Path, node_id: str) -> dict[str, Any]:
 
     seeds = []
     for seed in search:
-        seed_dir = directory / f'seed-{seed}'
+        replica = read_json(policy / 'replicas' / node_id / f'seed-{seed}.json', {})
+        seed_dir = run / replica['artifact_ref'] if replica.get('artifact_ref') else directory / f'seed-{seed}'
+        if (not seed_dir.resolve().is_relative_to(directory.resolve())
+                or seed_dir.name != f'seed-{seed}'):
+            raise ProtocolError('accepted seed artifact reference differs from its node or seed')
         if seed_dir.is_dir():
             seeds.append({'seed': seed, 'summary': existing(seed_dir / 'summary.json'),
                           'log': existing(seed_dir / 'run.log'),
                           'trajectories': [str(path) for path in sorted((seed_dir / 'trajectories').glob('*.jsonl'))],
                           'replica': existing(policy / 'replicas' / node_id / f'seed-{seed}.json')})
-    curation = next((path for path in sorted((policy / 'knowledge' / 'curate').glob('*.json'))
-                     if (read_json(path) or {}).get('node_id') == node_id), None)
+    curation = None
+    if 'hypothesis_tree' not in snapshot:
+        curation = next((path for path in sorted((policy / 'knowledge' / 'curate').glob('*.json'))
+                         if (read_json(path) or {}).get('node_id') == node_id), None)
     parent_id = node.get('parent_id')
+    ids = set(intent.get('hypothesis_ids', []))
+    attempts = {}
+    for ident, row in (snapshot.get('hypothesis_tree') or {}).get('nodes', {}).items():
+        if node_id in row.get('historical_node_ids', []):
+            ids.add(ident)
+        for design_id, edge in row['experiments'].items():
+            for tid, attempt in edge.get('attempts', {}).items():
+                if attempt['node_id'] == node_id:
+                    ids.add(ident)
+                    attempts[tid] = {**attempt, 'design_id': design_id,
+                                     'receipt': existing(policy / 'recordings' / (tid + '.json'))}
     return {
         'campaign': run.name, 'node_id': node_id, 'parent_id': parent_id,
         'lineage_id': node.get('lineage_id'), 'stage': node.get('stage'), 'role': node.get('role'),
+        'hypothesis_ids': sorted(ids), 'attempts': attempts,
         'intent': excerpt({key: intent[key] for key in ('mechanism', 'mechanism_signature', 'implementation_change',
                                                         'observed_bottleneck', 'falsifier') if key in intent}, 600),
         'result': {'mechanism_result': node.get('mechanism_result'), 'execution_status': node.get('execution_status'),
@@ -310,7 +340,13 @@ def labelled(result: Any, policy: Path) -> Any:
                 relative = Path(paths[key]).resolve().relative_to(run.resolve())
                 paths[key] = str(run / anonymity.file_view(run, str(relative), mapping))
         seeds = [{**seed, 'replica': None} for seed in result.get('seeds', [])]
-        result = {**result, 'paths': paths, 'seeds': seeds}
+        attempts = {}
+        for tid, attempt in result.get('attempts', {}).items():
+            attempts[tid] = dict(attempt)
+            if attempt.get('receipt'):
+                relative = Path(attempt['receipt']).resolve().relative_to(run.resolve())
+                attempts[tid]['receipt'] = str(run / anonymity.file_view(run, str(relative), mapping))
+        result = {**result, 'paths': paths, 'seeds': seeds, 'attempts': attempts}
     return anonymity.present(result, run, mapping)
 
 

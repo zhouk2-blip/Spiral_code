@@ -22,13 +22,13 @@ from src.protocol.policy_core import (
     read_json,
     write_json,
 )
-from tests import fixtures
+from tests import fixtures, hypothesis_fixtures as science
 
 
 class EndToEndCampaignTest(unittest.TestCase):
     maxDiff = None
 
-    def setUp(self) -> None:
+    def setUp(self, *, historical_contracts=True) -> None:
         self._handle = tempfile.TemporaryDirectory(prefix="haco-campaign-")
         self.addCleanup(self._handle.cleanup)
         self.repo = Path(self._handle.name)
@@ -36,6 +36,12 @@ class EndToEndCampaignTest(unittest.TestCase):
         settings = self.repo / "settings.json"
         settings.write_text(json.dumps(fixtures.settings(run_tag="campaign")))
         graph_policy.init_command(self.paths, settings)
+        self.historical_contracts = historical_contracts
+        if historical_contracts:
+            # Replay the pre-adoption wire contracts used by the legacy campaign tests.
+            snapshot = read_json(self.paths.snapshot)
+            del snapshot['hypothesis_tree']
+            write_json(self.paths.snapshot, snapshot)
         self.sources: dict[str, bytes] = {}
         self.serial = 0
 
@@ -125,6 +131,7 @@ class EndToEndCampaignTest(unittest.TestCase):
         if ticket["kind"] == "draft":
             proposal = self.repo / "idea.json"
             write_json(proposal, {
+                **({} if self.historical_contracts else science.idea(lineage)),
                 "method_name": f"latent-method-{self.serial}",
                 "method_thesis": "a distinct generative paradigm for sample-efficient search",
                 "method_tags": {"paradigm": "bayesian-optimization", "representation": "selfies",
@@ -135,7 +142,7 @@ class EndToEndCampaignTest(unittest.TestCase):
         if ticket["kind"] in graph_policy.INTENT_ROLE:
             intent_path = self.repo / "intent.json"
             intent = fixtures.intent(observables=observables, batch_size=batch)
-            if ticket.get('catalog_version'):
+            if self.historical_contracts and ticket.get('catalog_version'):
                 from src.protocol.policy_core import catalog, catalog_maintenance
                 release = catalog.CatalogStore(self.paths.root).load(ticket['catalog_version'])
                 families = sorted(catalog_maintenance.active(release['families']))
@@ -148,6 +155,12 @@ class EndToEndCampaignTest(unittest.TestCase):
                     'reason':'Synthetic test identity admission; no scientific equivalence claim.',
                     'distinction':'Independent fixture intervention with explicit identity.',
                     'family_reason':'Empty fixture catalog requires an initial grouping.'}
+            if not self.historical_contracts:
+                ids = ticket.get('hypothesis_ids') or ['h-' + lineage]
+                intent.update(science.design(ids))
+                if ticket.get('continuation'):
+                    intent['continuation'] = ticket['continuation']
+                    intent['design_comparison']['candidate_computation'] = ticket['continuation']['change']
             write_json(intent_path, intent)
             graph_policy.bind_intent_command(self.paths, ticket["ticket_id"], intent_path)
             ticket = read_json(self.paths.slots / f"slot-{slot}.ticket.json")["ticket"]
@@ -175,12 +188,9 @@ class EndToEndCampaignTest(unittest.TestCase):
         self.publish(node_id, source, summaries)
         analysis_report = fixtures.analysis(node_id, observables=observables)
         if ticket.get('catalog_version') and ticket['kind'] in graph_policy.INTENT_ROLE:
-            analysis_report['evidence_interpretation'] = {
-                'claims': {layer: {'status': 'undetermined', 'prediction': 'Fixture prediction.',
-                    'observed': 'Synthetic fixture output; no scientific conclusion.', 'baseline_type': 'code_parent',
-                    'sources': [f'policy/nodes/{node_id}.json'], 'reason': 'Exercise the protocol only.'}
-                    for layer in ('execution', 'direct_behavior', 'downstream_behavior', 'score', 'contribution')},
-                'falsifier_layers': ['direct_behavior'], 'interpretation_status': 'needs_review'}
+            analysis_report['evidence_interpretation'] = science.layered_evidence(node_id)
+        if not self.historical_contracts and ticket['stage'] != 'confirmation':
+            analysis_report.update(science.implications(intent['hypothesis_ids']))
         result = execution.completed_result(
             ticket, source=source, dependency_lock=b"lock", research_intent=intent,
             replicas=[execution.replica_from_summary(

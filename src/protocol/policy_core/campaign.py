@@ -1183,9 +1183,11 @@ def _depth_tickets(
         for key in ('goal_id', 'approach_id', 'question', 'rationale', 'mechanism_ids',
                     'source_node_ids', 'conditions', 'catalog_version', 'combination',
                     'intervention_direction', 'parallel_rationale', 'literature_basis', 'knowledge_basis',
-                    'continuation', 'ablation_basis'):
+                    'continuation', 'ablation_basis', 'hypothesis_ids', 'parent_capabilities', 'outcome_decisions'):
             if key in position:
                 ticket[key] = copy.deepcopy(position[key])
+        if policy.get('method_account_revision'):
+            ticket['method_account_revision'] = policy['method_account_revision']
         if position.get('continuation') and node is not None:
             # The Parent's result as planned on, so the Child keeps its original conclusion.
             ticket['continuation_parent'] = exploration.parent_record(node)

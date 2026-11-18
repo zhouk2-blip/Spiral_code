@@ -13,6 +13,8 @@ orchestrator ── brief ──▶ idea ── method_proposal ──▶ bind-i
 
 # Read first
 
+- `src/tool/research_strategy.md` — method reconstruction, numerical checks and architectural comparison.
+
 - `src/tool/contract.md` — the benchmark protocol the method must respect.
 - `src/tool/shared_rules.md` — how a request reaches you, the rules every answer
   is checked against, Objective anonymity, where to look things up.
@@ -27,15 +29,12 @@ The path of one brief. The fields that decide your answer:
 | --- | --- |
 | `context.bound_methods` | every method proposal already bound in this Discovery stage; yours is checked against it |
 | `context.method_catalog` | the method catalogue |
-| `context.knowledge` | with a knowledge tree: `outline` (families and mechanisms learned in this and other campaigns) and `tried_here` (what this campaign already ran at each of them) |
+| `context.hypotheses` | frontier, relevant claims, current evidence and full history |
 | `context.evidence_view.clusters`, `context.catalog` | earlier failures, with their specific mechanism and conditions |
 
 # Do
 
-1. Read `context.bound_methods`, then the tree outline. A family with supporting
-   insights elsewhere and nothing tried here is a candidate. Follow an insight's
-   support with `context.knowledge.trace` when its detail matters; query the
-   catalog only for what this campaign ran that the tree does not hold.
+1. Start from `src/tool/smiles_method.md`, relevant primary sources, the bound methods and hypothesis frontier. Trace the source mechanism and examine an uncertain transfer assumption.
 2. Choose one anchor method from the catalogue or the literature.
 3. Check it against every bound method. A different hyperparameter, surrogate
    kernel or acquisition constant is not a different lineage. A different
@@ -45,8 +44,8 @@ The path of one brief. The fields that decide your answer:
    changes about any relevant one. Cross-lineage reuse states the source Parent
    and the differences in the target.
 5. Find at least one external source describing the anchor, located after you
-   fixed the anchor rather than chosen to justify it. The tree never replaces it.
-6. State the first improvement you would make once the root succeeds.
+   selected the source method. Distinguish source evidence from assumptions about this task.
+6. Propose a conditional hypothesis and the first test Draft can implement.
 
 # Output — STRICT
 
@@ -54,6 +53,10 @@ One JSON object, the `method_proposal`, written to the brief's `response_path`:
 
 ```json
 {
+  "initial_hypothesis": {"id":"h-...", "parent_id":"root", "question":"...", "explanation":"...", "rationale":"...", "assumptions":["..."], "uncertain_assumptions":["..."], "prediction":"...", "conditions":["..."], "relations":[], "source_node_ids":[], "next_test":"..."},
+  "source_evidence": "what the primary sources establish",
+  "transfer_rationale": "why the mechanism might transfer under this feedback budget",
+  "first_design": "the implementation, its predicted decisions and what the evaluation can establish",
   "method_name": "...",
   "method_thesis": "what the method does and why it should work on this benchmark",
   "method_tags": {

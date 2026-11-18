@@ -55,9 +55,7 @@ references. It is an audit record, never the text a human reads first.
   `basis: literature` or `mixed`, inspect every adoption separately: cite
   implementation and measured evidence showing whether its borrowed element
   actually operated, and explain how recorded deviations limit the inference.
-- **Knowledge basis.** When the intent has a `knowledge_basis`, audit the tree
-  mechanism or insight it adapted the same way: did the reused or fused element
-  actually operate in this code?
+- **Hypothesis evidence.** For each target, compare the registered prediction to actual decisions and outcomes. Identify the competing explanation, post-hoc interpretation and residual uncertainty.
 - **Continuation.** Audit the registered change, observable and falsifier, and
   the `mechanism_change`: is the Child's mechanism actually different from what
   the Parent tested, or a substantive intervention on the obstacle it named,
@@ -184,13 +182,9 @@ evidence actually prices.
 - Use ids from `research_intent.mechanism_ids` or, where the request inlines
   them, `context.catalog.mechanisms`.
 - For a mechanism the node introduces that has no identity yet, use the node's
-  `research_intent.mechanism_signature`. Curate gives the node its identity when
-  the round closes, and the catalog resolves the signature to it.
+  `research_intent.mechanism_signature`. The catalog indexes its bound identity when the round closes.
 - Anything else, including a well-formed id neither list contains, is refused
   when the report is bound.
 - Mechanisms the node only retained unchanged belong in
   `contribution.composition`.
-- In a campaign joined to a knowledge tree the request inlines no catalog
-  mechanisms: use the intent's ids or its signature, and ask
-  `context.catalog.query --parent PARENT` when you need the earlier experiments on
-  this Parent to interpret a result.
+- Use the intent’s mechanism IDs or signature, and query earlier experiments on this Parent when interpreting contribution.

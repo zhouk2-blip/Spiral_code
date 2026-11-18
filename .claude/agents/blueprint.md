@@ -40,6 +40,8 @@ The path of one brief, written with `--role blueprint`.
 
 # Do
 
+Use the selected node’s hypothesis path, conditions and conclusions when decomposing its actual computation into Finetune Layers. The human selection fixes the node.
+
 1. Trace the method end to end: what enters, what leaves, and every functional
    stage in between.
 2. Group those stages into Layers worth refining separately. A Layer is a

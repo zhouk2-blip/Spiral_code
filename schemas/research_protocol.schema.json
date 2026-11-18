@@ -647,6 +647,20 @@
         },
         "catalog_selection": {
           "$ref": "#/$defs/catalog_selection"
+        },
+        "hypothesis_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^h-[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$"
+          },
+          "minItems": 1
+        },
+        "proposed_hypothesis": {
+          "$ref": "#/$defs/hypothesis_claim"
+        },
+        "design_comparison": {
+          "$ref": "#/$defs/design_comparison"
         }
       }
     },
@@ -1175,6 +1189,43 @@
         },
         "evidence_interpretation": {
           "$ref": "#/$defs/evidence_interpretation"
+        },
+        "hypothesis_implications": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "hypothesis_id": {
+                "type": "string",
+                "pattern": "^h-[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$"
+              },
+              "prediction_comparison": {
+                "type": "string",
+                "minLength": 1
+              },
+              "alternative_explanation": {
+                "type": "string",
+                "minLength": 1
+              },
+              "post_hoc": {
+                "type": "string",
+                "minLength": 1
+              },
+              "uncertainty": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "hypothesis_id",
+              "prediction_comparison",
+              "alternative_explanation",
+              "post_hoc",
+              "uncertainty"
+            ]
+          },
+          "minItems": 1
         }
       }
     },
@@ -1265,6 +1316,21 @@
               }
             }
           }
+        },
+        "initial_hypothesis": {
+          "$ref": "#/$defs/hypothesis_claim"
+        },
+        "source_evidence": {
+          "type": "string",
+          "minLength": 1
+        },
+        "transfer_rationale": {
+          "type": "string",
+          "minLength": 1
+        },
+        "first_design": {
+          "type": "string",
+          "minLength": 1
         }
       }
     },
@@ -2039,6 +2105,48 @@
         },
         "catalog_review": {
           "type": "object"
+        },
+        "hypothesis_summaries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hypothesis_assessment"
+          },
+          "minItems": 0
+        },
+        "method_review_reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "strategy_proposal": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "principle": {
+              "type": "string",
+              "minLength": 1
+            },
+            "scope": {
+              "type": "string",
+              "minLength": 1
+            },
+            "uncertainty": {
+              "type": "string",
+              "minLength": 1
+            },
+            "source_node_ids": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/node_id"
+              },
+              "minItems": 1
+            }
+          },
+          "required": [
+            "principle",
+            "scope",
+            "uncertainty",
+            "source_node_ids"
+          ]
         }
       }
     },
@@ -2461,6 +2569,22 @@
                     "minLength": 1
                   }
                 }
+              },
+              "hypothesis_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^h-[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$"
+                },
+                "minItems": 1
+              },
+              "parent_capabilities": {
+                "type": "string",
+                "minLength": 1
+              },
+              "outcome_decisions": {
+                "type": "string",
+                "minLength": 1
               }
             }
           }
@@ -2480,6 +2604,10 @@
         },
         "research_updates": {
           "$ref": "#/$defs/research_updates"
+        },
+        "method_account_revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
         }
       }
     },
@@ -2715,6 +2843,26 @@
               "minLength": 1
             }
           }
+        },
+        "hypothesis_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^h-[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$"
+          },
+          "minItems": 1
+        },
+        "parent_capabilities": {
+          "type": "string",
+          "minLength": 1
+        },
+        "outcome_decisions": {
+          "type": "string",
+          "minLength": 1
+        },
+        "method_account_revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
         }
       }
     },
@@ -4932,6 +5080,341 @@
           }
         }
       }
+    },
+    "hypothesis_claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^h-[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$"
+        },
+        "parent_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "question": {
+          "type": "string",
+          "minLength": 1
+        },
+        "explanation": {
+          "type": "string",
+          "minLength": 1
+        },
+        "rationale": {
+          "type": "string",
+          "minLength": 1
+        },
+        "assumptions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "uncertain_assumptions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "prediction": {
+          "type": "string",
+          "minLength": 1
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "next_test": {
+          "type": "string",
+          "minLength": 1
+        },
+        "relations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "target_id": {
+                "type": "string",
+                "pattern": "^h-[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$"
+              },
+              "relation": {
+                "enum": [
+                  "alternative",
+                  "complements",
+                  "depends_on",
+                  "competes_with"
+                ]
+              },
+              "condition": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "target_id",
+              "relation",
+              "condition"
+            ]
+          },
+          "minItems": 0
+        },
+        "source_node_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node_id"
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "id",
+        "parent_id",
+        "question",
+        "explanation",
+        "rationale",
+        "assumptions",
+        "uncertain_assumptions",
+        "prediction",
+        "conditions",
+        "next_test",
+        "relations",
+        "source_node_ids"
+      ]
+    },
+    "design_comparison": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "source_computation": {
+          "type": "string",
+          "minLength": 1
+        },
+        "candidate_computation": {
+          "type": "string",
+          "minLength": 1
+        },
+        "alternative_design": {
+          "type": "string",
+          "minLength": 1
+        },
+        "decision_rationale": {
+          "type": "string",
+          "minLength": 1
+        },
+        "numerical_basis": {
+          "type": "string",
+          "minLength": 1
+        },
+        "new_capability": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "source_computation",
+        "candidate_computation",
+        "alternative_design",
+        "decision_rationale",
+        "numerical_basis",
+        "new_capability"
+      ]
+    },
+    "method_account": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_explanation": {
+          "type": "string",
+          "minLength": 1
+        },
+        "primary_references": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "observations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "unknowns": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "failure_cases": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "considered_hypothesis_ids": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "pattern": "^h-[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$"}
+        },
+        "architectural_opportunities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "distinguishing_predictions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "claims": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hypothesis_claim"
+          },
+          "minItems": 0
+        },
+        "source_node_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node_id"
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "method",
+        "source_explanation",
+        "primary_references",
+        "observations",
+        "unknowns",
+        "failure_cases",
+        "considered_hypothesis_ids",
+        "architectural_opportunities",
+        "distinguishing_predictions",
+        "claims",
+        "source_node_ids"
+      ]
+    },
+    "method_research": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "account": {
+              "$ref": "#/$defs/method_account"
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "account",
+            "reason"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "reuse_revision": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "reuse_revision",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "hypothesis_assessment": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "hypothesis_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "assessment": {
+          "enum": [
+            "unknown",
+            "supports",
+            "challenges",
+            "mixed"
+          ]
+        },
+        "conclusion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "uncertainty": {
+          "type": "string",
+          "minLength": 1
+        },
+        "next_test": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_node_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node_id"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "hypothesis_id",
+        "assessment",
+        "conclusion",
+        "conditions",
+        "uncertainty",
+        "next_test",
+        "source_node_ids"
+      ]
     }
   },
   "type": "object",

@@ -83,6 +83,8 @@ def enable(policy: Path, snapshot: Mapping[str, Any], *, tree_path: str, authore
     Several campaigns may share one tree; each reads the others' insights unless
     ``read_foreign`` is false, and writes its own unless ``write`` is false.
     """
+    if 'hypothesis_tree' in snapshot:
+        raise ProtocolError('campaign already maintains its research hypotheses locally')
     current = settings(policy)
     config = {'tree': str(tree_path), 'scenario_id': authored.get('scenario_id'),
               'read_foreign': bool(read_foreign), 'write': bool(write)}
@@ -313,7 +315,7 @@ def coverage(policy: Path, state: Mapping[str, Any], entries: Mapping[str, Any])
     return {ident: sorted(nodes) for ident, nodes in sorted(found.items())}
 
 
-def _own(state, campaign):
+def own_state(state, campaign):
     """The tree with only this campaign's insights, for a campaign that reads no foreign ones."""
     state = copy.deepcopy(dict(state))
     state['insights'] = {ident: insight for ident, insight in state['insights'].items()
@@ -336,7 +338,7 @@ def reader_context(policy: Path, snapshot: Mapping[str, Any], ticket: Mapping[st
     state = store.view(pinned(policy, planning))
     campaign = Path(policy).parent.name
     if not settings(policy)['read_foreign']:
-        state = _own(state, campaign)
+        state = own_state(state, campaign)
     result = {'path': str(store.root), 'seq': state['seq'], 'campaign': campaign,
               'read': (f'python3 src/protocol/knowledge_tree.py search|show|outline --tree {store.root} '
                        f"--seq {state['seq']}"),

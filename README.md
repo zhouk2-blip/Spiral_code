@@ -12,15 +12,11 @@ is the [static research site](#viewing-a-campaign), republished at every round c
 For catalog maintenance and persistent research, see
 [research operations](docs/research-operations.md) and the
 [SPIRAL2 semantic review](docs/SPIRAL2-catalog-review-2026-09-23.md).
-For the shared, Curate-maintained research memory, see
-[the research knowledge tree](docs/knowledge-tree.md).
-
-Knowledge is looked up in one order. Agents read the knowledge tree first, for
-mechanisms, insights and counterexamples; follow an insight's support to the
-experiment, its code and its reports; and query the catalog, the background
-experiment index, only for the full history, for experiments the tree does not
-hold, or to judge a repeated attempt. The catalog is never loaded whole:
-`research_catalog.py query` and `research_catalog.py locate` are its entry points.
+Each campaign opens a hypothesis tree during Discovery. Roles follow its claims,
+designs and conditional conclusions through to cataloged experiments. Use
+`graph_policy.py hypotheses` to navigate, `research_catalog.py query` to find
+experiments and `research_catalog.py locate` to inspect source, reports and
+Search artifacts. See [campaign hypotheses and adoption](docs/hypothesis-tree.md).
 
 The benchmark is five independent GuacaMol and PMO objectives. Each task allows
 exactly 300 unique oracle calls, ten of which are fixed initial molecules. The

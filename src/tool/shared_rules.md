@@ -36,8 +36,8 @@ convenience alias; read the path you were handed.
 | `context.parent_intent`, `context.bound_intent` | Original Parent intent and any already bound task intent |
 | `context.evidence_view` | Relevant compact node and legacy cluster summaries; long audit records are indexed |
 | `context.evidence_index` | Valid citation IDs, exact path templates, catalog version and guidance for reading full evidence on demand; search seeds only |
-| `context.knowledge` | In a campaign joined to a knowledge tree, what to read first: mechanisms, insights and counterexamples, each insight's support (campaign, round, experiment node IDs), and `trace`, the command that follows a support to its experiment |
-| `context.catalog` | With a knowledge tree: the background experiment index, as its pinned version and its on-demand `query` and `locate` commands; nothing of it is inlined. Without one: specific mechanisms, relevant support and counterexamples, applicability conditions and contribution gaps |
+| `context.hypotheses` | target paths, registered claims, conditional conclusions, evidence links, method account and an immutable history view |
+| `context.catalog` | pinned experiment index with on-demand query and locate commands |
 | `context.task_research`, `context.research_state` | Task rationale and, in Research in Depth, persistent goals, approaches, prior attempts, investment and review conditions |
 | `context.pending_intents` | Bound, unfinished same-round work; explain complementary or deliberate overlapping interventions |
 | `context.handoff` | Open questions, removable mechanisms and lessons with their source and status |
@@ -77,7 +77,7 @@ unknown scores and oracle consumption left unknown.
    `nodes/N/seed-0/trajectories`. A path outside the run is rejected, and so is a
    file that does not exist.
 3. **One attributable intervention per Child.** A bundle of unrelated
-   modifications is split into separate experiments.
+   modifications is split into separate experiments. One coherent hypothesis may require coordinated changes to a central computation, its inputs and its feedback path.
    - Discovery improvement: no Layer and no Blueprint; the one coherent change is
      the improve role's own to choose.
    - Research in Depth: a registered combination may use multiple source findings
@@ -138,63 +138,8 @@ As a design role:
   Per-objective diagnostics (one label stalls, another regresses) remain
   legitimate evidence.
 
-## Where to look: the knowledge tree first, the catalog on demand
+## Following a hypothesis to evidence
 
-Knowledge and evidence are kept in two places with two different jobs.
+Start from the relevant claim and its current synthesis in `context.hypotheses`. Follow ticket IDs to intent bindings, node IDs to `context.catalog.locate`, and inspect the actual source, reports and Search measurements. The frontier gives the primary hierarchy. Relations record alternative, competing, complementary and conditional explanations. An experiment can inform several claims and has one actual code Parent. Prior evidence can motivate a new claim. Cite only evidence that exists.
 
-- **The knowledge tree** holds what campaigns have learned: mechanisms, the
-  insights experiments taught about them, and counterexamples. Curate classifies
-  it and keeps its insights current, and no one else does. In a campaign joined
-  to one, `context.knowledge` carries it for the roles that plan and build.
-- **The catalog** is the background experiment index of this campaign: every
-  recorded experiment, its Parent, conditions and results, where its evidence
-  lives, and the checks that keep citations honest. It classifies nothing and
-  concludes nothing.
-
-Look things up in this order.
-
-1. **Read the tree first.** `context.knowledge` gives the outline, or the cards
-   your task targets, and the command that searches or shows any node at the
-   round's pinned sequence. Read counterexamples and conditions as well as support.
-2. **Trace a support.** Every insight names the campaign, round and experiment
-   node IDs that support it. `context.knowledge.trace`
-   (`research_catalog.py --run-tag CAMPAIGN locate NODE_ID`, also
-   `context.catalog.locate`) returns that experiment's Research Intent, source,
-   per-seed results, Analyze report and logs. Open them before you rely on an
-   insight, cite a node, or assert execution, a counterexample, equivalence or
-   contribution.
-3. **Query the catalog only when the tree is not enough**: for the full history,
-   for experiments no insight of the tree cites (`--not-in-tree`), or to judge
-   whether a change was already tried on a Parent and under which conditions
-   (`--parent`, `--mechanism`, `--text`). `context.catalog.query` is the command.
-   It returns compact rows for exactly what you asked. A row locates and
-   describes: whether two experiments are the same attempt is your judgement,
-   made from their `parent_id`, `conditions` and `profile`. When campaign
-   knowledge still falls short, search the literature for a method.
-4. **Record what you adopt in `knowledge_basis`**: the tree nodes and insights
-   (`node_ids`, `insight_ids`), the experiments you traced or found
-   (`experiment_node_ids`), and outside sources (`literature`: `title`, `url`,
-   `finding`, `applicability`), with `how_used`. It always names at least one
-   live tree node or insight. An insight from another campaign or scenario is a
-   prior to adapt, never this campaign's evidence.
-
-Read on demand at every step: one card, one experiment's files, the rows of one
-query. What your role may see does not change: a design role in a campaign that
-anonymizes its Objectives gets labels and views from these commands, Analyze and
-Curate read what they read today, and no command locates confirmation or held-out
-evidence.
-
-In such a campaign no request carries a slice of the catalog, and you never open
-`catalog.json` whole: `context.catalog` is the pinned version and the two
-commands. A campaign with no knowledge tree keeps the catalog inline instead:
-`context.catalog` then carries the mechanisms, evidence and contribution gaps
-relevant to the task, and `catalog.detail_path` the frozen full catalog to read on
-demand.
-
-Either way every role receives compact direct evidence, a frozen catalog version
-and an independent history index. Parent intent, the task's registered intent and
-key comparisons are direct inputs; long audit receipts stay in published
-artifacts. Legacy experiment records, historical aliases and old catalog versions
-remain readable, unchanged and addressable. Missing artifacts are gaps, not
-zero-valued measurements. See `docs/knowledge-tree.md`, `docs/research-design.md`
-and `docs/research-operations.md` for storage and operations.
+Idea, Draft, Improve and Search Policy use `src/tool/research_strategy.md`. Curate owns cross-experiment summaries and suggests follow-ups. Trusted code binds role outputs. The next round reads those bindings. See `docs/hypothesis-tree.md`.

@@ -13,7 +13,7 @@ Curate's; planning and Anchor selection are Search Policy's.
 ```text
 improve / draft / debug: bound intent + implementation_record ─┐
 slot: every seed's summary, logs, trajectories ────────────────┴▶ analyze ── analysis_report ──▶ record
-        ──▶ curate (files the lesson in the knowledge tree)
+        ──▶ curate (synthesizes across experiments and updates ancestors)
         ──▶ search_policy (plans the next round, selects the Anchor)
         ──▶ dashboard (finding_summary)
 ```
@@ -49,15 +49,15 @@ You read real Objective names.
    that did not run is `inconclusive` with an `execution_failure`, never
    `refuted`.
 3. Record `implementation_receipt`: where in the source and the logs the
-   mechanism can be seen executing. Audit literature adoptions, the knowledge
-   basis and the continuation's `mechanism_change` against the actual code.
+   mechanism can be seen executing. Audit literature adoptions, the registered hypothesis and the continuation's `mechanism_change` against the actual code.
 4. Record `falsifier_status`, `possible_failure_causes` and the applicability
    conditions the evidence supports. Name the mechanisms the node retains.
 5. Diagnose the method: what the trajectories show about the search behaviour
    that limits it.
 6. Write `finding_summary` for a person: what came of the change, what the
    campaign now understands, and what is still open.
-7. For a catalog-enabled request, fill `evidence_interpretation`: one claim per
+7. For every registered target, return `hypothesis_implications` with its ID, prediction comparison, alternative explanation, post-hoc reasoning and uncertainty. Trace activation through changed decisions and downstream consequences to score.
+8. For a catalog-enabled request, fill `evidence_interpretation`: one claim per
    layer (execution, direct behavior, downstream behavior, score, contribution).
 
 # Output — STRICT

@@ -34,11 +34,13 @@ The path of one brief, written with `--role debug`. Its `phase` is `plan` or
 | --- | --- |
 | `focus.parent` | the node that failed |
 | `focus.artifacts.parent_evaluations` | its per-seed `run.log` and `summary.json`: the recorded cause |
-| `context.recovery_intent` | present in a Research-in-Depth recovery: the original intent, which the protocol binds itself |
+| `context.recovery_intent` | present for a registered recovery: the original intent, which the protocol binds itself |
 | `context.recovery_repair` | in `apply` of a recovery: the repair you registered |
 | `focus.artifacts.candidate_directory` | in `apply`: the bundle to edit |
 
 # Do
+
+Read the registered hypothesis, design and failure evidence. Preserve the original design and attach the repair to its failed implementation. Return redesign needs to planning.
 
 1. Identify the single recorded cause: a crash, a protocol violation, an invalid
    or wrongly sized batch, a device error, or a timeout.
@@ -51,7 +53,7 @@ The path of one brief, written with `--role debug`. Its `phase` is `plan` or
 
 One JSON object, written to the brief's `response_path`.
 
-**`plan`, Research-in-Depth recovery** (`context.recovery_intent` is supplied): a
+**`plan`, registered recovery** (`context.recovery_intent` is supplied): a
 `recovery_repair`.
 
 ```json
@@ -64,9 +66,7 @@ One JSON object, written to the brief's `response_path`.
 }
 ```
 
-- If the only fix changes the method, mechanism or observables, set
-  `preserves_mechanism: false`. Binding refuses it, and the change must be
-  planned as a counted improve.
+- If fixing the failure requires another design, return a `plan_obstacle` with `obstacle: requires_scope_change`, explanation, evidence_node_ids, requested_change and blocked_fields. This returns the work to the stage's planning role. The protocol preserves the failed design and its repair history.
 - Trusted code binds the original intent and `mechanism_signature` of the failed
   node. Returning that exact original intent is still accepted; any other intent
   is refused.

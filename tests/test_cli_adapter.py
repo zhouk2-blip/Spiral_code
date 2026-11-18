@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 from src.protocol.policy_core import evidence, execution
-from tests import fixtures
+from tests import fixtures, hypothesis_fixtures as science
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CLI = REPO_ROOT / "src" / "protocol" / "graph_policy.py"
@@ -78,6 +78,7 @@ class CliAdapterTest(unittest.TestCase):
 
         proposal = self.repo / "idea.json"
         proposal.write_text(json.dumps({
+            **science.idea(ticket['lineage_id']),
             "method_name": "latent-diffusion-bo",
             "method_thesis": "steer a latent diffusion proposal loop with a calibrated surrogate",
             "method_tags": {"paradigm": "bayesian-optimization", "representation": "selfies",
@@ -89,7 +90,7 @@ class CliAdapterTest(unittest.TestCase):
                      "--input", str(proposal))
 
         intent_path = self.repo / "intent.json"
-        intent_path.write_text(json.dumps(fixtures.intent()))
+        intent_path.write_text(json.dumps({**fixtures.intent(), **science.design(['h-' + ticket['lineage_id']])}))
         bound = self.run_cli("bind-intent", "--run-tag", self.run_tag, "--ticket", ticket["ticket_id"],
                              "--input", str(intent_path))
         self.assertEqual(bound["research_intent"]["oracle_suggestion_batch_size"], 10)
@@ -147,6 +148,7 @@ class CliAdapterTest(unittest.TestCase):
         # A draft derives its root design from the bound method proposal.
         proposal = self.repo / "idea.json"
         proposal.write_text(json.dumps({
+            **science.idea(ticket['lineage_id']),
             "method_name": "latent-diffusion-bo",
             "method_thesis": "steer a latent diffusion proposal loop with a calibrated surrogate",
             "method_tags": {"paradigm": "bayesian-optimization", "representation": "selfies",
@@ -157,7 +159,7 @@ class CliAdapterTest(unittest.TestCase):
         self.run_cli("bind-idea", "--run-tag", self.run_tag, "--ticket", ticket["ticket_id"],
                      "--input", str(proposal))
         intent_path = self.repo / "intent.json"
-        intent_path.write_text(json.dumps(fixtures.intent()))
+        intent_path.write_text(json.dumps({**fixtures.intent(), **science.design(['h-' + ticket['lineage_id']])}))
         self.run_cli("bind-intent", "--run-tag", self.run_tag, "--ticket", ticket["ticket_id"],
                      "--input", str(intent_path))
 
@@ -175,7 +177,7 @@ class CliAdapterTest(unittest.TestCase):
         node_id = evidence.node_id_for(
             evidence.compute_code_hash(b"import optimizer\nrun()\n", b"numpy==1.26.4\n")
         )
-        (staging / "analysis.json").write_text(json.dumps(fixtures.analysis(node_id)))
+        (staging / "analysis.json").write_text(json.dumps({**fixtures.analysis(node_id), 'evidence_interpretation': science.layered_evidence(node_id), **science.implications(['h-' + ticket['lineage_id']])}))
 
         assembled = self.run_cli("assemble", "--run-tag", self.run_tag, "--slot", "0")
         self.assertEqual(assembled["seeds"], ticket["seeds"])
@@ -233,9 +235,9 @@ class CliAdapterTest(unittest.TestCase):
             ticket,
             source=source,
             dependency_lock=b"numpy==1.26.4",
-            research_intent=fixtures.intent(),
+            research_intent=json.loads((self.policy_dir() / 'snapshot.json').read_text())['tickets'][ticket['ticket_id']]['research_intent'],
             replicas=replicas,
-            analysis=fixtures.analysis(node_id),
+            analysis={**fixtures.analysis(node_id), 'evidence_interpretation': science.layered_evidence(node_id), **science.implications(['h-' + ticket['lineage_id']])},
         )
 
 

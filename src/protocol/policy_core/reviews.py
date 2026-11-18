@@ -17,7 +17,9 @@ def _reviews(policy) -> Path:
     return Path(policy) / 'catalog' / 'reviews'
 
 def enabled(policy: Path) -> bool:
-    return settings(policy)['enabled'] and (Path(policy) / 'catalog/CURRENT.json').is_file()
+    if not (Path(policy) / 'catalog/CURRENT.json').is_file():
+        return False
+    return settings(policy)['enabled'] or 'hypothesis_tree' in read_json(Path(policy) / 'snapshot.json', {})
 
 
 def initialize(policy: Path) -> dict[str, Any]:
@@ -159,6 +161,9 @@ def review_due(policy: Path, snapshot: Mapping[str, Any], *, manual: bool = Fals
 def request_review(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str, Any],
                    *, manual: bool = False) -> dict[str, Any] | None:
     policy = Path(policy)
+    if 'hypothesis_tree' in snapshot:
+        return ({'status': 'experiment_index', 'research_view': 'graph_policy.py hypotheses'}
+                if manual else None)
     if not manual and knowledge_campaign.enabled(policy):
         # The knowledge tree is the curated record; the catalog is an internal
         # index Curate no longer classifies, so nothing triggers a review of it.

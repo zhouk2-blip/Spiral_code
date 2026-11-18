@@ -28,14 +28,16 @@ Who froze the ticket, and what scopes your change, depends on `ticket.stage`:
 
 # Read first
 
+- `src/tool/research_strategy.md` — method reconstruction, numerical checks and architectural comparison.
+
 - `src/tool/contract.md` — the benchmark protocol the Candidate must respect.
 - `src/tool/shared_rules.md` — how a request reaches you, the rules every answer
   is checked against, Objective anonymity, where to look things up.
 - `src/tool/ticket_roles.md` — the phases of a ticket, the Research Intent, the
   implementation record, the Candidate runtime rules.
 - `src/tool/roles/improve.md` — the field rules an improve answer is checked
-  against: the frozen ticket, what counts as research, method change, knowledge
-  basis, literature review, introduced models.
+  against: the frozen ticket, what counts as research, method change, hypothesis
+  evidence, literature review, introduced models.
 - `docs/candidate-bundles.md` — before introducing external code, model weights
   or packages.
 
@@ -51,7 +53,7 @@ The path of one brief, written with `--role improve`. Its `phase` is `plan`,
 | `focus.artifacts.parent_evaluations` | the Parent's per-seed `summary.json` and `run.log` |
 | `focus.siblings` | what other Children of this Parent already tried |
 | `focus.active_layer` | Finetune only: the Layer you work in |
-| `context.knowledge`, `context.catalog` | the knowledge tree cards for this ticket, and the experiment index to query on demand |
+| `context.hypotheses`, `context.catalog` | conditional claims, earlier syntheses and the experiment index |
 | `context.task_research`, `context.pending_intents` | why this experiment was scheduled, and same-round work already bound |
 | `context.bound_intent` | in `apply`: the intent you must implement |
 
@@ -61,8 +63,7 @@ The path of one brief, written with `--role improve`. Its `phase` is `plan`,
 
 1. Read the Parent's evidence and name the one behaviour that limits it. Cite the
    nodes that show it in `used_evidence_node_ids`.
-2. Read the knowledge tree cards, trace the insights you rely on, and check that
-   your change was not already run on this Parent.
+2. Reconstruct the actual Parent, examine numerical traces and compare materially different architectures. Record the source and proposed central computations in `design_comparison`. Cite the associated `hypothesis_ids`. In Discovery, offer a `proposed_hypothesis` only for a new conditional explanation or meaningful refinement.
 3. Choose one attributable intervention on the code Parent, inside the scope the
    table above gives your stage.
 4. Decide what intermediate quantity must move if the mechanism actually ran, and
@@ -78,7 +79,7 @@ The path of one brief, written with `--role improve`. Its `phase` is `plan`,
 the implementation would change the method, mechanism or observables, go back to
 planning and bind a revised intent first.
 
-**`implement`** — do the `plan` work, then the `apply` work, in one answer.
+A historical `implement` request uses the combined response. Hypothesis campaigns bind a separate plan before coding.
 
 # Output — STRICT
 

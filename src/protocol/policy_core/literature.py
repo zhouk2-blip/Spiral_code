@@ -37,6 +37,8 @@ def review_required(intent, context):
         return True
     if not (context.get('require_literature_review') or (depth_improve and intent.get('method_change'))):
         return False
+    if context.get('hypotheses'):
+        return True
     return not (intent.get('knowledge_basis') or context.get('knowledge_basis'))
 
 

@@ -7,7 +7,11 @@ B the Anchor selection (`anchor_decision`). Read the part your request asks for.
 `docs/exploration-windows.md` has the exact window fields, counting and boundary
 handshakes.
 
-# Part A. Arranging experiments (`search_policy`)
+# Method research and experiment planning
+
+In `method_research`, return `reason` and a method `account` containing method, source_explanation, primary_references, observations, unknowns, failure_cases, architectural_opportunities, distinguishing_predictions, considered_hypothesis_ids, claims and source_node_ids. Each claim follows the hypothesis_claim schema. Supply parent claims before refinements and refer to existing targets in cross-links. Cite primary sources and the artifacts used. Give a full account on entering a method or facing a major architecture change, contradiction or unresolved obstacle. On ordinary rounds explain reuse of the current revision or revise the account. Consult `src/tool/research_strategy.md`.
+
+# Part A. Arranging experiments (`experiment_planning`)
 
 ## A1. The request
 
@@ -23,9 +27,6 @@ file and the response path. Its `context` holds:
 | `exploration_window` | window identity, positions `used`, positions `outstanding` for active break-in follow-ups, `remaining`, registered nodes, pending work and any suggested contribution probe (`ablation_required`, `ablation_satisfied`) |
 | `evidence_view.nodes` | relevant compact nodes, each with every registered observable and what Analyze measured against the Parent; all legal source IDs and full artifact paths are in `evidence_index` |
 | `evidence_view.clusters` | original cluster summaries, retained as historical classifications |
-| `knowledge` | with a knowledge tree, what to read first: the `outline`, `tried_here`, the read command at the round's pinned sequence, and `trace` |
-| `catalog.version`, `catalog.query`, `catalog.locate` | with a knowledge tree, all the request carries of the catalog: its pinned version and the commands that ask it on demand |
-| `catalog.family_navigation`, `catalog.detail_path`, `catalog.coverage`, `catalog.contribution_gaps` | inlined only in a campaign with no knowledge tree: navigation with mechanism IDs, the frozen full catalog, unfinished processing, and missing contribution evidence for this Anchor |
 | `research_state`, `handoff` | persistent goals, approaches, prior experiments and recent progress; Curate findings, each with a stable `finding_id` |
 | `plan_obstacles` | tickets whose plan returned an obstacle instead of an intent |
 | `execution_slot_count` | your active capacity, one portfolio position per slot |
@@ -60,9 +61,7 @@ what the experiment is. A legacy `role` label is accepted and ignored.
   exception to filling the slots.
 - Each position also carries `goal_id`, `approach_id`, `question`,
   `mechanism_ids`, `source_node_ids`, `conditions`, `rationale` and the frozen
-  `catalog_version`. They are preserved through intent binding. In a campaign
-  joined to a knowledge tree, `mechanism_ids` are live tree node IDs; leave the
-  field out and it is taken from `knowledge_basis.node_ids`.
+  `catalog_version`. They are preserved through intent binding. Cite the account revision and the hypotheses whose uncertainty this experiment addresses.
 - A `combination` names multiple `source_node_ids`, `compatibility`,
   `known_interactions`, `predicted_behavior` and `validation`, and keeps one code
   Parent. Distinguish reusable findings from a new implementation requiring
@@ -226,44 +225,9 @@ model, record `external_introduction` on its approach in `research_updates`:
 - A low first score, or a node below the Anchor bar, does not end the route
   alone.
 
-## A8. Knowledge basis
+## A8. Scientific references
 
-In a campaign with a knowledge tree, plan from the tree, not from the catalog
-(see `src/tool/shared_rules.md`, **Where to look**).
-
-1. **Read the tree.** `context.knowledge` carries its `outline`, `tried_here`
-   (which tree nodes this campaign's experiments already exercised) and the read
-   command. Describe the situation the lineage is in, search for nodes that
-   addressed a similar one, read their insights and counterexamples with their
-   conditions, and look for mechanisms not yet tried here that could be adapted
-   or fused.
-2. **Trace what you rely on.** Read an insight's supporting experiments with
-   `context.knowledge.trace` before it decides a position, a Parent or a
-   `stop_basis`.
-3. **Query the catalog when the tree is not enough**: the full history of a
-   Parent (`--parent NODE`), experiments the tree does not hold (`--not-in-tree`,
-   for example failed runs and work Curate skipped), and, before committing a
-   position, whether the same change was already run on that Parent under the
-   same conditions (`--parent NODE --text "..."` or `--mechanism TREE_NODE`).
-   Whether two experiments are the same attempt, or changed conditions make a
-   repeat worthwhile, is your judgement; say so in `parallel_rationale` or the
-   continuation.
-4. **Search the literature when campaign knowledge runs out** (A9).
-
-**Every position needs a `knowledge_basis`.** Trusted code refuses a position
-without one, and one that names no live node or insight.
-
-- The tree holds only algorithmic and structural mechanisms. If you cannot name
-  the node or insight a position builds on, that position is either a retune or
-  coupled to this scenario's chemistry, and neither is an experiment.
-- A mechanism nobody has tried is not a problem: cite the axis or family it
-  varies, which is where its result will be recorded.
-- `experiment_node_ids` and `literature` are additions, never a substitute for
-  the tree anchor.
-- An insight from another campaign or scenario never supports an Anchor choice, a
-  contribution conclusion or a `stop_basis`.
-- Classification is Curate's and lives in the tree. You do not sort mechanisms
-  into families.
+Cite `method_account_revision` on the plan. Each position gives its `hypothesis_ids`, explains `parent_capabilities` and spells out `outcome_decisions`. A novel idea may cite primary sources and task assumptions without prior local support. Separate research ancestry from the code Parent.
 
 ## A9. Literature and the bottleneck review
 
