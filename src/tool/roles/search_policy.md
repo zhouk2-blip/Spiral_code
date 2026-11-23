@@ -9,7 +9,7 @@ handshakes.
 
 # Method research and experiment planning
 
-In `method_research`, return `reason` and a method `account` containing method, source_explanation, primary_references, observations, unknowns, failure_cases, architectural_opportunities, distinguishing_predictions, considered_hypothesis_ids, claims and source_node_ids. Each claim follows the hypothesis_claim schema. Supply parent claims before refinements and refer to existing targets in cross-links. Cite primary sources and the artifacts used. Give a full account on entering a method or facing a major architecture change, contradiction or unresolved obstacle. On ordinary rounds explain reuse of the current revision or revise the account. Consult `src/tool/research_strategy.md`.
+In `method_research`, return `reason` and a method `account` containing method, source_explanation, primary_references, observations, unknowns, failure_cases, architectural_opportunities, distinguishing_predictions, considered_hypothesis_ids, claims and source_node_ids. Each claim follows the hypothesis_claim schema. Supply parent claims before refinements and refer to existing targets in cross-links. Cite primary sources and the artifacts used. Give a full account on entering a method or facing a major architecture change, contradiction or unresolved obstacle. On ordinary rounds explain reuse of the current revision or revise the account.
 
 # Part A. Arranging experiments (`experiment_planning`)
 

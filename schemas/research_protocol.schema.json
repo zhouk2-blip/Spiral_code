@@ -103,6 +103,11 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9._-]+$"
         },
+        "research_question": {
+          "description": "The researcher's overarching scientific question for this campaign.",
+          "type": "string",
+          "pattern": "\\S"
+        },
         "task_ids": {
           "type": "array",
           "minItems": 1,
@@ -2116,37 +2121,6 @@
         "method_review_reason": {
           "type": "string",
           "minLength": 1
-        },
-        "strategy_proposal": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "principle": {
-              "type": "string",
-              "minLength": 1
-            },
-            "scope": {
-              "type": "string",
-              "minLength": 1
-            },
-            "uncertainty": {
-              "type": "string",
-              "minLength": 1
-            },
-            "source_node_ids": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/node_id"
-              },
-              "minItems": 1
-            }
-          },
-          "required": [
-            "principle",
-            "scope",
-            "uncertainty",
-            "source_node_ids"
-          ]
         }
       }
     },
@@ -5225,7 +5199,6 @@
         "candidate_computation",
         "alternative_design",
         "decision_rationale",
-        "numerical_basis",
         "new_capability"
       ]
     },

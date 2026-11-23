@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """Project the research agent prompts into .codex.
 
-Each `.claude/agents/*.md` is one agent's prompt: its role, what it receives,
-what it does and what it returns. Rules several roles share are written once
-under `src/tool/` (`shared_rules.md`, `ticket_roles.md`, `roles/<role>.md`), and
-each prompt names the ones it needs under "Read first". Nothing is copied into a
-prompt.
+Each `.claude/agents/*.md` is one agent's prompt: its role, how it reads its
+request, what it does and what it returns. No rule file is shared between roles.
+The exact rules behind a refused answer are written once per role under
+`src/tool/roles/<role>.md`, which that role's prompt names under "Read first".
 
 The `.claude/agents/*.md` files become `.codex/agents/*.toml`, and
 `.claude/hooks/guard.py` is copied verbatim. `--check` exits non-zero when a

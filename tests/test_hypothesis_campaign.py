@@ -142,6 +142,9 @@ class HypothesisCampaignTest(unittest.TestCase):
             gp.close_round_command(h.paths)
         ctx = read_json(pending.exception.request_path)['context']
         report = science.synthesis(ctx)
+        write_json(pending.exception.response_path, dict(report, strategy_proposal={}))
+        with self.assertRaisesRegex(ProtocolError, 'unknown fields.*strategy_proposal'):
+            gp.close_round_command(h.paths)
         incomplete = dict(report, hypothesis_summaries=report['hypothesis_summaries'][1:])
         write_json(pending.exception.response_path, incomplete)
         with self.assertRaisesRegex(ProtocolError, 'ancestor'):
@@ -160,6 +163,19 @@ class HypothesisCampaignTest(unittest.TestCase):
     def test_stage_boundaries_through_synthetic_confirmation(self):
         self.h.test_a_whole_campaign_reaches_a_locked_confirmation()
 
+    def test_researcher_question_reaches_the_root_and_idea_brief(self):
+        paths = gp.Paths(self.h.repo, 'custom-question')
+        settings = self.h.repo / 'custom-settings.json'
+        question = 'How should early feedback change the next batch of proposals?'
+        write_json(settings, fixtures.settings(run_tag=paths.run_tag, research_question=question))
+        gp.init_command(paths, settings)
+        gp.plan_command(paths)
+        gp.next_command(paths, 0)
+        spec = gp.brief_command(paths, 0, 'idea')['task_spec']
+        fields = ['/focus/global_objective/research_question', '/context/hypotheses/paths/root/question']
+        args = gp.build_parser().parse_args(['task-input', '--run-tag', spec['run_tag'], '--ref', spec['ref'], *fields])
+        self.assertEqual(args.run(paths, args), {field: question for field in fields})
+
     def test_idea_design_and_repair_identity(self):
         h = self.h
         gp.plan_command(h.paths)
@@ -177,7 +193,9 @@ class HypothesisCampaignTest(unittest.TestCase):
         self.assertEqual(brief['focus']['method_proposal'], authored)
         self.assertEqual(brief['context']['hypotheses']['paths']['h-' + lid]['claim'], authored['initial_hypothesis'])
         self.assertEqual(list(h.paths.ledger().nodes_dir.glob('*.json')), [])
-        write_json(file, {**fixtures.intent(), **science.design(['h-' + lid])})
+        intent = {**fixtures.intent(), **science.design(['h-' + lid])}
+        del intent['design_comparison']['numerical_basis']
+        write_json(file, intent)
         gp.bind_intent_command(h.paths, tid, file)
         snapshot = read_json(h.paths.snapshot)
         self.assertIn(tid, snapshot['hypothesis_tree']['nodes']['h-' + lid]['experiments'])
@@ -208,6 +226,18 @@ class HypothesisCampaignTest(unittest.TestCase):
     def test_discovery_and_depth_restart(self):
         h = self.h
         self.assertEqual(list(read_json(h.paths.snapshot)['hypothesis_tree']['nodes']), ['root'])
+        lesson = 'Different proposal mechanisms can lose diversity in the same ranking step.'
+
+        def first_round(role, context):
+            report = self.decide(role, context)
+            if role == 'curate':
+                report['findings'] = [{'kind': 'lesson', 'content': lesson, 'status': 'open',
+                    'conditions': ['Tied posterior scores'],
+                    'source_node_ids': context['hypotheses']['round_scope']['root']}]
+            return report
+
+        with mock.patch.object(h, 'decide', first_round):
+            h.run_rounds(1)
         h.run_rounds(12, until='awaiting_human_selection')
         tree = read_json(h.paths.snapshot)['hypothesis_tree']
         self.assertGreater(len(tree['nodes']['root']['summaries']), 1)
@@ -239,6 +269,13 @@ class HypothesisCampaignTest(unittest.TestCase):
         self.assertEqual(pb.exception.request_path, retry.exception.request_path)
         planning = read_json(pb.exception.request_path)['context']
         self.assertEqual(planning['mode'], 'experiment_planning')
+        root_summary = tree['nodes']['root']['summaries'][-1]
+        self.assertEqual(planning['hypotheses']['paths']['root']['summary']['next_test'], root_summary['next_test'])
+        finding = next(f for f in planning['handoff'].values() if f['content'] == lesson)
+        self.assertEqual(finding['conditions'], ['Tied posterior scores'])
+        self.assertCountEqual(finding['source_node_ids'], tree['nodes']['root']['summaries'][0]['source_node_ids'])
+        self.assertNotIn('strategy_proposal', planning['hypotheses'])
+        self.assertNotIn('strategy_proposals', tree)
         stale = dict(self.decide('search_policy', planning), method_account_revision='0' * 64)
         write_json(pb.exception.response_path, stale)
         with self.assertRaisesRegex(ProtocolError, 'revision'):

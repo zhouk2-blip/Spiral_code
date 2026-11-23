@@ -265,9 +265,9 @@ historical review when evidence calls for one; Search Policy maintains goals and
 routes.
 
 Authoritative prompts are `.claude/agents/*.md`. Each is one page (role and
-handoff, read first, input, do, output, never) and names the rules it needs:
-`src/tool/shared_rules.md`, `src/tool/ticket_roles.md` and the role's field rules
-in `src/tool/roles/`. Run sync_agents.py after editing a prompt; it projects the
+handoff, read first, input, do, output, never), states how the role reads its
+request and the JSON it returns, and names the role's own exact rules in
+`src/tool/roles/` where it has them. Run sync_agents.py after editing a prompt; it projects the
 role files and integrity guard into `.codex`, not hooks.json.
 Inactive Layer preservation is a prompt/Analyze obligation beyond the program's
 checks of observable ownership, interfaces and wave budget; no semantic equivalence

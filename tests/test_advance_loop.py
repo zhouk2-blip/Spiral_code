@@ -14,7 +14,7 @@ from src.protocol import graph_policy as gp
 from gitpush import node_archive
 
 from server import slot_receipts
-from src.protocol.policy_core import canonical_hash, loop, read_json, reviews, write_json
+from src.protocol.policy_core import ProtocolError, canonical_hash, loop, read_json, reviews, task_inputs, write_json
 from tests import fixtures
 from tests import test_campaign_end_to_end as campaign_fixture
 from tests import test_research_campaign_integration as managed_fixture
@@ -69,10 +69,12 @@ class Operator:
     # -- agents ---------------------------------------------------------------
 
     def answer(self, item):
-        request = read_json(Path(item['request_path']))
         if item['step'] != 'ticket':
-            write_json(Path(item['response_path']), self.h.decide(item['role'], request['context']))
+            spec = item['task_spec']
+            context = task_inputs.lookup(self.paths.root, spec['ref'], ['/context'])['/context']
+            write_json(Path(spec['response_path']), self.h.decide(spec['role'], context))
             return
+        request = read_json(Path(item['request_path']))
         write_json(Path(item['response_path']), self.ticket_answer(item, request))
 
     def ticket_answer(self, item, brief):
@@ -234,6 +236,34 @@ class AdvanceLoopTest(unittest.TestCase):
         return harness
 
     # -- 1. advance → work → advance reaches each stage's human boundary ----------
+
+    def test_task_refs_pin_parallel_proposals_and_role_visibility(self):
+        h = self.campaign()
+        write_json(h.paths.root / 'catalog/settings.json', {'anonymize_objectives': True})
+        operator = Operator(h)
+        ready = operator.drive_until(lambda r: sum(i.get('role') == 'idea' for i in r['work']) == 2)
+        first, second = ready['work']
+        spec = second['task_spec']
+        def lookup(ref, field):
+            return task_inputs.lookup(h.paths.root, ref, [field])[field]
+
+        self.assertNotIn('context', spec)
+        self.assertNotIn('focus', spec)
+        self.assertEqual(lookup(spec['ref'], '/context/bound_methods'), [])
+        tasks = lookup(spec['ref'], '/focus/global_objective/task_ids')
+        self.assertEqual(tasks[0], 'objective-A')
+        with self.assertRaises(ProtocolError):
+            lookup(f"requests/{spec['ticket_id']}-idea.json", '/context')
+        with self.assertRaises(ProtocolError):
+            lookup('../policy/snapshot.json', '/settings/task_ids')
+
+        operator.do(first)
+        updated = operator.advance()['work']
+        draft = next(i['task_spec'] for i in updated if i['role'] == 'draft')
+        fresh = next(i['task_spec'] for i in updated if i['role'] == 'idea')
+        name = lookup(draft['ref'], '/focus/method_proposal/method_name')
+        self.assertEqual(lookup(fresh['ref'], '/context/bound_methods/0/method_name'), name)
+        self.assertEqual(lookup(spec['ref'], '/context/bound_methods'), [])
 
     def test_the_outer_loop_reaches_the_discovery_gate_and_opens_depth(self):
         h = self.campaign()

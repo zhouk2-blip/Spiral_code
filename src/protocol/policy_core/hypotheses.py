@@ -11,7 +11,7 @@ from . import anonymity
 
 def initialize(question):
     return {'nodes': {'root': node(None, None, question)}, 'accounts': {}, 'handoffs': {},
-            'current_accounts': {}, 'strategy_proposals': []}
+            'current_accounts': {}}
 
 
 def node(parent_id, lineage, question):
@@ -165,9 +165,6 @@ def validate_summaries(report, context):
         refs = set(row['source_node_ids'])
         if refs - known or set(scope[row['hypothesis_id']]) - refs:
             raise ProtocolError('synthesis must cite its current evidence and only known experiments')
-    proposal = report.get('strategy_proposal')
-    if proposal and set(proposal['source_node_ids']) - known:
-        raise ProtocolError('strategy proposal cites unknown evidence')
 
 
 def synthesize(snapshot, report):
@@ -176,9 +173,6 @@ def synthesize(snapshot, report):
     for row in report.get('hypothesis_summaries', []):
         record = tree['nodes'][row['hypothesis_id']]
         record['summaries'].append({'round': round_number, 'claim_revision': len(record['revisions']), **row})
-    if report.get('strategy_proposal'):
-        proposal = report['strategy_proposal']
-        tree['strategy_proposals'].append({'round': round_number, 'revision': canonical_hash(proposal), **proposal})
     if report.get('method_review_reason'):
         tree['review_due'] = report['method_review_reason']
 
@@ -258,5 +252,4 @@ def context(policy, snapshot, ticket, lineage, role):
     if not path.exists():
         write_json(path, detail)
     result['history_path'] = str(path)
-    result['strategy_proposal'] = (tree['strategy_proposals'] or [None])[-1]
     return result

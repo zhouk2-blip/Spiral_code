@@ -3,7 +3,7 @@
 Reference for `.claude/agents/improve.md`. The prompt says what improve is for and
 what it hands over; this file states, once each, the rules trusted code checks an
 improve answer against. The Research Intent skeleton, the phases and the
-implementation record are in `src/tool/ticket_roles.md`.
+implementation record are in the prompt.
 
 ## 1. The frozen ticket
 
@@ -94,7 +94,7 @@ An optional `method_change` names `scope` (`component` or `method_replacement`),
 
 ## 5. Hypothesis and design
 
-Study the Parent source and registered evidence. Compare materially different designs as described in `src/tool/research_strategy.md`. Bind `hypothesis_ids` and `design_comparison` at plan time. The frozen question scopes the design. If it must change, return a scope-change obstacle.
+In the Discovery screen the root runs the paper's method as published, and the first Child implements Idea's redesign on it (`ticket.objective` says so, `focus.method_proposal` holds the design); the root's run may correct the design, and the intent says where. Study the Parent source and registered evidence. Compare plausible changes to the Parent's decision and identify an observation that would distinguish them. Bind `hypothesis_ids` and `design_comparison` at plan time. The frozen question scopes the design. If it must change, return a scope-change obstacle.
 
 ## 6. Literature review
 
@@ -147,8 +147,8 @@ the observed activation, and keeps it apart from score gain.
 - The same check runs at binding and before the Candidate is sealed, so a model
   added during apply needs a revised intent first.
 - An upstream preparation checkpoint the Candidate continues from is registered
-  in `preparation_inputs` (`name`, `load`, `reason`); see **Preparation inputs**
-  in `src/tool/ticket_roles.md`.
+  in `preparation_inputs` (`name`, `load`, `reason`); see **Inheriting an
+  upstream checkpoint** in `docs/candidate-bundles.md`.
 
 ## 8. Revisiting an earlier result
 

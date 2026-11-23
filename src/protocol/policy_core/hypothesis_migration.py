@@ -6,7 +6,7 @@ from . import campaign, hypotheses, knowledge_campaign
 
 
 def preview(policy, snapshot, view, assignments):
-    tree = hypotheses.initialize(campaign.global_objective(snapshot)['goal'])
+    tree = hypotheses.initialize(campaign.global_objective(snapshot)['research_question'])
     # A historical method thesis is an original, untested claim. Preserve the
     # authoritative proposal on its lineage and index its actual experiments.
     for lid, lineage in snapshot['lineages'].items():

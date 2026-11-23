@@ -290,7 +290,13 @@ def global_objective(snapshot: Mapping[str, Any]) -> dict[str, Any]:
     accumulated evidence; a human steers a single round with a Round Injection.
     """
     settings = snapshot["settings"]
+    # Resumed campaigns keep the question their hypothesis tree already records.
+    root = snapshot.get("hypothesis_tree", {}).get("nodes", {}).get("root", {})
+    budget = settings["oracle_budget_per_task"]
     return {
+        "research_question": root.get("question") or settings.get("research_question") or (
+            f"How can we design more effective molecular optimization algorithms with at most {budget} oracle calls per task?"
+        ),
         "goal": "produce a reliably high-scoring algorithm on the frozen benchmark",
         "ranking": (
             "arithmetic mean of the seed-level macro scores; one macro score is the "
@@ -566,6 +572,18 @@ HUMAN_GATES = {
 }
 
 
+#: The two screening experiments of a Method Lineage. The root runs the paper's
+#: method as published, so the redesign Idea proposed is measured against it the
+#: way every later Child is measured: against a Parent that was already evaluated.
+SOURCE_ROOT_OBJECTIVE = (
+    "run the lineage's source method as published, as its root on the screening seed"
+)
+REDESIGN_OBJECTIVE = (
+    "implement Idea's redesign on the source-method root, so its gain over the source "
+    "method is measured"
+)
+
+
 def discovery_improving(snapshot: Mapping[str, Any]) -> list[str]:
     """The finalist lineages that still hold free-improvement budget."""
     return sorted(
@@ -609,7 +627,7 @@ def _discovery_tickets(
                     round_number=round_number,
                     seeds=[screen_seed],
                     parent_node_id=repair,
-                    objective="establish a viable Method Lineage root on the screening seed",
+                    objective=SOURCE_ROOT_OBJECTIVE,
                 )
             )
             continue
@@ -625,7 +643,7 @@ def _discovery_tickets(
                     seeds=[screen_seed],
                     parent_node_id=repair or lineage["root_node"],
                     role="structural",
-                    objective="make exactly one evidence-based coherent change to the lineage root",
+                    objective=REDESIGN_OBJECTIVE,
                 )
             )
     if not pairs_complete:

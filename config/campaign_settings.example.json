@@ -1,5 +1,6 @@
 {
   "run_tag": "example",
+  "research_question": "How can we design more effective molecular optimization algorithms with at most 300 oracle calls per task?",
   "task_ids": [
     "zaleplon_mpo",
     "deco_hop",

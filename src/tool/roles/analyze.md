@@ -38,6 +38,21 @@ this node and, when present, on the Parent. Report the observed direction and th
 measurement gaps for each. A root has no Parent: use the registered absolute or
 qualitative criteria and mark Parent values unavailable.
 
+Choose additional metrics according to the mechanism and the question under
+investigation. For a surrogate, compare the ranking **logged before feedback**
+with the realized score ranking among evaluated molecules in the same batch.
+For an evolutionary search, if ancestry and operator use were logged, measure
+the fraction of evaluated offspring that improved on their generating parents,
+grouped by operator. Other methods may need different measurements.
+
+Add each measured diagnostic to `observable_measurements` with a descriptive
+name (prefix `exploratory: ` for a metric chosen during analysis). In
+`finding_summary.results`, give its definition, the tasks, seeds or batches
+covered, and its interpretation alongside final Top-1. Cite the supporting
+artifacts in the audit. If a required trace is missing, describe the gap.
+Base the registered verdict on the original prediction and falsifier; an
+exploratory finding can motivate the next test.
+
 Do not invent numeric deltas or confidence values. Trusted code derives every
 score value from the Evaluation Replicas.
 
@@ -150,8 +165,8 @@ Rules:
   locating the passage, for example `policy/nodes/<node>.json` and
   `nodes/<node>/optimize.py`. Each is one existing file: cite
   `nodes/<node>/seed-0/trajectories/deco_hop.jsonl`, never the `trajectories`
-  directory. For derived audit files and validation before publishing, follow
-  **Audit artifacts and pre-publication checks** in `src/tool/shared_rules.md`.
+  directory. A directory, a missing file and a path outside the run are refused.
+  For derived audit files and validation before publishing, follow section 6.
 - **Measurements.** Preserve numerical values, Parent values, matched seeds,
   deltas and applicable thresholds; preserve checkable qualitative criteria
   without inventing a universal threshold.
@@ -188,3 +203,20 @@ evidence actually prices.
 - Mechanisms the node only retained unchanged belong in
   `contribution.composition`.
 - Use the intent’s mechanism IDs or signature, and query earlier experiments on this Parent when interpreting contribution.
+
+## 6. Audit artifacts and pre-publication checks
+
+Create derived Search audits under
+`policy/scratch/<ticket>/audit-seed-<N>-<task>.json`; record their task, frozen
+Search seed and run-relative input files. Use the request's Search panel and cite
+the underlying trajectory/log files alongside the audit. Existing
+`seed-<N>-<task>.json` files remain valid inside `policy/scratch/` when N belongs
+to that panel; preserve already cited files and their hashes.
+
+Before atomically publishing a response, validate its exact frozen context with
+`agents.validate(..., sources_root=<run directory>)`. Every declared evidence
+path must pass the file and Search-seed checks. Analyze's own future archive
+paths defer only existence, never seed scope. A rejection returns to its author
+before archive or round-close commitment; correct the unbound response at the
+same path. Preserve frozen reports and report a genuine provenance gap rather
+than renaming evidence to evade a check.

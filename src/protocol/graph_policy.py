@@ -60,6 +60,7 @@ from src.protocol.policy_core import (  # noqa: E402
     loop,
     close_recovery,
     site_publication,
+    task_inputs,
     transactions,
     bundle_changes,
     exploration,
@@ -180,7 +181,7 @@ def init_command(paths: Paths, settings_path: Path) -> dict[str, Any]:
         if allocation:
             raw['assigned_gpu_ids'] = allocation['assigned_gpu_ids']
         snapshot = campaign.initial_snapshot(raw)
-        snapshot['hypothesis_tree'] = hypotheses.initialize(campaign.global_objective(snapshot)['goal'])
+        snapshot['hypothesis_tree'] = hypotheses.initialize(campaign.global_objective(snapshot)['research_question'])
         if allocation:
             snapshot['slurm_allocation'] = allocation
         write_json(paths.settings, snapshot["settings"])
@@ -1184,6 +1185,7 @@ def _write_brief(paths, snapshot, reservation, role=None):
         "role": resolved,
         "ticket_id": ticket["ticket_id"],
         "brief": str(request_path),
+        "task_spec": task_inputs.task_spec(paths.root, request_path, brief),
         "slot_brief": str(path),
         "phase": phase,
         "intent_hash": brief['intent_hash'],
@@ -2907,6 +2909,11 @@ def build_parser() -> argparse.ArgumentParser:
                        "write the brief one per-ticket subagent reads (advance runs this)")
     briefing.add_argument("--slot", required=True, type=int)
     briefing.add_argument("--role", choices=sorted(agents.ROLE_PAYLOADS))
+    lookup = command("task-input", lambda p, a: task_inputs.lookup(
+        p.root, a.ref, a.fields, keys=a.keys), "list or read fields of a pinned research task")
+    lookup.add_argument("--ref", required=True, help="the task spec's versioned reference")
+    lookup.add_argument("--keys", action="store_true", help="list object keys or an array's length")
+    lookup.add_argument("fields", nargs="*", help="JSON Pointers such as /focus/method_proposal")
     command("assemble", lambda p, a: assemble_command(p, a.slot),
             "build one slot's completed result from its replicas"
             ).add_argument("--slot", required=True, type=int)

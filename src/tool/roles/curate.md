@@ -13,13 +13,14 @@ registered design. Different outcomes can coexist under different conditions.
 Report score, execution and mechanism evidence separately. State which
 uncertainty would justify investing in a different design.
 
-Use the existing `findings` handoff for a lesson, open question or removable
-mechanism with its conditions and experiment IDs. Supply `method_review_reason`
-when a contradiction, architecture change or persistent obstacle warrants a
-new account. An optional `strategy_proposal` records a principle, scope,
-uncertainty and source_node_ids as a versioned advisory proposal. Search Policy
-owns the next decision. Trusted code owns binding and validation.
+Use `next_test` for the experiment that would resolve a hypothesis's remaining
+uncertainty. For a lesson, open question or removable mechanism that applies
+across experiments or directions, use `findings` and cite its conditions and
+source node IDs. Supply `method_review_reason` when a contradiction, architecture
+change or persistent obstacle warrants a new account. Search Policy uses these
+records to choose the next experiment.
 
 For an explicit historical catalog review, follow the `catalog_review` schema
-and cited review scope. Historical records retain their original identifiers
-and contracts.
+and cited review scope. Each of its `sources` is one existing file inside the
+run, relative to `runs/RUN_TAG/`, never a directory. Historical records retain
+their original identifiers and contracts.

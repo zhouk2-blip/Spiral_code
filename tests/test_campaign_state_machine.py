@@ -34,6 +34,19 @@ class CampaignStateMachineTest(unittest.TestCase):
         second = self.campaign.plan()
         self.assertTrue(all(ticket["kind"] == "improve" for ticket in second["tickets"]))
 
+    def test_the_screen_measures_the_redesign_against_its_source(self) -> None:
+        """The root runs the paper's method as published; its first Child is Idea's redesign."""
+        work_plan = self.campaign.plan()
+        for ticket in work_plan["tickets"]:
+            self.assertEqual(ticket["objective"], campaign.SOURCE_ROOT_OBJECTIVE)
+            self.campaign.bind_proposal(ticket)
+            self.campaign.complete(ticket)
+        self.campaign.close()
+        for ticket in self.campaign.plan()["tickets"]:
+            lineage = self.campaign.snapshot["lineages"][ticket["lineage_id"]]
+            self.assertEqual(ticket["parent_node_id"], lineage["root_node"])
+            self.assertEqual(ticket["objective"], campaign.REDESIGN_OBJECTIVE)
+
     def test_failed_root_keeps_repairing_beyond_a_legacy_recovery_limit(self) -> None:
         self.campaign, handle = fixtures.temporary_campaign(recovery_attempt_limit=1)
         self.addCleanup(handle.cleanup)

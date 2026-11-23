@@ -28,7 +28,7 @@ class GuardTest(unittest.TestCase):
             "src/protocol/graph_policy.py",
             "src/protocol/policy_core/campaign.py",
             "schemas/research_protocol.schema.json",
-            "src/tool/shared_rules.md",
+            "src/tool/roles/improve.md",
             "tests/test_selection.py",
             "evaluate" + ".py",
             "heldout_tasks.json",

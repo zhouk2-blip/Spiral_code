@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, Iterator, Mapping, Protocol
 
 from . import ProtocolError, read_json
-from . import agents, campaign, execution, exploration, handoffs, heldout
+from . import agents, campaign, execution, exploration, handoffs, heldout, task_inputs
 
 #: What one ``advance`` call reports.
 #:   work         the outer orchestrator has agent or slot work to do
@@ -134,7 +134,7 @@ def advance(port: Port, max_steps: int = STEP_LIMIT) -> dict[str, Any]:
             try:
                 result = action()
             except agents.PendingAgentDecision as exc:
-                return stop('work', work=[_campaign_agent_work(step, exc)])
+                return stop('work', work=[_campaign_agent_work(port.paths.root, step, exc)])
             except ProtocolError as exc:
                 if refuse is not None:
                     try:
@@ -143,7 +143,7 @@ def advance(port: Port, max_steps: int = STEP_LIMIT) -> dict[str, Any]:
                         return stop('blocked', reason=f'{step} {target}: {exc}; {failure}')
                     continue
                 if getattr(exc, 'response_path', None):
-                    return stop('work', work=[_campaign_agent_work(step, exc, rejection=str(exc))])
+                    return stop('work', work=[_campaign_agent_work(port.paths.root, step, exc, rejection=str(exc))])
                 return stop('blocked', reason=f'{step} {target}: {exc}')
             performed.append({'step': step, 'target': target, 'result': _step_summary(result)})
             if isinstance(result, Mapping):
@@ -329,17 +329,18 @@ def _curation_step(port: Port, snapshot, refused):
             owed.append(refused[target])
         elif item['answered']:
             return ('curate_node', target, lambda item=item: port.curate(item['ticket_id']),
-                    lambda exc, item=item: _curation_work(item, exc))
+                    lambda exc, item=item: _curation_work(port.paths.root, item, exc))
         else:
-            owed.append(_curation_work(item))
+            owed.append(_curation_work(port.paths.root, item))
     return owed
 
 
-def _curation_work(item, exc=None):
+def _curation_work(policy, item, exc=None):
     """One node-mode Curate request; a refusal names the attempt to answer, which a conflict renews."""
+    path = Path(getattr(exc, 'request_path', None) or item['request_path'])
     return {'id': f"{item['ticket_id']}:curate:node", 'kind': 'agent', 'step': 'knowledge', 'role': 'curate',
             'mode': 'node', 'ticket_id': item['ticket_id'],
-            'request_path': str(getattr(exc, 'request_path', None) or item['request_path']),
+            'task_spec': task_inputs.task_spec(policy, path, read_json(path)), 'request_path': str(path),
             'response_path': str(getattr(exc, 'response_path', None) or item['response_path']),
             'rejection': str(exc) if exc is not None else None, 'note': item.get('note')}
 
@@ -437,15 +438,17 @@ def _agent_work(port: Port, ticket, role, *, rejection=None, note=None):
     brief = port.brief(slot, role)
     return {'id': f"{ticket['ticket_id']}:{role}:{brief['phase']}", 'kind': 'agent', 'step': 'ticket',
             'role': role, 'phase': brief['phase'], 'ticket_id': ticket['ticket_id'], 'slot': slot,
-            'request_path': brief['brief'], 'response_path': brief['response_path'],
+            'task_spec': brief['task_spec'], 'request_path': brief['brief'], 'response_path': brief['response_path'],
             'reservation': str(port.paths.slot_file(slot, 'ticket.json')), 'rejection': rejection, 'note': note}
 
 
-def _campaign_agent_work(step, exc, rejection=None):
-    request = read_json(Path(exc.request_path)) or {}
+def _campaign_agent_work(policy, step, exc, rejection=None):
+    path = Path(exc.request_path)
+    request = read_json(path)
     return {'id': Path(exc.request_path).stem, 'kind': 'agent', 'step': step, 'role': exc.role,
             'payload_kind': request.get('payload_kind'), 'mode': (request.get('context') or {}).get('mode'),
-            'request_path': str(exc.request_path), 'response_path': str(exc.response_path), 'rejection': rejection}
+            'task_spec': task_inputs.task_spec(policy, path, request),
+            'request_path': str(path), 'response_path': str(exc.response_path), 'rejection': rejection}
 
 
 def _seed_label(seeds) -> str:

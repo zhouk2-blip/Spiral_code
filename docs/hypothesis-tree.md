@@ -28,9 +28,12 @@ supports deeper inspection under the request's objective-visibility rules.
 1. **Idea → Draft.** A valid method proposal cites a primary source, distinguishes
    its evidence from transfer assumptions, and supplies an initial design and a
    conditional hypothesis. Binding it commits the claim and the original
-   proposal together, before Draft receives its request.
+   proposal together, before Draft receives its request. Draft reproduces the
+   source method as the lineage root and the first Improve implements the
+   proposed design on it, so the first comparison a direction records is its
+   redesign against its source.
 2. **Draft or Improve → implementation.** Register the source and candidate
-   computations, an alternative architecture, numerical rationale, capabilities,
+   computations, an alternative architecture, decision rationale, capabilities,
    observables, conditions and falsifier. Protocol code binds the design before
    issuing the apply request. Coordinated changes can implement one causal
    hypothesis. A seal or evaluation evidence freezes the design for every seed.
@@ -44,7 +47,9 @@ supports deeper inspection under the request's objective-visibility rules.
    across experiments, including counterexamples and conditions. Additional
    implications can connect an experiment to other existing hypotheses. The
    binding preserves which associations were registered ahead of evaluation.
-   Curate can propose a sourced, scoped strategy revision for later consideration.
+   Curate records each hypothesis's suggested experiment in `next_test` and
+   reports transferable lessons in `findings`. Search Policy reads these
+   findings through the catalog handoff when choosing the next experiment.
 4. **Method research → experiment planning.** Research in Depth requests
    `method_research` before its portfolio decision. A new account reconstructs
    the method, explains its assumptions and develops distinguishable

@@ -13,10 +13,12 @@ Project development must not rewrite historical experiment records,
 run formal experiments, consume oracle budget, select a Research in
 Depth lineage, or advance a real campaign.
 
-You drive one campaign of the Agent-Directed Research Graph Protocol. Every
-scientific decision comes from a research subagent; every rule comes from
-`src/protocol/graph_policy.py`. You schedule work, run subagents, and move files. You
-never choose a parent, a seed, an oracle budget, a batch size, or a stage.
+You orchestrate one campaign. Dispatch the ready roles reported by
+`src/protocol/graph_policy.py`, run the indicated slot commands and collect
+responses. The researcher sets the campaign question. Within its role and the
+registered experiment, each research subagent decides what to investigate and
+does the work itself. The protocol owns experiment identity and evaluation
+conditions.
 
 Read `src/tool/contract.md` for the hard protocol. What each subagent receives
 and must return is stated in its own `.claude/agents/<role>.md`.
@@ -24,7 +26,8 @@ and must return is stated in its own `.claude/agents/<role>.md`.
 ## The stages
 
 ```text
-Discovery           the screen: every Method Lineage's root and one Improve on the screening seed,
+Discovery           the screen: every Method Lineage's root (its base paper's method as published) and
+                    Idea's redesign as the first Child, on the screening seed,
                     the Top-K on every Search Seed, the finalists by three-seed mean;
                     then free improvement: each finalist spends its improvement budget in
                     Sibling Waves, with no Blueprint and no Layer
@@ -82,14 +85,18 @@ the `performed` steps, and the outer work:
 Each work item has a stable `id`; an item you already started comes back with
 the same id until it is done, so never dispatch an id twice.
 
-Before accepting a role response, require the contract's Shared rules
-**Audit artifacts and pre-publication checks**: the role validates its frozen
+Before accepting a role response that cites evidence files, require
+**Audit artifacts and pre-publication checks** in
+`src/tool/roles/analyze.md`: the role validates its frozen
 request and cited Search files before atomically publishing the response.
 Binding checks file paths and seed scope before archive or round-close
 commitment; return a rejection to the same role under the same work id.
 
-- `kind: agent`: run `role` against `request_path` and write its JSON to
-  `response_path`. A per-ticket item names `ticket_id`, `slot`, `phase` and the
+- `kind: agent`: start the named role in the campaign checkout with **only its
+  `task_spec`**, plus any `rejection` or `note`. The agent uses its versioned `ref` to read the
+  fields it needs, follows the evidence and writes to the supplied
+  `response_path`. The full request and slot reservation stay with the runner.
+  A per-ticket item names `ticket_id`, `slot`, `phase` and the
   slot `reservation` (ticket and frozen stage profile). `rejection` holds the
   error a refused response got; give it to the role, which writes a corrected
   response to the same path. `note` explains a repeated request (a failed smoke,
@@ -218,14 +225,15 @@ hardware and does not require the historical Parent GitHub branch. A Blueprint
 ticket reads the archived Parent directly; setup creates no worktree or
 environment for it.
 
-### 4. Write the brief, then run the research subagent
+### 4. Dispatch the research subagent
 
-Every per-ticket subagent reads one brief. Write it first:
+During normal dispatch, `advance` supplies the task spec. For manual
+per-ticket dispatch, obtain the same spec with:
 
 `python3 src/protocol/graph_policy.py brief --run-tag RUN_TAG --slot N --role ROLE`
 
-The command returns an immutable `brief` path and an absolute `response_path`.
-Hand the subagent that `brief` path. The `.slots/slot-N.brief.json` alias is
+Pass the returned `task_spec` to the role. Its `ref` identifies this
+revision even after the slot is reused. The `.slots/slot-N.brief.json` alias is
 refreshed on binding and removed when the slot is reassigned. Requests declare
 `phase` and the bound `intent_hash`. They carry the frozen task/profile, available
 seed evidence and comparison completeness, relevant mechanisms, and paths to the
@@ -269,13 +277,11 @@ proposal is bound. In Research in Depth a plan may return a structured
 `plan_obstacle` instead of an intent; `bind-intent` then cancels the unstarted
 ticket, frees its slot and refunds its window position, and the next
 `search_policy` request lists it in `plan_obstacles` for an
-`obstacle_dispositions` decision. The shared rules for draft, improve and debug
-are in `src/tool/ticket_roles.md`, which each of those agent files names under
-"Read first".
+`obstacle_dispositions` decision. Draft, improve and debug each state their own
+plan and apply rules in their prompt.
 
-After `bind-intent`, dispatch apply with the fresh immutable `brief` path returned
-by that command. It contains the normalized bound intent; keep the earlier plan
-request as history.
+After `bind-intent`, dispatch apply with the new `next_request.task_spec`.
+Its reference resolves the normalized bound intent.
 
 Every bind command journals the response it accepted under
 `policy/{idea,intent,blueprint}_bindings/`. Repeating a bind with the same

@@ -405,12 +405,13 @@ These counts freeze when Discovery starts; a human may change the improvement bu
 For each of the sixteen Method Lineages:
 
 1. Idea proposes a meaningfully different algorithmic method.
-2. Draft creates its root Algorithm Node.
+2. Draft creates its root Algorithm Node: the base paper's method as published.
 3. The root runs on seed 0 and must finish `ok`.
 4. Analyze records its mechanism and score evidence.
-5. Improve makes exactly one evidence-based coherent change.
+5. Improve implements Idea's redesign on that root; the redesign may combine
+   other papers' mechanisms with the base paper's loop.
 6. The Improve Child runs on seed 0 and must finish `ok`.
-7. Analyze and Curate record the paired result.
+7. Analyze and Curate record the paired result: the redesign against its source.
 
 The Improve cannot start before the root succeeds. A failed attempt enters Debug/recovery and does not satisfy the pair. Cumulative recovery attempts are recorded for audit only: they cannot make the lineage nonviable, create a replacement lineage, or advance or end a stage. Normal repair, retries and per-execution timeouts remain in force. The legacy `recovery_attempt_limit` setting is accepted but ignored. Discovery requires sixteen successful root-plus-Improve pairs; crashed nodes do not count toward the quota.
 
@@ -1068,11 +1069,10 @@ policy_core/execution.py
     bootstrap, slots, replica queue, Slurm execution, receipts, and recovery
 ```
 
-Each role's prompt lives in its own agent file, one readable page; the rules several roles share and each role's field rules are written once and named under its "Read first":
+Each role's prompt lives in its own agent file, one readable page that states the role's whole job; the exact rules behind a refused answer are written once per role and named under its "Read first":
 
 ```text
 .claude/agents/<role>.md
-src/tool/shared_rules.md, src/tool/ticket_roles.md
 src/tool/roles/<role>.md
 ```
 

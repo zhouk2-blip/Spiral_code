@@ -6,6 +6,7 @@ happens again.
 """
 from __future__ import annotations
 
+import json
 import re
 import unittest
 from pathlib import Path
@@ -13,13 +14,51 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 AGENT_DIR = REPO_ROOT / ".claude" / "agents"
 ROLE_RULES = sorted((REPO_ROOT / "src" / "tool" / "roles").glob("*.md"))
-SHARED_RULES = [REPO_ROOT / "src" / "tool" / "shared_rules.md", REPO_ROOT / "src" / "tool" / "ticket_roles.md",
-                *ROLE_RULES]
+#: The rule files prompts name under "Read first": one per role, none shared.
+RULE_FILES = list(ROLE_RULES)
+#: Rule files several roles once read. Each role now states its own job.
+REMOVED_SHARED_RULES = ("shared_rules.md", "ticket_roles.md")
+#: The roles `policy_core.anonymity.DESIGN_ROLES` hands labelled requests.
+DESIGN_ROLES = ("idea", "draft", "improve", "debug", "search_policy")
 #: The sections every agent prompt has, in this order.
 PROMPT_SECTIONS = ("# Role", "# Read first", "# Input", "# Do", "# Output", "# Never")
 #: A prompt is a page a person reads; field rules belong in the files it names.
-PROMPT_LINE_LIMIT = 200
+PROMPT_LINE_LIMIT = 160
+#: The payload each JSON skeleton in a prompt's Output section shows, in order.
+OUTPUT_SKELETONS = {
+    "idea": ("method_proposal",),
+    "draft": ("research_intent", "implementation_record"),
+    "improve": ("research_intent", "implementation_record"),
+    "debug": ("recovery_repair", "implementation_record"),
+    "analyze": ("analysis_report",),
+    "blueprint": ("layer_blueprint",),
+    "curate": ("curate_report",),
+    "search_policy": ("search_policy", "anchor_decision"),
+}
 REFERENCE = re.compile(r"`([A-Za-z0-9_./-]+\.(?:md|py|json))`")
+
+
+def filled(value, key=None):
+    """A skeleton with each placeholder replaced by a value of the shape it stands for."""
+    if isinstance(value, dict):
+        return {name: filled(item, name) for name, item in value.items()}
+    if isinstance(value, list):
+        return [filled(item, key) for item in value]
+    if not isinstance(value, str):
+        return value
+    if key in {"node_id", "parent_node_id", "selected_anchor"} or value == "n-...":
+        return "n-000000000001"
+    if key in {"intent_hash", "method_account_revision"}:
+        return "a" * 64
+    if key in {"lineage_id", "layer_id"}:
+        return {"lineage_id": "L01", "layer_id": "layer_id"}[key]
+    if value.startswith("h-"):
+        return "h-example"
+    if " | " in value:
+        return value.split(" | ")[0]
+    if "..." in value or " " in value:
+        return value + " (placeholder prose, long enough for any minimum length)"
+    return value
 
 
 #: Paths a campaign creates at runtime rather than paths committed to the repo.
@@ -45,7 +84,7 @@ class DocumentReferenceTest(unittest.TestCase):
         return (
             sorted(AGENT_DIR.glob("*.md"))
             + sorted(COMMAND_DIR.glob("*.md"))
-            + SHARED_RULES + [REPO_ROOT / "README.md", REPO_ROOT / "src" / "tool" / "program.md",
+            + RULE_FILES + [REPO_ROOT / "README.md", REPO_ROOT / "src" / "tool" / "program.md",
                REPO_ROOT / "src" / "tool" / "contract.md"]
         )
 
@@ -111,10 +150,10 @@ class DocumentReferenceTest(unittest.TestCase):
 
 
 class AgentPromptTest(unittest.TestCase):
-    """Each agent prompt says what the role is for and what it hands over.
+    """Each agent prompt states its own job: its handoff, its request, its answer.
 
-    Rules several roles share, and a role's field rules, are written once under
-    `src/tool/` and named under "Read first"; nothing is copied into a prompt.
+    Only the exact rules behind a refused answer live outside a prompt, one file
+    per role under `src/tool/roles/`. No rule file is shared between roles.
     """
 
     def agents(self) -> list[Path]:
@@ -150,13 +189,70 @@ class AgentPromptTest(unittest.TestCase):
     def test_every_agent_names_the_rules_it_must_read(self) -> None:
         for path in self.agents():
             read_first = self.section(path.read_text(encoding="utf-8"), "# Read first")
-            required = ["src/tool/shared_rules.md"]
-            if path.stem in {"draft", "improve", "debug"}:
-                required.append("src/tool/ticket_roles.md")
+            required = []
             if (REPO_ROOT / "src" / "tool" / "roles" / path.name).is_file():
                 required.append(f"src/tool/roles/{path.name}")
             for source in required:
                 self.assertIn(f"`{source}`", read_first, f"{path.name} does not tell its agent to read {source}")
+
+    def test_every_agent_reads_and_answers_its_own_request(self) -> None:
+        """With no rule file shared between roles, each prompt carries how to open its request."""
+        for name in REMOVED_SHARED_RULES:
+            self.assertFalse(
+                (REPO_ROOT / "src" / "tool" / name).exists(),
+                f"{name}: a rule file several roles read competes with each role's own prompt",
+            )
+        for path in self.agents():
+            text = path.read_text(encoding="utf-8")
+            self.assertIn("graph_policy.py task-input --run-tag RUN_TAG --ref REF ",
+                          self.section(text, "# Input"),
+                          f"{path.name} does not say how to read its request")
+            output = self.section(text, "# Output")
+            self.assertIn("```json", output, f"{path.name} does not show the JSON it returns")
+            self.assertIn("`response_path`", output, f"{path.name} does not say where its answer goes")
+            self.assertIn("correct it at the same path", output,
+                          f"{path.name} does not say what to do with a refused answer")
+
+    def test_every_output_skeleton_is_a_valid_payload(self) -> None:
+        """The JSON a prompt shows is the shape trusted code accepts, field for field."""
+        from src.protocol.policy_core import validate_payload
+
+        for path in self.agents():
+            output = self.section(path.read_text(encoding="utf-8"), "# Output")
+            blocks = re.findall(r"```json\n(.*?)```", output, re.S)
+            kinds = OUTPUT_SKELETONS[path.stem]
+            self.assertEqual(len(blocks), len(kinds), f"{path.name} shows another number of skeletons")
+            for kind, block in zip(kinds, blocks):
+                validate_payload(kind, filled(json.loads(block)), label=f"{path.name} {kind}")
+
+    def test_every_design_role_forbids_undoing_objective_labels(self) -> None:
+        """A design role's prompt is the only place its reader learns what not to open."""
+        for role in DESIGN_ROLES:
+            text = (AGENT_DIR / f"{role}.md").read_text(encoding="utf-8")
+            self.assertIn("which Objective a label names", self.section(text, "# Never"),
+                          f"{role}.md does not forbid undoing the labels")
+
+    def test_a_design_reaches_the_role_that_implements_it(self) -> None:
+        """Improve delivers the old and the new core algorithm, and what the new one gains."""
+        for role in ("draft", "improve"):
+            text = (AGENT_DIR / f"{role}.md").read_text(encoding="utf-8")
+            self.assertIn("pseudocode", self.section(text, "# Do"),
+                          f"{role}.md does not ask for the design as pseudocode")
+        output = self.section((AGENT_DIR / "improve.md").read_text(encoding="utf-8"), "# Output")
+        design = json.loads(re.findall(r"```json\n(.*?)```", output, re.S)[0])["design_comparison"]
+        self.assertLessEqual(
+            {"source_computation", "candidate_computation", "alternative_design",
+             "numerical_basis", "new_capability"}, design.keys(),
+            "improve.md does not show the Parent and the new design side by side")
+
+    def test_the_first_comparison_is_the_redesign_against_its_source(self) -> None:
+        """Draft reproduces the paper; the first Improve implements Idea's redesign on it."""
+        draft = (AGENT_DIR / "draft.md").read_text(encoding="utf-8")
+        self.assertIn("paper's original method", self.section(draft, "# Role"))
+        self.assertIn("Implement Idea's redesign", self.section(draft, "# Never"))
+        improve = self.section((AGENT_DIR / "improve.md").read_text(encoding="utf-8"), "# Role")
+        self.assertIn("`/ticket/objective`", improve)
+        self.assertIn("`/focus/method_proposal`", improve)
 
     def test_every_role_reference_belongs_to_an_agent(self) -> None:
         for path in ROLE_RULES:

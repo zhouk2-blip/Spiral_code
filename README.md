@@ -18,6 +18,10 @@ designs and conditional conclusions through to cataloged experiments. Use
 experiments and `research_catalog.py locate` to inspect source, reports and
 Search artifacts. See [campaign hypotheses and adoption](docs/hypothesis-tree.md).
 
+`advance` dispatches each research role with a compact `task_spec`. Agents use
+`graph_policy.py task-input` to read selected fields from their pinned request,
+then follow the references to source code, experiments and hypothesis records.
+
 The benchmark is five independent GuacaMol and PMO objectives. Each task allows
 exactly 300 unique oracle calls, ten of which are fixed initial molecules. The
 score of one evaluation is `val_score`, the equal-weight mean of the five final
@@ -28,7 +32,9 @@ Top-1 values. A node is ranked by the arithmetic mean of its seed-level scores.
 ```text
 A. Discovery
    the screen
-     16 diverse Method Lineages, each with a root and one Improve on seed 0
+     16 diverse Method Lineages on seed 0: each root runs its base paper's method
+     as published, and its first Child implements Idea's redesign of it, which
+     may combine other papers
      Top 8 representatives receive seeds 1 and 2
      Top 4 by three-seed mean are the finalists
    free improvement of the finalists
@@ -97,9 +103,8 @@ schemas/ tests/ .claude/ .codex/
 | `docs/design/context.md` | The vocabulary companion to that specification. |
 | `src/tool/contract.md` | The hard benchmark protocol and the `optimize.py` contract. |
 | `src/tool/program.md` | The orchestrator loop that drives one campaign. |
-| `.claude/agents/<role>.md` | Each research role's prompt, one readable page: its role and handoff, what it reads first, its input, what it does, its output, and what it never does. |
-| `src/tool/shared_rules.md`, `src/tool/ticket_roles.md` | Rules several roles share, written once and named under each prompt's "Read first". |
-| `src/tool/roles/<role>.md` | The field rules trusted code checks that role's answer against (improve, analyze, curate, search_policy). |
+| `.claude/agents/<role>.md` | Each research role's prompt, one readable page that states the whole job: its role and handoff, what it reads first, its task spec, the steps it takes, the JSON it returns, and what it never does. |
+| `src/tool/roles/<role>.md` | The exact rules behind a refused answer, for the roles whose answers need them (improve, analyze, curate, search_policy). |
 | `schemas/research_protocol.schema.json` | Every payload, in one versioned artifact. |
 | `runs/RUN_TAG/policy/blueprints/` | The workflow decomposition and refinement plan of the node Finetune selected, produced by the `blueprint` role. There is no generic workflow document; the Blueprint replaces it. |
 | `src/tool/smiles_method.md`, `src/tool/cross_domain_black_box_methods.md` | Method catalogues the Idea role mines. |
@@ -179,8 +184,12 @@ python3 src/protocol/graph_policy.py status  --run-tag NAME
 python3 src/protocol/graph_policy.py advance --run-tag NAME
 ```
 
-Copy `config/campaign_settings.example.json` and edit it before a real campaign. Every
-value marked supplied or calibrated is a launch input: the
+Copy `config/campaign_settings.example.json` and set `research_question` to the scientific
+question Discovery should investigate. It becomes the hypothesis tree's root and
+appears in the Idea brief. The example asks how to improve molecular optimization
+with at most 300 oracle calls per task.
+
+Every value marked supplied or calibrated is a launch input: the
 base task timeout, the prepare timeout, the node timeout grace, the Anchor
 equivalence margin, the per-task regression margins, and the minimum mean effect
 per stage. Bootstrap fails with the exact missing field name rather than
@@ -283,10 +292,11 @@ env -u SLURM_JOB_ID -u SLURM_JOBID python3 -m unittest discover -s tests -t .
 
 The test tree needs no third-party package. Each `.claude/agents/<role>.md` is one
 readable page with the same six sections: Role (with the handoff drawn), Read
-first, Input, Do, Output and Never. Everything longer is written once under
-`src/tool/` and named under "Read first": `src/tool/shared_rules.md` (every
-role), `src/tool/ticket_roles.md` (draft, improve, debug) and
-`src/tool/roles/<role>.md` (a role's field rules). Nothing is copied into a prompt. `sync_agents.py` projects the agent
+first, Input, Do, Output and Never. Each prompt states its own job in full: the
+task spec it is handed, the command that reads its request, a few numbered
+steps, and the JSON it returns. No rule file is shared between roles. Only the
+exact rules behind a refused answer live outside a prompt, in
+`src/tool/roles/<role>.md`, named under "Read first". `sync_agents.py` projects the agent
 files and `.claude/hooks/guard.py` into `.codex/`.
 
 ## Campaign artifacts
