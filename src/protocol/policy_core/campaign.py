@@ -334,6 +334,7 @@ def initial_snapshot(settings: Mapping[str, Any]) -> dict[str, Any]:
     budget = int(normalized["discovery_lineage_budget"])
     return {
         "schema_version": SNAPSHOT_VERSION,
+        "discovery_design": "idea_root",
         "run_tag": str(normalized["run_tag"]),
         "settings": normalized,
         "settings_hash": settings_hash(normalized),
@@ -572,9 +573,9 @@ HUMAN_GATES = {
 }
 
 
-#: The two screening experiments of a Method Lineage. The root runs the paper's
-#: method as published, so the redesign Idea proposed is measured against it the
-#: way every later Child is measured: against a Parent that was already evaluated.
+DRAFT_ROOT_OBJECTIVE = "implement Idea's complete first_design as the lineage root on the screening seed"
+
+# Earlier snapshots retain their published-paper root and redesign Child.
 SOURCE_ROOT_OBJECTIVE = (
     "run the lineage's source method as published, as its root on the screening seed"
 )
@@ -607,18 +608,16 @@ def _discovery_tickets(
     seeds = list(settings["search_seeds"])
     screen_seed = seeds[0]
     tickets: list[dict[str, Any]] = []
-    pairs_complete = True
+    idea_roots = snapshot.get('discovery_design') == 'idea_root'
 
     for lineage_id in sorted(snapshot["lineages"]):
         lineage = snapshot["lineages"][lineage_id]
         if lineage["state"] in {"nonviable", "discovery_screened"}:
             continue
         root = _node(view, lineage.get("root_node"))
-        improve = _node(view, lineage.get("first_improve_node"))
         repair = lineage.get("recovery_target")
         if root is None or not _is_ok(root):
             repair = repair or (root or {}).get("node_id")
-            pairs_complete = False
             tickets.append(
                 _ticket(
                     kind="recovery" if repair else "draft",
@@ -627,13 +626,15 @@ def _discovery_tickets(
                     round_number=round_number,
                     seeds=[screen_seed],
                     parent_node_id=repair,
-                    objective=SOURCE_ROOT_OBJECTIVE,
+                    objective=DRAFT_ROOT_OBJECTIVE if idea_roots else SOURCE_ROOT_OBJECTIVE,
                 )
             )
             continue
+        if idea_roots:
+            continue
+        improve = _node(view, lineage.get('first_improve_node'))
         if improve is None or not _is_ok(improve):
             repair = repair or (improve or {}).get("node_id")
-            pairs_complete = False
             tickets.append(
                 _ticket(
                     kind="recovery" if repair else "improve",
@@ -646,7 +647,7 @@ def _discovery_tickets(
                     objective=REDESIGN_OBJECTIVE,
                 )
             )
-    if not pairs_complete:
+    if tickets:
         return tickets
 
     shortlist = _discovery_representatives(snapshot, view)
@@ -697,12 +698,18 @@ def _improvement_tickets(snapshot: Mapping[str, Any], round_number: int) -> list
                     role="structural",
                     wave=int(lineage["waves_used"]) + 1,
                     objective=(
-                        "make one coherent, evidence-based improvement to this lineage's current "
+                        "test one evidence-based algorithmic mechanism change on this lineage's current "
                         "Anchor; the change is this lineage's own to choose"
                     ),
                 )
             )
     return tickets
+
+
+def _screen_nodes(snapshot, lineage, view):
+    """Yield eligible screening designs under the policy frozen at campaign creation."""
+    keys = ('root_node',) if snapshot.get('discovery_design') == 'idea_root' else ('root_node', 'first_improve_node')
+    return (_node(view, lineage.get(key)) for key in keys)
 
 
 def _discovery_representatives(
@@ -716,8 +723,7 @@ def _discovery_representatives(
         if lineage["state"] == "nonviable":
             continue
         best: tuple[str, float] | None = None
-        for key in ("root_node", "first_improve_node"):
-            node = _node(view, lineage.get(key))
+        for node in _screen_nodes(snapshot, lineage, view):
             if node is None or not _is_ok(node):
                 continue
             score = finite_float(
@@ -742,12 +748,11 @@ def _screen_complete(snapshot: Mapping[str, Any], view: Mapping[str, Any]) -> bo
     if len(active) < int(settings["discovery_lineage_budget"]):
         return False
     for lineage in active:
-        for key in ("root_node", "first_improve_node"):
-            node = _node(view, lineage.get(key))
+        for node in _screen_nodes(snapshot, lineage, view):
             if node is None or not _is_ok(node):
                 return False
             if node.get("mechanism_result") is None:
-                # The pair is not evidence until Analyze has reached a verdict.
+                # Screening requires an analyzed design.
                 return False
     for _lineage_id, node_id, _score in _discovery_representatives(snapshot, view)[
         : int(settings["discovery_top_k"])
@@ -795,7 +800,7 @@ def _screen_discovery(snapshot: dict[str, Any], view: Mapping[str, Any]) -> dict
                 "anchor": node_id,
                 "promoted": True,
                 "source": "discovery_screen",
-                "reason": "highest three-seed mean among this lineage's representatives",
+                "reason": "selected by the representative's mean across Search Seeds",
             }
         ]
     snapshot["discovery_screen"] = {
@@ -1169,7 +1174,7 @@ def _depth_tickets(
         for position in admitted:
             exploration.check_continuation(position, lineage['anchor'], view, epoch['epoch'])
             exploration.check_ablation(position, view)
-        exploration.refuse_retunes(admitted)
+        exploration.refuse_retunes(admitted, single_mechanism=snapshot.get('discovery_design') == 'idea_root')
         exploration.check_recoveries(admitted, snapshot, view)
         exploration.check_obstacles(admitted, window)
 

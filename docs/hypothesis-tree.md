@@ -28,15 +28,17 @@ supports deeper inspection under the request's objective-visibility rules.
 1. **Idea → Draft.** A valid method proposal cites a primary source, distinguishes
    its evidence from transfer assumptions, and supplies an initial design and a
    conditional hypothesis. Binding it commits the claim and the original
-   proposal together, before Draft receives its request. Draft reproduces the
-   source method as the lineage root and the first Improve implements the
-   proposed design on it, so the first comparison a direction records is its
-   redesign against its source.
+   proposal together, before Draft receives its request. Draft implements the
+   complete proposed design as the lineage root. If a compatible released
+   implementation of the paper exists, the root carries a paired screening-seed
+   evaluation under `paper-baseline/`. Analyze receives its status and measured
+   delta. The absolute score of the root determines eligibility. The redesign's
+   joint effect can motivate subsequent single-mechanism experiments.
 2. **Draft or Improve → implementation.** Register the source and candidate
    computations, an alternative architecture, decision rationale, capabilities,
    observables, conditions and falsifier. Protocol code binds the design before
-   issuing the apply request. Coordinated changes can implement one causal
-   hypothesis. A seal or evaluation evidence freezes the design for every seed.
+   issuing the apply request. Idea may redesign multiple mechanisms. Each Improve
+   Child tests a single algorithmic intervention against its actual Parent. A seal or evaluation evidence freezes the design for every seed.
    A new design motivated by the results requires another ticket. Debug binds a
    repair that preserves the intended design. When Debug returns a design obstacle,
    Depth sends it back to Search Policy. In Discovery the protocol reopens the
@@ -47,6 +49,8 @@ supports deeper inspection under the request's objective-visibility rules.
    across experiments, including counterexamples and conditions. Additional
    implications can connect an experiment to other existing hypotheses. The
    binding preserves which associations were registered ahead of evaluation.
+   A later replica inherits the design's registered targets. It may contribute
+   further exploratory evidence to a previously suggested association.
    Curate records each hypothesis's suggested experiment in `next_test` and
    reports transferable lessons in `findings`. Search Policy reads these
    findings through the catalog handoff when choosing the next experiment.
@@ -56,7 +60,10 @@ supports deeper inspection under the request's objective-visibility rules.
    architectural hypotheses. Ordinary rounds may explicitly reuse a revision.
    A method change or a Curate review reason calls for a substantive review.
    Once accepted, the account and handoff survive a restart while the portfolio
-   is still unanswered. `experiment_planning` cites that revision and explains
+   is still unanswered. If review is due on an existing account, the new
+   account must incorporate cited experimental evidence. A conclusion can
+   survive a review that revises its supporting observations or conditions.
+   The handoff keeps the review reason. `experiment_planning` cites that revision and explains
    each question, Parent's capabilities, timing and outcome-dependent decision.
    Improve owns the detailed design inside that scope.
 5. **Selection and stage gates.** `anchor_selection` keeps its own shortlist and

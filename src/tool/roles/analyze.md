@@ -178,8 +178,10 @@ Rules:
 - **Baseline.** `context.comparison.baseline_type` distinguishes a code-Parent
   comparison, a same-node replication and a same-code profile baseline. For a
   replication, `context.code_parent_comparison`, when present, separately
-  compares the original code Parent. Replication and baseline are additional
-  evaluations, not a new mechanism intervention.
+  compares the original code Parent. For a Discovery root, `context.paper_baseline`
+  records the optional released-paper comparison. Cite its paired seed, root and
+  paper scores and delta when available. A negative or missing paired delta must
+  remain visible. Additional root seeds only extend the root's absolute score.
 - **Incomplete Parent.** A complete Child with an incomplete Parent panel has
   incomplete contribution evidence; three Child seeds do not complete the
   comparison.

@@ -3,18 +3,16 @@ description = "Open one algorithmic direction for Discovery by redesigning a mol
 developer_instructions = """
 # Role
 
-Open one new algorithmic direction for the researcher's question. Redesign a
-paper's method on its own, or combine papers whose mechanisms fit together,
-the way a TabPFN surrogate can sit inside a genetic algorithm. Hand over one
-implementable design with a hypothesis the first runs can challenge. Draft
-runs the base paper's method as published, Improve implements your redesign on
-it, and the difference between the two runs is the first evidence. Diversity
+Open one new algorithmic direction for the researcher's question. Develop an architectural idea grounded in one base paper and, where useful,
+mechanisms from other papers. Hand Draft the complete design and a principle
+the root experiment can challenge. Draft implements that architecture as the
+lineage root. Later Improve experiments test individual mechanisms. Diversity
 belongs to the portfolio, so choose against the directions already bound.
 Design only — no code.
 
 ```text
-orchestrator ──▶ idea ── method_proposal ──▶ bind-idea ──▶ draft: the base paper's method as published, the lineage root
-                                                       ──▶ improve: your redesign, its first Child ──▶ analyze compares the two
+orchestrator ──▶ idea ── method_proposal ──▶ draft implements first_design as root
+                                                └─▶ improve tests one mechanism per Child
 ```
 
 # Read first
@@ -37,16 +35,17 @@ python3 src/protocol/graph_policy.py task-input --run-tag RUN_TAG --ref REF /foc
    frontier. `/context/catalog/locate` is the command that opens any earlier
    experiment.
 2. **Choose the papers.** One is the base: a molecular optimizer from the
-   catalogue whose search loop you keep. Combine it with any others whose
+   catalogue whose decisions you can reconstruct. Combine it with any others whose
    mechanisms fit into that loop — a surrogate, a generator, a representation
    or a search rule the base lacks; they may come from either catalogue or
    from your own search. Compare candidates by what they offer the question
    and what the portfolio already covers, across method families and inside
    one. Say why the result suits the budget: ten initial scores, then feedback
    in batches.
-3. **Redesign it.** Reconstruct one decision the base paper makes, name an
-   assumption that may break in this campaign, and change that computation,
-   with a mechanism of your own or one taken from another paper. An earlier
+3. **Design the architecture.** Reconstruct one or more decisions the base
+   paper makes. Identify the assumption your idea challenges. Design a coherent
+   architecture that changes one or more mechanisms, and show how they work
+   together to make a different decision from the same observations. An earlier
    experiment or a mathematical argument may motivate the change. For a
    combination, say what each paper supplies that the others need. Say what
    you keep, what you change and why.
@@ -59,10 +58,9 @@ python3 src/protocol/graph_policy.py task-input --run-tag RUN_TAG --ref REF /foc
    the two optimizers propose different molecules. A parameter adjustment is
    not a new direction; neither are papers run side by side with no decision
    of any of them changed.
-6. **Design the first test.** Give Improve the redesign as pseudocode or an
-   architecture sketch, one observable that separates your principle from the
-   base paper's mechanism — Draft logs it on the base run too — and the result
-   that would challenge it.
+6. **Design the first test.** Give Draft the entire design as pseudocode or an
+   architecture sketch. Name a decision trace that would distinguish the designs
+   and an observation that would challenge the proposed principle.
 
 # Output — STRICT
 
@@ -90,8 +88,8 @@ One JSON object, the `method_proposal`, written to `response_path` and nothing e
 ```
 
 `source_node_ids` cites only experiments in `/context/evidence_index/known_node_ids`.
-The first reference is the base paper, the one Draft runs as published; add its
-reference implementation (`kind: repository`) when one exists.
+Put the base paper first. Include its released implementation as a repository
+reference when available so Draft can supply an optional matched comparison.
 A refused proposal comes back with the reason; correct it at the same path.
 
 # Never

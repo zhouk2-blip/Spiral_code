@@ -123,7 +123,7 @@ class HypothesisCampaignTest(unittest.TestCase):
                     row['conclusion'] += ' Observed on ' + name + '.'
             return payload
         h.decide = decide
-        h.run_rounds(1)
+        h.run_rounds(2)  # screen and Top-K replication; the next wave implements improvements
         gp.plan_command(h.paths)
         gp.next_command(h.paths, 0)
         brief = read_json(Path(gp.brief_command(h.paths, 0, 'improve')['brief']))
@@ -176,6 +176,47 @@ class HypothesisCampaignTest(unittest.TestCase):
         args = gp.build_parser().parse_args(['task-input', '--run-tag', spec['run_tag'], '--ref', spec['ref'], *fields])
         self.assertEqual(args.run(paths, args), {field: question for field in fields})
 
+    def test_root_seal_freezes_the_optional_paper_for_analyze(self):
+        from server import slot_receipts
+        from tests.test_shared_handoffs import PROPOSAL
+        h = self.h
+        gp.plan_command(h.paths)
+        ticket = gp.next_command(h.paths, 0)['ticket']
+        self.assertEqual(ticket['objective'], gp.campaign.DRAFT_ROOT_OBJECTIVE)
+        tid, lid = ticket['ticket_id'], ticket['lineage_id']
+        proposal = {**PROPOSAL, **science.idea(lid)}
+        repository = 'https://example.org/released-method'
+        proposal['references'].append({'kind': 'repository', 'citation': 'Released source code', 'url': repository})
+        response = h.repo / 'response.json'
+        write_json(response, proposal)
+        gp.bind_idea_command(h.paths, tid, response)
+        intent = {**fixtures.intent(), **science.design(['h-' + lid])}
+        write_json(response, intent)
+        bound = gp.bind_intent_command(h.paths, tid, response)['research_intent']
+        worktree = h.paths.worktree(0)
+        staging = worktree / 'runs/staging'
+        staging.mkdir(parents=True, exist_ok=True)
+        (staging / 'requirements.lock').write_bytes(b'lock')
+        (worktree / 'optimize.py').write_text('def acquisition_entropy(): return 1')
+        source = worktree / 'paper_baseline'
+        source.mkdir()
+        (source / 'optimize.py').write_text('def original_rank(): return 0')
+        write_json(source / 'source.json', {'repository': repository, 'revision': 'v1.0'})
+        write_json(response, {'ticket_id': tid, 'intent_hash': canonical_hash(bound), 'status': 'implemented',
+            'changes': [{'path': 'optimize.py', 'locator': 'def acquisition_entropy', 'summary': 'New rank rule.'}],
+            'observable_sources': [{'observable': 'acquisition_entropy', 'path': 'optimize.py',
+                                    'locator': 'def acquisition_entropy'}], 'deviations': [], 'missing': []})
+        gp.bind_implementation_command(h.paths, tid, response)
+        sealed = slot_receipts.inspect_slot(h.repo, 'campaign', 0, seed=0, seal=True)
+        self.assertTrue(sealed['run_paper_baseline'])
+        write_json(staging / 'seed-0/summary.json', fixtures.evaluator_summary(seed=0, macro=.4))
+        write_json(staging / 'paper-baseline/result.json', {'status': 'ok', 'seed': 0,
+                   'root_score': .4, 'paper_score': .5, 'delta': -.1})
+        context = read_json(Path(gp.brief_command(h.paths, 0, 'analyze')['brief']))['context']
+        self.assertEqual(context['paper_baseline']['delta'], -.1)
+        self.assertIsNone(context['comparison_parent_id'])
+        self.assertEqual(list(h.paths.ledger().nodes_dir.glob('*.json')), [])
+
     def test_idea_design_and_repair_identity(self):
         h = self.h
         gp.plan_command(h.paths)
@@ -187,6 +228,9 @@ class HypothesisCampaignTest(unittest.TestCase):
         with self.assertRaisesRegex(ProtocolError, 'Idea requires'):
             gp.bind_idea_command(h.paths, tid, file)
         authored = {**PROPOSAL, **science.idea(lid)}
+        write_json(file, dict(authored, references=[dict(authored['references'][0], kind='repository')]))
+        with self.assertRaisesRegex(ProtocolError, 'base paper'):
+            gp.bind_idea_command(h.paths, tid, file)
         write_json(file, authored)
         result = gp.bind_idea_command(h.paths, tid, file)
         brief = read_json(Path(result['next_request']['brief']))
@@ -212,7 +256,12 @@ class HypothesisCampaignTest(unittest.TestCase):
         original = snapshot['tickets'][tid]
         origin, repaired = 'n-' + 'a' * 12, 'n-' + 'b' * 12
         result = {'replicas': [{'seed': 0, 'artifact_ref': 'nodes/' + origin + '/seed-0'}]}
-        hypotheses.record(snapshot, original, origin, result)
+        tree = snapshot['hypothesis_tree']
+        tree['nodes']['h-exploratory'] = hypotheses.node('root', lid, 'A later explanation?')
+        hypotheses.record(snapshot, original, origin, {**result, 'analysis': {
+            'hypothesis_implications': [{'hypothesis_id': 'h-exploratory'}]}})
+        self.assertEqual(tree['nodes']['h-exploratory']['experiments'][tid]['association'], 'post_hoc')
+        self.assertEqual(hypotheses.targets(snapshot, {'kind': 'replication', 'node_id': origin}), ['h-' + lid])
         repair = dict(original, ticket_id='repair', kind='recovery', parent_node_id=origin,
                       recovery_intent=original['research_intent'])
         hypotheses.bind_design(snapshot, repair, original['research_intent'], [origin])
@@ -222,6 +271,46 @@ class HypothesisCampaignTest(unittest.TestCase):
         edges = snapshot['hypothesis_tree']['nodes']['h-' + lid]['experiments']
         self.assertEqual(list(edges), [tid])
         self.assertEqual(set(edges[tid]['attempts']), {tid, 'repair', 'more-seeds'})
+
+    def test_parallel_ideas_can_share_a_base_and_must_offer_distinct_designs(self):
+        from tests.test_shared_handoffs import PROPOSAL
+
+        h = self.h
+        gp.plan_command(h.paths)
+        first, second = [gp.next_command(h.paths, slot)['ticket'] for slot in (0, 1)]
+        path = h.repo / 'idea.json'
+        base = {**PROPOSAL, **science.idea(first['lineage_id'])}
+        write_json(path, base)
+        gp.bind_idea_command(h.paths, first['ticket_id'], path)
+        peer = dict(base, initial_hypothesis=science.idea(second['lineage_id'])['initial_hypothesis'])
+        write_json(path, peer)
+        with self.assertRaisesRegex(ProtocolError, 'already bound to'):
+            gp.bind_idea_command(h.paths, second['ticket_id'], path)
+        peer['first_design'] = 'Keep the sampler fixed and use repeat memory to change the final ranking.'
+        write_json(path, peer)
+        gp.bind_idea_command(h.paths, second['ticket_id'], path)
+
+    def test_legacy_screening_child_keeps_the_opening_claim(self):
+        h = self.h
+        snapshot = gp.load_snapshot(h.paths)
+        del snapshot['discovery_design']
+        write_json(h.paths.snapshot, snapshot)
+        h.run_rounds(1)
+        gp.plan_command(h.paths)
+        child = gp.next_command(h.paths, 0)['ticket']
+        snapshot = gp.load_snapshot(h.paths)
+        lineage = snapshot['lineages'][child['lineage_id']]
+        self.assertEqual(child['parent_node_id'], lineage['root_node'])
+        opening = lineage['method_proposal']['initial_hypothesis']
+        self.assertEqual(child['hypothesis_ids'], [opening['id']])
+        path = h.repo / 'screening-intent.json'
+        intent = {**fixtures.intent(), **science.design(child['hypothesis_ids'])}
+        refinement = dict(opening, id=opening['id'] + '-refinement', parent_id=opening['id'])
+        write_json(path, dict(intent, hypothesis_ids=[refinement['id']], proposed_hypothesis=refinement))
+        with self.assertRaisesRegex(ProtocolError, 'Discovery hypotheses'):
+            gp.bind_intent_command(h.paths, child['ticket_id'], path)
+        write_json(path, intent)
+        gp.bind_intent_command(h.paths, child['ticket_id'], path)
 
     def test_discovery_and_depth_restart(self):
         h = self.h
@@ -241,12 +330,14 @@ class HypothesisCampaignTest(unittest.TestCase):
         h.run_rounds(12, until='awaiting_human_selection')
         tree = read_json(h.paths.snapshot)['hypothesis_tree']
         self.assertGreater(len(tree['nodes']['root']['summaries']), 1)
-        # Every synthetic lineage tests its original claim across multiple designs.
+        # Every direction tests its opening design. Only finalists receive Improve slots.
         for lid, lineage in read_json(h.paths.snapshot)['lineages'].items():
             record = tree['nodes']['h-' + lid]
             self.assertEqual(len(record['revisions']), 1)
             self.assertEqual(record['revisions'][0]['claim'], lineage['method_proposal']['initial_hypothesis'])
-            self.assertGreaterEqual(len(record['experiments']), 2)
+            self.assertIn(lineage['root_node'], {a['node_id'] for e in record['experiments'].values()
+                                                 for a in e['attempts'].values()})
+            self.assertGreaterEqual(len(record['experiments']), 2 if lineage['representative'] else 1)
         lineage = gp.dossiers_command(h.paths)['dossiers'][0]
         action = h.repo / 'human.json'
         write_json(action, {'action': 'select_lineage', 'selected_lineage': lineage,
@@ -272,10 +363,22 @@ class HypothesisCampaignTest(unittest.TestCase):
         root_summary = tree['nodes']['root']['summaries'][-1]
         self.assertEqual(planning['hypotheses']['paths']['root']['summary']['next_test'], root_summary['next_test'])
         finding = next(f for f in planning['handoff'].values() if f['content'] == lesson)
+        method_context = dict(planning, mode='method_research', hypotheses={
+            **planning['hypotheses'], 'review_due': 'A later result challenges the feedback explanation.'})
+        account = planning['hypotheses']['method_account']
+        repeated = {'account': account, 'reason': 'Reviewed the account.'}
+        with self.assertRaisesRegex(ProtocolError, 'update the account'):
+            agents.validate('search_policy', repeated, method_context)
+        revised = dict(account, observations=[*account['observations'], 'A held-fixed ranking removed the switch.'])
+        agents.validate('search_policy', dict(repeated, account=revised), method_context)
         self.assertEqual(finding['conditions'], ['Tied posterior scores'])
         self.assertCountEqual(finding['source_node_ids'], tree['nodes']['root']['summaries'][0]['source_node_ids'])
         self.assertNotIn('strategy_proposal', planning['hypotheses'])
         self.assertNotIn('strategy_proposals', tree)
+        joint = self.decide('search_policy', planning)
+        joint['portfolio'][0]['intervention_direction'] = 'combination'
+        with self.assertRaisesRegex(ProtocolError, 'test one mechanism'):
+            agents.validate('search_policy', joint, planning)
         stale = dict(self.decide('search_policy', planning), method_account_revision='0' * 64)
         write_json(pb.exception.response_path, stale)
         with self.assertRaisesRegex(ProtocolError, 'revision'):

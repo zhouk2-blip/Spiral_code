@@ -41,6 +41,7 @@ class EndToEndCampaignTest(unittest.TestCase):
             # Replay the pre-adoption wire contracts used by the legacy campaign tests.
             snapshot = read_json(self.paths.snapshot)
             del snapshot['hypothesis_tree']
+            del snapshot['discovery_design']
             write_json(self.paths.snapshot, snapshot)
         self.sources: dict[str, bytes] = {}
         self.serial = 0

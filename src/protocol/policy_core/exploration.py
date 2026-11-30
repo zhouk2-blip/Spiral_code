@@ -296,7 +296,7 @@ def parent_record(node):
             'continuation_relation': _relation(node)}
 
 
-def refuse_retunes(portfolio):
+def refuse_retunes(portfolio, *, single_mechanism=False):
     """A numeric retune is not a research position, on any Parent.
 
     Research in Depth plans algorithmic or structural changes. A historical node
@@ -304,6 +304,8 @@ def refuse_retunes(portfolio):
     Parent through a mechanism-level change.
     """
     for index, position in enumerate(portfolio, 1):
+        if single_mechanism and (position.get('combination') or position.get('intervention_direction') == 'combination'):
+            raise ProtocolError(f'portfolio position {index} must test one mechanism; split joint interventions')
         relation = ((position.get('continuation') or {}).get('mechanism_change') or {}).get('relation')
         if relation == RETUNE:
             raise ProtocolError(f'portfolio position {index} declares {RETUNE}: a numeric retune is not a research '

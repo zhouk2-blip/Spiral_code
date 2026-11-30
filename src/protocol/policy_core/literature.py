@@ -31,7 +31,7 @@ def review_required(intent, context):
     knowledge tree, through a knowledge_basis.
     """
     depth_improve = (context.get('stage') == 'research_in_depth' and context.get('role') == 'improve'
-                     and context.get('allow_method_replacement', True))
+                     and context.get('depth_improvement', context.get('allow_method_replacement', True)))
     if depth_improve and (context.get('literature_basis') or intent.get('new_assets') or intent.get('new_dependencies')
                           or context.get('new_assets') or context.get('new_dependencies')):
         return True

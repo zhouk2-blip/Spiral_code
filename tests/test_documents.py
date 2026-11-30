@@ -245,14 +245,13 @@ class AgentPromptTest(unittest.TestCase):
              "numerical_basis", "new_capability"}, design.keys(),
             "improve.md does not show the Parent and the new design side by side")
 
-    def test_the_first_comparison_is_the_redesign_against_its_source(self) -> None:
-        """Draft reproduces the paper; the first Improve implements Idea's redesign on it."""
+    def test_root_implements_the_architecture_and_each_improve_tests_one_mechanism(self) -> None:
         draft = (AGENT_DIR / "draft.md").read_text(encoding="utf-8")
-        self.assertIn("paper's original method", self.section(draft, "# Role"))
-        self.assertIn("Implement Idea's redesign", self.section(draft, "# Never"))
+        self.assertIn("first_design` as the lineage root", self.section(draft, "# Role"))
+        self.assertIn("paper_baseline/", self.section(draft, "# Do"))
         improve = self.section((AGENT_DIR / "improve.md").read_text(encoding="utf-8"), "# Role")
-        self.assertIn("`/ticket/objective`", improve)
-        self.assertIn("`/focus/method_proposal`", improve)
+        self.assertIn("one algorithmic mechanism", improve)
+        self.assertIn("conditional principle", improve)
 
     def test_every_role_reference_belongs_to_an_agent(self) -> None:
         for path in ROLE_RULES:

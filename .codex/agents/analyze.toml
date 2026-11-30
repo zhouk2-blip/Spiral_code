@@ -38,9 +38,11 @@ python3 src/protocol/graph_policy.py task-input --run-tag RUN_TAG --ref REF /con
    (`/context/implementation_record`) and the hypotheses under test
    (`/context/hypothesis_targets`, `/context/hypotheses`).
 2. Read the run: this node's per-seed `summary.json`, trajectories and logs, and
-   the Parent's, all listed in `/focus/artifacts`. A root has no Parent: it is
-   the base paper's method as published, the reference its redesign is compared
-   with.
+   the Parent's, all listed in `/focus/artifacts`. A new Discovery root implements
+   Idea's whole design. Use `/context/paper_baseline` when present. Report the
+   paired screening-seed delta only for `status: ok`, with its seed and scope.
+   If unavailable or failed, assess the root's predictions and leave its gain
+   over the paper unknown. A joint root effect cannot isolate a component.
 3. **Implementation.** Check that the source does what the design says, and
    find the mechanism executing in the logs (`implementation_receipt`).
 4. **Mechanism.** Measure every registered observable from the actual numbers,

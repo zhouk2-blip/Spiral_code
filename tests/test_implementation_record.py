@@ -112,6 +112,24 @@ class ImplementationRecordTest(unittest.TestCase):
         with self.assertRaisesRegex(ProtocolError, 'reports incomplete'):
             slot_receipts.inspect_slot(self.h.repo, 'campaign', 0, ready=True, changes=True)
 
+    def test_revised_intent_requires_a_new_apply_before_sealing(self):
+        self.bind()
+        tid = self.ticket['ticket_id']
+        revised = dict(self.intent, falsifier='The registered signal leaves the measured choices unchanged.')
+        self.intent = gp.bind_intent_command(self.paths, tid, self.write('revision.json', revised))['research_intent']
+        work = next(w for w in gp.advance_command(self.paths)['work'] if w.get('ticket_id') == tid)
+        self.assertEqual((work['role'], work['phase']), ('improve', 'apply'))
+        with self.assertRaisesRegex(ProtocolError, 'current intent'):
+            slot_receipts.inspect_slot(self.h.repo, 'campaign', 0, seal=True)
+        seal = self.worktree / 'runs/staging/candidate-seal.json'
+        self.assertFalse(seal.exists())
+        self.bind('new-implementation.json')
+        slot_receipts.inspect_slot(self.h.repo, 'campaign', 0, seal=True)
+        self.assertTrue(seal.is_file())
+        changed = dict(self.intent, falsifier='This design has a different falsifier after the seal.')
+        with self.assertRaisesRegex(ProtocolError, 'after evaluation'):
+            gp.bind_intent_command(self.paths, tid, self.write('too-late.json', changed))
+
     def test_an_implemented_claim_never_turns_a_failed_run_into_success(self):
         self.bind()
         self.stage_seeds(status='buggy')

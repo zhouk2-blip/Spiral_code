@@ -11,8 +11,8 @@ def idea(lineage):
         'prediction': 'After a repeat, the next decision changes neighborhoods.',
         'conditions': ['Repeated proposals and sequential feedback'], 'next_test': 'Trace the first repeat.',
         'relations': [], 'source_node_ids': []},
-        'references': [{'kind': 'repository', 'citation': 'Synthetic sampler reference implementation',
-                        'url': 'https://example.org/fixture/sampler'}],
+        'references': [{'kind': 'paper', 'citation': 'Synthetic sampler source for ' + lineage,
+                        'url': 'https://example.org/fixture/sampler/' + lineage}],
         'source_evidence': 'The synthetic reference updates proposal weights after each draw.',
         'transfer_rationale': 'Our test supplies the feedback needed to perform that update.',
         'first_design': 'Track repeat neighborhoods and condition proposal selection on feedback.'}

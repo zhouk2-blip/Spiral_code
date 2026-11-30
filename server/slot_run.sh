@@ -77,9 +77,12 @@ wheelhouse_args "$base_wheelhouse" "$node_wheelhouse"
   "${wheelhouse_args[@]}" >/dev/null
 # Models and dependencies introduced relative to the code Parent must be
 # registered and reviewed before anything is sealed or evaluated.
-"$evaluator_py" -B server/slot_receipts.py check --slot "$N" --run-tag "$run_tag" --seed "$seed" --ready --changes >/dev/null
-if [ "$mode" != --smoke ]; then
-  "$evaluator_py" src/candidate/candidate_snapshot.py "$WT" "$stage" "$repo/.candidate-assets"
+check=( "$evaluator_py" -B server/slot_receipts.py check --slot "$N" --run-tag "$run_tag" --ticket "$ticket_id" --seed "$seed" --ready )
+paper_baseline=False
+if [ "$mode" = --smoke ]; then
+  "${check[@]}" --changes >/dev/null
+else
+  paper_baseline="$("${check[@]}" --seal --fields run_paper_baseline)"
 fi
 
 # What every seed of this launch shares; the seed, its session root and its
@@ -143,16 +146,20 @@ fi
 printf '%s\n' "running seed=$seed" > ".slots/slot-$N.state"
 nohup bash -c '
   runner="$1"; log="$2"; events="$3"; slot="$4"; run_tag="$5"; ticket="$6"; seed="$7"
-  cores="$8"; memory="$9"; gpus="${10}"; limit="${11}"; evaluator_py="${12}"; shift 12
+  cores="$8"; memory="$9"; gpus="${10}"; limit="${11}"; evaluator_py="${12}"; paper_baseline="${13}"; shift 13
   bash "$runner" "$cores" "$memory" "$gpus" "$limit" "$@" > "$log" 2>&1
   code=$?
+  if [ "$paper_baseline" = True ]; then
+    "$evaluator_py" -B -m src.protocol.policy_core.paper_baseline ".worktrees/slot-$slot/runs/staging" "$code" \
+      bash "$runner" "$cores" "$memory" "$gpus" "$limit" "$@" >> "$log" 2>&1
+  fi
   "$evaluator_py" -B "${runner%/*}/slot_receipts.py" parse --slot "$slot" --run-tag "$run_tag" \
     --ticket "$ticket" --seed "$seed" --exit-code "$code" >> "$log" 2>&1
   printf "run_tag=%s slot=%s ticket=%s seed=%s exit=%s\n" \
     "$run_tag" "$slot" "$ticket" "$seed" "$code" >> "$events"
 ' _ "$repo/server/run_with_lease.sh" "$staging/run.log" "$repo/.slots/events.log" \
   "$N" "$run_tag" "$ticket_id" "$seed" "$cpu_cores" "$memory_mb" "$gpu_count" "$node_timeout" \
-  "$evaluator_py" \
+  "$evaluator_py" "$paper_baseline" \
   "${command[@]}" </dev/null >/dev/null 2>&1 &
 
 echo "slot_run launched: slot=$N ticket=$ticket_id seed=$seed batch=$batch budget=$budget"

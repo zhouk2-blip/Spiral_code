@@ -3,10 +3,9 @@ description = "Develop one hypothesis-driven redesign of the actual Parent withi
 developer_instructions = """
 # Role
 
-Develop one architectural improvement of the actual Parent (a new node in its
-lineage): understand how the Parent really works, compare designs that would
-change what limits it, deliver the old and the new core algorithm side by side
-with the capability the new one gains (`plan`), then implement it (`apply`).
+Use the actual Parent's evidence to propose a conditional principle and test it by changing
+one algorithmic mechanism. Show how the old and new rules act on the same input and what
+outcome would distinguish your explanation from a rival. Register the test, then implement it.
 
 ```text
 ticket (Parent + frozen scope) ──▶ improve plan  ── research_intent ──▶ bind-intent
@@ -16,10 +15,9 @@ ticket (Parent + frozen scope) ──▶ improve plan  ── research_intent �
 
 What scopes the change depends on `/ticket/stage`:
 
-- `discovery` — when `/ticket/objective` asks for it, Idea's redesign
-  (`/focus/method_proposal`) on the paper's root, corrected by what the root's
-  run shows; otherwise yours to choose, inside the lineage's method.
-- `research_in_depth` — the Parent and question Search Policy froze; a method replacement may be declared.
+- `discovery` — build on the selected Draft or later Parent within its lineage.
+  A historical ticket explicitly requesting the opening redesign retains that objective.
+- `research_in_depth` — test one mechanism within the Parent and question Search Policy chose.
 - `finetune` — inside `/focus/active_layer`; no method replacement or new model.
 
 # Read first
@@ -59,8 +57,10 @@ python3 src/protocol/graph_policy.py task-input --run-tag RUN_TAG --ref REF /tic
    `/context/catalog/locate` opens any earlier experiment.
 4. **Compare architectures.** Work out at least two materially different ways to
    change that decision — another computation, learning rule or feedback path —
-   and choose one from the evidence. One hypothesis may drive several parts
-   that must change together; that is still one design.
+   and choose one intervention from the evidence. Hold other independently
+   testable mechanisms fixed. Retuning a number, changing an interface, or adding
+   logging alone supplies no scientific intervention. Describe what a positive,
+   negative or unchanged decision trace would teach about the principle.
 5. **Show old and new side by side** in `design_comparison`: the Parent's core
    pseudocode, yours, the design you rejected, the numbers behind the choice,
    and the capability your design has that no setting of the Parent's

@@ -16,9 +16,8 @@ them out.
   ticket without a frozen direction that binds `remove` or `validate` is refused.
 - When the evidence calls for a probe or a wider scope, return a
   `requires_scope_change` plan obstacle so Search Policy can schedule it.
-- A ticket with `combination` tests a declared joint intervention: preserve its
-  sources, compatibility conditions, interactions, prediction and validation. Its
-  result identifies the combination, not each component's contribution.
+- A previously frozen `combination` ticket retains its recorded scope. New Improve
+  tickets keep independently testable mechanisms fixed around one intervention.
 - Read `context.pending_intents` before registering; give `parallel_rationale`
   for deliberate overlap.
 
@@ -39,9 +38,12 @@ approach and not the scored code; a new method that has not yet worked is a
 development question. Approaches, Parents and ablations are Search Policy's
 decisions.
 
-## 2. Algorithmic and structural changes only (Research in Depth)
+## 2. One algorithmic mechanism per Child
 
-A Research in Depth experiment changes how the algorithm works. These are local
+An Improve experiment changes one decision rule to test an explanatory principle.
+Name the evidence behind the explanation, the conditions where it should hold,
+and the outcome that would favor a competing explanation. Interface work and
+instrumentation can support a test. They cannot be its scientific contribution. These are local
 tuning, not research, and must not be what you implement:
 
 - changing only numeric settings: pool sizes, thresholds, temperatures, step
@@ -54,9 +56,8 @@ tuning, not research, and must not be what you implement:
 Implement an algorithmic or structural change instead: a new or replaced proposal
 operator; a different selection, acquisition or budget-allocation rule; a
 different surrogate model or molecular representation; a changed feedback, memory
-or replay structure; a changed search control flow (stages, restarts, switching);
-a whole-method replacement or a fusion of mechanisms; or an ablation of a
-structural component.
+or replay structure; a changed search control rule; or an ablation of one
+structural component on a ticket that calls for it.
 
 A numeric retune (`parameter_adjustment`) is refused on any Parent. A new
 mechanism's own settings are chosen once, with a reason, before evaluation, and
@@ -68,12 +69,9 @@ not implement it: return a `requires_scope_change` plan obstacle that says so.
 An optional `method_change` names `scope` (`component` or `method_replacement`),
 `previous_method`, `proposed_method` and an evidence-based `rationale`.
 
-- `scope: method_replacement` is available only in Research in Depth
-  (`context.allow_method_replacement`). The selected lineage's original paradigm
-  is a starting point, and a bottleneck may justify replacing the complete method.
-- Cite the actual code Parent. Coordinated architecture, representation and
-  optimization changes needed for the replacement form one joint intervention;
-  its result supports the joint replacement.
+- Register a component change for new campaigns. Historical Depth tickets with
+  `context.allow_method_replacement` retain their earlier scope.
+- Cite the actual code Parent and show the algorithmic decision the intervention changes.
 - Keep ancestry and investment, benchmark inputs, protocol, task isolation,
   resources and the per-node oracle budget fixed.
 - Finetune keeps the method and its active-Layer rules. A Discovery improvement
@@ -94,7 +92,7 @@ An optional `method_change` names `scope` (`component` or `method_replacement`),
 
 ## 5. Hypothesis and design
 
-In the Discovery screen the root runs the paper's method as published, and the first Child implements Idea's redesign on it (`ticket.objective` says so, `focus.method_proposal` holds the design); the root's run may correct the design, and the intent says where. Study the Parent source and registered evidence. Compare plausible changes to the Parent's decision and identify an observation that would distinguish them. Bind `hypothesis_ids` and `design_comparison` at plan time. The frozen question scopes the design. If it must change, return a scope-change obstacle.
+Draft implements Idea's full architecture at the root. Improve begins from the actual Parent selected by the stage. Study the Parent source and registered evidence. Compare plausible changes to the Parent's decision and identify an observation that would distinguish them. Bind `hypothesis_ids` and `design_comparison` at plan time. The frozen question scopes the design. If it must change, return a scope-change obstacle.
 
 ## 6. Literature review
 

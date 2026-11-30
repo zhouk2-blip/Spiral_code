@@ -54,10 +54,28 @@ def claim(tree, value, lineage, provenance, known_nodes, *, revise=False):
 
 
 def register_idea(snapshot, ticket, proposal, known):
+    """Purpose: Bind one Discovery direction against the latest portfolio.
+
+    Input: Locked campaign snapshot, Draft ticket, validated proposal and known evidence.
+    Output: The initial claim and its ticket association in the snapshot.
+    """
     tree = snapshot['hypothesis_tree']
     value = proposal['initial_hypothesis']
     if value['parent_id'] != 'root' or value['id'] in tree['nodes']:
         raise ProtocolError('Idea opens a distinct direction under the campaign root')
+    # Parallel Idea requests may have seen the same empty portfolio. Reject a
+    # literal repeat, leaving scientific similarity to the researchers.
+    def design_key(method):
+        refs = method.get('references') or [{}]
+        source = refs[0].get('url') or refs[0].get('citation')
+        return source, ' '.join(method.get('first_design', '').split())
+
+    proposed = design_key(proposal)
+    for lid, lineage in snapshot['lineages'].items():
+        other = lineage.get('method_proposal')
+        if lid != ticket['lineage_id'] and other and design_key(other) == proposed:
+            raise ProtocolError(f'Idea repeats the base paper and first design already bound to {lid}; '
+                                'read the updated portfolio and propose a distinct decision rule')
     claim(tree, value, ticket['lineage_id'], {'ticket_id': ticket['ticket_id'], 'role': 'idea'}, known)
     ticket['hypothesis_ids'] = [value['id']]
 
@@ -91,10 +109,16 @@ def targets(snapshot, ticket):
     design = design_for_node(snapshot['hypothesis_tree'], parent)
     return [ident for ident, row in snapshot['hypothesis_tree']['nodes'].items()
             if parent and (parent in row.get('historical_node_ids', []) or
-                           design in row['experiments'])]
+                           (design in row['experiments'] and
+                            row['experiments'][design].get('association') != 'post_hoc'))]
 
 
 def bind_design(snapshot, ticket, intent, known):
+    """Purpose: Freeze the scientific targets and comparison for a design.
+
+    Input: Campaign snapshot, planned ticket, validated intent and known evidence.
+    Output: Experiment links on the hypotheses tested by this ticket.
+    """
     tree = snapshot['hypothesis_tree']
     ids = intent.get('hypothesis_ids', [])
     new = intent.get('proposed_hypothesis')
@@ -105,6 +129,8 @@ def bind_design(snapshot, ticket, intent, known):
     if ticket['stage'] == 'research_in_depth' or ticket['kind'] == 'draft':
         if set(ids) != set(ticket.get('hypothesis_ids', [])) or new:
             raise ProtocolError('design changed the bound research question')
+    if ticket['stage'] == 'discovery' and set(ticket.get('hypothesis_ids', [])) - set(ids):
+        raise ProtocolError('the design must retain the Discovery hypotheses assigned on its ticket')
     if new:
         if new['id'] not in ids or new['parent_id'] == 'root' or ticket['stage'] != 'discovery':
             raise ProtocolError('Discovery refinement needs a scientific parent and experiment')
@@ -231,6 +257,7 @@ def context(policy, snapshot, ticket, lineage, role):
                 'latest_obstacle': (row.get('obstacles') or [None])[-1],
                 'summary': (row['summaries'][-1] if row['summaries'] else None),
                 'recent_experiments': [{'design_id': tid, 'intent_hash': edge.get('intent_hash'),
+                                        'association': edge.get('association', 'registered'),
                                         'latest_attempt': list(edge.get('attempts', {}).values())[-1:]}
                                        for tid, edge in list(row['experiments'].items())[-4:]]}
     result = {'targets': sorted(focus), 'paths': {i: card(i) for i in sorted(ids)},

@@ -62,7 +62,7 @@ what the experiment is. A legacy `role` label is accepted and ignored.
 - Each position also carries `goal_id`, `approach_id`, `question`,
   `mechanism_ids`, `source_node_ids`, `conditions`, `rationale` and the frozen
   `catalog_version`. They are preserved through intent binding. Cite the account revision and the hypotheses whose uncertainty this experiment addresses.
-- A `combination` names multiple `source_node_ids`, `compatibility`,
+- Previously registered joint experiments use `combination`. It names multiple `source_node_ids`, `compatibility`,
   `known_interactions`, `predicted_behavior` and `validation`, and keeps one code
   Parent. Distinguish reusable findings from a new implementation requiring
   formal evaluation. Cross-lineage evidence keeps its source conditions and the
@@ -73,8 +73,8 @@ what the experiment is. A legacy `role` label is accepted and ignored.
 Every position is an algorithmic or structural change: a new or replaced proposal
 operator; a different selection, acquisition or budget-allocation rule; a
 different surrogate model or molecular representation; a changed feedback, memory
-or replay structure; a changed search control flow; a whole-method replacement or
-a fusion of mechanisms; or an ablation of a structural component.
+or replay structure; a changed search control rule; or an ablation of one component.
+Use one position per independently testable change and state the principle it tests.
 
 Never plan local tuning: changing only numeric settings, hard-coding constants or
 molecule or substructure lists, adding a filter or gate so candidates contain or
@@ -234,10 +234,8 @@ Cite `method_account_revision` on the plan. Each position gives its `hypothesis_
 Search primary papers and official model or code releases when a bottleneck, a
 missing capability or a blocked approach calls for outside methods. The tree and
 the catalog record what campaigns already tried; they are not the complete search
-space. Use applicable sources to propose a component change, a joint intervention
-or a whole-method replacement. The selected lineage supplies the starting
-algorithm and ancestry; its initial paradigm does not bind future methods, and a
-method replacement preserves the lineage's history and account. When Curate
+space. Use applicable sources to design one mechanism intervention per Child.
+Follow evidence across successive Parents to test each further change. When Curate
 findings or Analyze diagnoses record a structural limitation, look first for
 methods that address its root cause, and give plain parameter or schedule
 variants lower priority. Read `docs/candidate-bundles.md` for external assets.

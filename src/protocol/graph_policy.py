@@ -46,6 +46,7 @@ from src.protocol.policy_core import (  # noqa: E402
     evidence,
     execution,
     molecules,
+    paper_baseline,
     catalog,
     contexts,
     research,
@@ -465,12 +466,17 @@ def _plan_locked(paths, answered):
     if 'hypothesis_tree' in snapshot:
         for ticket in work_plan['tickets']:
             lineage = snapshot['lineages'][ticket['lineage_id']]
+            proposal = lineage.get('method_proposal') or {}
             redesign = lineage.get('discovery_redesign')
             if redesign and ticket['kind'] in {'draft', 'improve'}:
                 ticket['follow_up_of'] = redesign['failed_node']
                 ticket['source_node_ids'] = list(dict.fromkeys(
                     n for n in (ticket.get('parent_node_id'), redesign['failed_node']) if n))
                 ticket['hypothesis_ids'] = redesign['hypothesis_ids']
+            if (ticket['stage'] == 'discovery' and ticket['kind'] == 'improve'
+                    and not snapshot.get('discovery_screen') and proposal.get('initial_hypothesis')):
+                opening = proposal['initial_hypothesis']['id']
+                ticket['hypothesis_ids'] = list(dict.fromkeys([opening, *ticket.get('hypothesis_ids', [])]))
             if ticket['kind'] in {'recovery', 'replication', 'baseline'} and ticket['stage'] != 'confirmation':
                 ids = hypotheses.targets(snapshot, ticket)
                 if ids:
@@ -531,7 +537,8 @@ def _research_handoff(paths, snapshot, lineage, context, view, answered):
                           'source_method': snapshot['lineages'][lineage].get('method_proposal')}
         if context.get('plan_obstacles'):
             method_request['hypotheses'] = {**context['hypotheses'],
-                                            'review_due': 'Review the returned scope obstacles.'}
+                'review_due': ' '.join(filter(None, [context['hypotheses'].get('review_due'),
+                                                     'Review the returned scope obstacles.']))}
         if anonymity.enabled(paths.root):
             labels = anonymity.for_campaign(paths.root, snapshot)
             method_request = anonymity.present(method_request, paths.run, labels)
@@ -542,9 +549,11 @@ def _research_handoff(paths, snapshot, lineage, context, view, answered):
         snapshot = campaign.advance(snapshot)
         hypotheses.method_handoff(snapshot, lineage, key, decision, view['nodes'])
         snapshot['hypothesis_tree']['handoffs'][key].update(request_hash=canonical_hash(method_request),
-                                                            response_hash=canonical_hash(decision))
+                                                            response_hash=canonical_hash(decision),
+                                                            review_reason=method_request['hypotheses'].get('review_due'))
         commit(paths, snapshot, 'method_research_bound', {'handoff': key, 'lineage_id': lineage})
     return snapshot, {**context, 'mode': 'experiment_planning',
+                      'single_mechanism': snapshot.get('discovery_design') == 'idea_root',
                       'method_handoff': {'id': key, **snapshot['hypothesis_tree']['handoffs'][key]},
                       'hypotheses': hypotheses.context(paths.root, snapshot, {}, lineage, 'search_policy')}
 
@@ -713,13 +722,14 @@ def agent_context(paths, snapshot, ticket, role, view, *, node_id=None):
     result['comparison_parent_id'] = reused_node(ticket) or ticket.get('parent_node_id')
     result['stage'] = ticket['stage']
     result['require_literature_review'] = bool(ticket.get('require_literature_review'))
-    result['allow_method_replacement'] = (role == 'improve' and ticket['kind'] == 'improve'
-                                          and ticket['stage'] == 'research_in_depth')
+    depth_improve = role == 'improve' and ticket['kind'] == 'improve' and ticket['stage'] == 'research_in_depth'
+    result['depth_improvement'] = depth_improve
+    result['allow_method_replacement'] = depth_improve and snapshot.get('discovery_design') != 'idea_root'
     for key in ('literature_basis', 'knowledge_basis', 'search_policy_review', 'continuation',
                 'recovery_intent', 'recovery_repair'):
         if ticket.get(key):
             result[key] = ticket[key]
-    if result['allow_method_replacement']:
+    if depth_improve:
         result.update(_parent_changes(paths, ticket, view))
         result['require_literature_review'] = literature.review_required({}, result)
         result['inherited_literature'] = literature.inherited_review(ticket.get('parent_node_id'), result)
@@ -728,6 +738,8 @@ def agent_context(paths, snapshot, ticket, role, view, *, node_id=None):
         result['execution_logs'] = _execution_logs(paths, ticket)
         result['implementation_record'] = _implementation_view(paths, ticket)
     if role == 'analyze':
+        if ticket.get('objective') == campaign.DRAFT_ROOT_OBJECTIVE and ticket.get('slot') is not None:
+            result['paper_baseline'] = paper_baseline.evidence(handoffs.staging(paths, ticket))
         parent_id = result['comparison_parent_id']
         parent_replicas = paths.ledger().replicas(parent_id, snapshot['settings']['search_seeds'])
         parent_lock = paths.run / 'nodes' / str(parent_id) / 'requirements.lock'
@@ -753,6 +765,10 @@ def agent_context(paths, snapshot, ticket, role, view, *, node_id=None):
         result['comparison'] = catalog.comparison({'parent_id': parent_id}, replicas, parent_replicas,
             snapshot['settings']['search_seeds'], evidence.minimum_mean_effect(snapshot['settings'], ticket['stage']))
         if reused_node(ticket):
+            if ticket['kind'] == 'replication' and ticket['stage'] == 'discovery':
+                archive = paths.run / 'nodes' / parent_id
+                if (archive / 'paper-baseline/plan.json').is_file():
+                    result['paper_baseline'] = paper_baseline.evidence(archive)
             result['comparison']['baseline_type'] = 'same_code_profile_baseline' if ticket['kind'] == 'baseline' else 'same_node_replication'
             code_parent = view['nodes'].get(parent_id, {}).get('parent_id')
             if code_parent and ticket['kind'] == 'replication':
@@ -812,17 +828,20 @@ def _verify_implementation(paths, ticket, record):
             'smoke_log_present': smoke.is_file(), 'verified_at': utc_now()}
 
 
-def check_implementation_ready(paths, ticket):
-    """Before sealing: a recorded implementation is complete and describes these exact files."""
+def check_implementation_ready(paths, ticket, *, required=False):
+    """Purpose: Verify that evaluation will run the implementation bound to this design.
+
+    Input: Campaign paths, the current ticket and whether a structured record is required.
+    Output: The verified summary, or None for a historical unrecorded implementation.
+    """
     summary = ticket.get('implementation_record')
     if not summary:
-        return None  # a legacy one-line acknowledgement carries no structured record
+        if required:
+            raise ProtocolError('bind the implementation record before evaluating this design')
+        return None
     if summary['status'] != 'implemented':
         raise ProtocolError(f"the implementation record reports {summary['status']}; resolve it before evaluation")
-    worktree = paths.worktree(int(ticket['slot']))
-    if canonical_hash(bundle_changes.bundle_files(worktree)) != summary['bundle_digest']:
-        raise ProtocolError('the Candidate changed after its implementation record; record the implementation again')
-    return summary
+    return _bound_implementation(ticket, handoffs.staging(paths, ticket), paths.worktree(int(ticket['slot'])))
 
 
 def _execution_logs(paths, ticket):
@@ -1358,6 +1377,8 @@ class MethodProposalHandoff(Handoff):
             paths, snapshot, ticket, 'idea', paths.ledger().view('campaign', snapshot)))
         lineage = snapshot['lineages'][str(ticket['lineage_id'])]
         if 'hypothesis_tree' in snapshot:
+            if snapshot.get('discovery_design') == 'idea_root' and proposal['references'][0]['kind'] != 'paper':
+                raise ProtocolError('Idea must identify the base paper as its first reference')
             trial = copy.deepcopy(snapshot)
             hypotheses.register_idea(trial, trial['tickets'][ticket['ticket_id']], proposal,
                                      paths.ledger().view('campaign', snapshot)['nodes'])
@@ -1447,6 +1468,10 @@ class IntentHandoff(Handoff):
         ticket = snapshot['tickets'][ticket_id]
         if record['mechanism_ids'] is not None:
             ticket['mechanism_ids'] = record['mechanism_ids']
+        previous_record = ticket.get('implementation_record')
+        if previous_record and ticket.get('research_intent'):
+            # Older summaries only stored the intent hash inside their staged envelope.
+            previous_record.setdefault('intent_hash', canonical_hash(ticket['research_intent']))
         ticket['research_intent'] = record['research_intent']
         if 'hypothesis_tree' in snapshot:
             hypotheses.bind_design(snapshot, ticket, record['research_intent'],
@@ -1760,6 +1785,7 @@ class ImplementationHandoff(Handoff):
         envelope = record['envelope']
         snapshot['tickets'][ticket_id]['implementation_record'] = {
             'status': envelope['record']['status'], 'record_hash': envelope['record_hash'],
+            'intent_hash': envelope['intent_hash'],
             'bundle_digest': envelope['verified']['bundle_digest']}
         commit(paths, snapshot, 'implementation_recorded', {
             'ticket_id': ticket_id, 'status': envelope['record']['status'], 'revision': record['revision']})
@@ -1879,7 +1905,7 @@ def _assemble(paths, slot):
     if intent is None:
         raise ProtocolError(f"ticket {ticket['ticket_id']} has no bound Research Intent")
     check_candidate_changes(paths, snapshot, ticket, intent)
-    implementation = _assembled_implementation(ticket, staging, source.parent)
+    implementation = _bound_implementation(ticket, staging, source.parent)
     analysis, _ = handoffs.report(paths, ticket, 'analyze')
     result = execution.completed_result(
         ticket,
@@ -1911,8 +1937,12 @@ def _assemble(paths, slot):
     }
 
 
-def _assembled_implementation(ticket, staging, worktree):
-    """The bound record for this ticket and these files, or None for a legacy acknowledgement."""
+def _bound_implementation(ticket, staging, worktree):
+    """Purpose: Verify the same implementation identity at admission and finalization.
+
+    Input: The ticket, its staging directory and the evaluated source tree.
+    Output: The bound record summary or None for a legacy acknowledgement.
+    """
     summary = ticket.get('implementation_record')
     envelope = read_json(staging / 'implementation.json')
     if not summary and not envelope:
@@ -1920,9 +1950,9 @@ def _assembled_implementation(ticket, staging, worktree):
     if (not summary or not envelope or envelope.get('ticket_id') != ticket['ticket_id']
             or envelope.get('record_hash') != summary['record_hash']
             or envelope.get('intent_hash') != canonical_hash(ticket.get('research_intent'))):
-        raise ProtocolError('the staged implementation record is not the one this ticket bound')
+        raise ProtocolError('the staged implementation record is not the one this ticket bound for its current intent')
     if canonical_hash(bundle_changes.bundle_files(worktree)) != summary['bundle_digest']:
-        raise ProtocolError('the evaluated Candidate differs from its implementation record')
+        raise ProtocolError('the Candidate changed after its implementation record')
     return dict(summary)
 
 

@@ -26,9 +26,9 @@ and must return is stated in its own `.claude/agents/<role>.md`.
 ## The stages
 
 ```text
-Discovery           the screen: every Method Lineage's root (its base paper's method as published) and
-                    Idea's redesign as the first Child, on the screening seed,
-                    the Top-K on every Search Seed, the finalists by three-seed mean;
+Discovery           Draft implements Idea's full architecture as the lineage root on the screening seed.
+                    A runnable released base-paper implementation gets a matched evaluation attached to that root.
+                    Rank roots by absolute score, replicate Top-K on every Search Seed, select by mean;
                     then free improvement: each finalist spends its improvement budget in
                     Sibling Waves, with no Blueprint and no Layer
    human gate       select_lineage
@@ -43,6 +43,13 @@ Confirmation        the nominated node on the hidden Confirmation Seeds; the cam
 There is no Development stage. The Search Policy holds both research decisions:
 arranging experiments, and selecting the Anchor at each prescribed boundary. The
 second is a request to the `search_policy` role with `mode: anchor_selection`.
+
+Discovery evaluates the optional paper implementation once on the screening seed with the root's
+benchmark, budget, batch size, environment and resource profile. Draft supplies the released
+source and adapter as described in its role. Sealing freezes both implementations. The runner
+archives the paper result under the root's `paper-baseline/` and exposes it to Analyze. Missing
+or failed comparisons leave the root eligible. The paper receives no lineage node or Improve slot.
+Campaigns created under the earlier source-root protocol retain their frozen screen.
 
 ## Startup
 
@@ -509,7 +516,7 @@ and resolved environment are inherited from the archived Parent and frozen befor
 formal replicas.
 
 In Research in Depth, the selected lineage is the starting algorithm and ancestry.
-The Agent may change or replace its method from observed bottlenecks, retaining
+Each Improve position tests one algorithmic mechanism from an observed bottleneck, retaining
 single-Parent history and lifetime investment. Literature review is triggered by
 stagnation, a progress blocker, a literature-based portfolio position, method
 change or external assets/dependencies introduced relative to the code Parent.
@@ -518,5 +525,5 @@ added during apply stops the run until a revised intent is bound. Stagnation req
 `bottleneck_review` first; mapped positions inherit it and improve can reuse its
 id/path. New reviews record basis, exact adoptions and deviations. Iterative Review and structured continuation bound multi-step research
 inside the shared window; there is no literature-specific follow-up count. See the improve/search_policy
-contracts for field definitions. Whole-method replacements record their scope,
-previous/proposed methods and reason; effects belong to that joint intervention.
+contracts for field definitions. Each Child's predicted decision change and falsifier describe what
+its outcome would teach about a principle.

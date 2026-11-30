@@ -16,7 +16,7 @@ from typing import Any, Callable, Mapping
 from . import anonymity, hypotheses, literature
 from .catalog import LAYERS, check_search_source
 from .campaign import validate_anchor_decision
-from .exploration import check_end_decision
+from .exploration import check_end_decision, refuse_retunes
 
 from . import (
     ProtocolError,
@@ -203,6 +203,10 @@ def _check_hypothesis_contract(role, kind, payload, context):
             raise AgentContractError('design cites unknown experiment evidence')
     elif kind == 'method_research':
         if 'account' in payload:
+            if tree.get('review_due') and tree.get('account_revision'):
+                if (canonical_hash(payload['account']) == tree['account_revision']
+                        or not payload['account']['source_node_ids']):
+                    raise AgentContractError('method review must update the account with cited experiment evidence')
             if not payload['account']['claims'] and len(tree['frontier']) == 1:
                 raise AgentContractError('initial method research needs a candidate hypothesis')
         elif tree.get('review_due') or payload['reuse_revision'] != tree.get('account_revision'):
@@ -210,6 +214,9 @@ def _check_hypothesis_contract(role, kind, payload, context):
     elif kind == 'search_policy' and context.get('mode') == 'experiment_planning':
         if payload.get('method_account_revision') != tree['account_revision']:
             raise AgentContractError('portfolio must cite the bound method-account revision')
+        if context.get('single_mechanism'):
+            with reraise_as(AgentContractError):
+                refuse_retunes(payload['portfolio'], single_mechanism=True)
         for position in payload['portfolio']:
             if 'knowledge_basis' in position:
                 raise AgentContractError('portfolio positions use hypothesis IDs and source evidence')
@@ -339,7 +346,9 @@ def _check_intent(payload: Mapping[str, Any], context: Mapping[str, Any]) -> Non
     stage = context.get('stage') or (context.get('evaluation_conditions') or {}).get('stage')
     replacement = (payload.get('method_change') or {}).get('scope') == 'method_replacement'
     if replacement:
-        if stage != 'research_in_depth' or context.get('role') != 'improve' or context.get('allow_method_replacement') is False:
+        if context.get('allow_method_replacement') is False and stage == 'research_in_depth' and context.get('role') == 'improve':
+            raise AgentContractError('Improve tests one mechanism at a time; register a component change')
+        if stage != 'research_in_depth' or context.get('role') != 'improve':
             raise AgentContractError('method replacement is available only in Research in Depth')
         parent = context.get('comparison_parent_id')
         if parent and parent not in payload['used_evidence_node_ids']:
@@ -604,15 +613,13 @@ def _check_search_policy(payload: Mapping[str, Any], context: Mapping[str, Any])
         raise AgentContractError('empty portfolio requires window_end, not just a blocker')
     with reraise_as(AgentContractError):
         literature.check_bottleneck_review(payload, known)
-    if known:
-        invented = sorted(set(payload["cited_evidence_node_ids"]) - known)
-        if invented:
-            raise AgentContractError(f"Agent Search Policy cites unknown nodes {invented}")
+    invented = sorted(set(payload["cited_evidence_node_ids"]) - known)
+    if invented:
+        raise AgentContractError(f"Agent Search Policy cites unknown nodes {invented}")
     findings = _known_clusters(context) | set((context.get('evidence_index') or {}).get('handoff_ids', []))
-    if findings:
-        unknown = sorted(set(payload.get("curate_findings_used") or []) - findings)
-        if unknown:
-            raise AgentContractError(f"Agent Search Policy cites unknown Curate findings {unknown}")
+    unknown = sorted(set(payload.get("curate_findings_used") or []) - findings)
+    if unknown:
+        raise AgentContractError(f"Agent Search Policy cites unknown Curate findings {unknown}")
     if not context.get("active_round_injection") and payload["injection_disposition"]["status"] not in {
         "none_active",
         "not_used",

@@ -24,7 +24,7 @@ class CampaignStateMachineTest(unittest.TestCase):
         self.assertEqual(len(snapshot["lineages"]), 4)
         self.assertTrue(all(item["state"] == "discovery_active" for item in snapshot["lineages"].values()))
 
-    def test_improve_cannot_start_before_the_root_succeeds(self) -> None:
+    def test_root_is_replicated_before_free_improvement(self) -> None:
         work_plan = self.campaign.plan()
         self.assertTrue(all(ticket["kind"] == "draft" for ticket in work_plan["tickets"]))
         for ticket in work_plan["tickets"]:
@@ -32,10 +32,12 @@ class CampaignStateMachineTest(unittest.TestCase):
             self.campaign.complete(ticket)
         self.campaign.close()
         second = self.campaign.plan()
-        self.assertTrue(all(ticket["kind"] == "improve" for ticket in second["tickets"]))
+        self.assertEqual({ticket['kind'] for ticket in second['tickets']}, {'replication'})
+        for ticket in second['tickets']:
+            self.assertEqual(ticket['node_id'], self.campaign.snapshot['lineages'][ticket['lineage_id']]['root_node'])
 
-    def test_the_screen_measures_the_redesign_against_its_source(self) -> None:
-        """The root runs the paper's method as published; its first Child is Idea's redesign."""
+    def test_historical_source_root_and_first_improve_keep_their_meaning(self) -> None:
+        self.campaign.snapshot.pop('discovery_design')
         work_plan = self.campaign.plan()
         for ticket in work_plan["tickets"]:
             self.assertEqual(ticket["objective"], campaign.SOURCE_ROOT_OBJECTIVE)
@@ -50,6 +52,7 @@ class CampaignStateMachineTest(unittest.TestCase):
     def test_failed_root_keeps_repairing_beyond_a_legacy_recovery_limit(self) -> None:
         self.campaign, handle = fixtures.temporary_campaign(recovery_attempt_limit=1)
         self.addCleanup(handle.cleanup)
+        self.campaign.snapshot.pop('discovery_design')  # replay the historical screening pair
         original_lineages = set(self.campaign.snapshot['lineages'])
         work_plan = self.campaign.plan()
         ticket = work_plan["tickets"][0]

@@ -11,28 +11,46 @@ REPO = Path(__file__).resolve().parents[1]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 from src.protocol import graph_policy as gp
+from src.candidate import candidate_snapshot
 from src.protocol.policy_core import ProtocolError, canonical_hash, read_json, utc_now, write_json
-from src.protocol.policy_core import handoffs, loop
+from src.protocol.policy_core import campaign, handoffs, loop, paper_baseline
 from src.evaluator.evaluation_contract import EvaluationContractError, validate_candidate_evaluation_payload
 
 
-def inspect_slot(repo, run_tag, slot, *, seed=None, exit_code=None, ticket_id=None, ready=False, changes=False):
+def inspect_slot(repo, run_tag, slot, *, seed=None, exit_code=None, ticket_id=None, ready=False, changes=False,
+                 seal=False):
+    """Purpose: Validate slot ownership and atomically admit a formal Candidate.
+
+    Input: Repository, campaign, slot and requested checks or execution receipt.
+    Output: A checked reservation or persisted receipt. A formal launch also seals its bundle.
+    """
     paths = gp.Paths(repo.resolve(), run_tag)
     with gp.campaign_lock(paths):
         snapshot = gp.load_snapshot(paths)
         reserved = handoffs.reservation(paths, snapshot, slot)
-        ticket = reserved['ticket']
+        ticket = snapshot['tickets'][reserved['ticket']['ticket_id']]
         if ticket_id is not None and ticket['ticket_id'] != ticket_id:
             raise ProtocolError('late execution receipt belongs to an earlier slot ticket')
         if seed is not None and seed not in ticket['seeds']:
             raise ProtocolError('seed is outside the frozen ticket panel')
-        if ready and ticket['kind'] in gp.INTENT_ROLE and not ticket.get('research_intent'):
+        if (ready or seal) and ticket['kind'] in gp.INTENT_ROLE and not ticket.get('research_intent'):
             raise ProtocolError('bind the Research Intent before evaluating this ticket')
-        if changes:
+        if changes or seal:
             # The last check before sealing: actual Candidate files, same rule as binding.
             gp.check_candidate_changes(paths, snapshot, ticket, ticket.get('research_intent'))
-            gp.check_implementation_ready(paths, ticket)
+            gp.check_implementation_ready(paths, ticket,
+                required='hypothesis_tree' in snapshot and ticket['kind'] in gp.INTENT_ROLE)
             gp.check_preparation_inputs(paths, snapshot, ticket)
+        if seal:
+            candidate_snapshot.seal(paths.worktree(slot), reserved['stage_profile']['stage'], repo / '.candidate-assets')
+            reserved['run_paper_baseline'] = False
+            if ticket.get('objective') == campaign.DRAFT_ROOT_OBJECTIVE and ticket['kind'] in {'draft', 'recovery'}:
+                parent = ticket.get('parent_node_id')
+                inherited = paths.run / 'nodes' / parent / 'paper-baseline/candidate' if parent else None
+                proposal = snapshot['lineages'][ticket['lineage_id']]['method_proposal']
+                plan = paper_baseline.freeze(paths.worktree(slot), proposal, reserved['stage_profile'],
+                                             ticket['seeds'][0], inherited=inherited)
+                reserved['run_paper_baseline'] = plan['status'] == 'ready'
         if exit_code is None:
             return reserved
         if seed is None or not 0 <= exit_code <= 255:
@@ -109,6 +127,7 @@ def main():
     parser.add_argument('--ready', action='store_true', help='Require the intent before launching evaluation.')
     parser.add_argument('--changes', action='store_true',
                         help='Check introduced models/dependencies against the code Parent before sealing.')
+    parser.add_argument('--seal', action='store_true', help='Verify and seal the Candidate under the campaign lock.')
     parser.add_argument('--fields', nargs='+', metavar='KEY',
                         help='Print these dotted fields of the checked reservation, one per line.')
     args = parser.parse_args()
@@ -116,7 +135,7 @@ def main():
         parser.error('parse requires --exit-code')
     result = inspect_slot(args.repo, args.run_tag, args.slot, seed=args.seed,
                           exit_code=args.exit_code if args.command == 'parse' else None,
-                          ticket_id=args.ticket, ready=args.ready, changes=args.changes)
+                          ticket_id=args.ticket, ready=args.ready, changes=args.changes, seal=args.seal)
     if args.fields:
         print('\n'.join(str(field(result, path)) for path in args.fields))
     else:
@@ -126,6 +145,6 @@ def main():
 if __name__ == '__main__':
     try:
         main()
-    except (ProtocolError, OSError) as exc:
+    except (ProtocolError, OSError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
         raise SystemExit(1)

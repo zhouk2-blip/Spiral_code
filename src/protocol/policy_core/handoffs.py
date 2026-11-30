@@ -182,8 +182,10 @@ def due_role(snapshot, ticket):
         return None if ticket.get('status') == 'completed' else 'blueprint'
     if ticket['kind'] == 'draft' and not snapshot['lineages'][str(ticket['lineage_id'])].get('method_proposal'):
         return 'idea'
-    if (ticket.get('implementation_record') or {}).get('status') == 'implemented':
-        return None
+    record = ticket.get('implementation_record') or {}
+    if record.get('status') == 'implemented':
+        if 'intent_hash' not in record or record['intent_hash'] == canonical_hash(ticket.get('research_intent')):
+            return None
     return INTENT_ROLE.get(str(ticket['kind']))
 
 

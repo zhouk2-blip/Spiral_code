@@ -60,7 +60,9 @@ python3 src/protocol/graph_policy.py task-input --run-tag RUN_TAG --ref REF /con
    direction.
 3. For each position name the code Parent and what it already supplies, the
    hypotheses under test, and how each possible outcome changes the next
-   decision. Leave the detailed design to Improve.
+   decision. Scope each Improve position to one independently testable algorithmic
+   mechanism. State which decision should differ and what the outcome could teach
+   about a principle. Leave the detailed design to Improve.
 4. Keep goals and approaches current in `research_updates`, dispose of every
    returned plan obstacle (`/context/plan_obstacles`) and record what you did
    with the Round Injection.
@@ -101,7 +103,7 @@ stands. The account's fields open `src/tool/roles/search_policy.md`.
       "rationale": "...",
       "goal_id": "...",
       "approach_id": "...",
-      "intervention_direction": "add | modify | remove | validate | combination",
+      "intervention_direction": "add | modify | remove | validate",
       "hypothesis_ids": ["h-..."],
       "parent_capabilities": "what the actual Parent supplies",
       "outcome_decisions": "which decision each possible outcome changes"

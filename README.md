@@ -5,7 +5,7 @@ molecular-optimization algorithm. Research agents choose the science; a
 deterministic protocol keeps the experiments comparable, auditable, and
 recoverable.
 
-This `agent/root` branch contains the research framework, with no tracked
+This `hypothesis_structure` branch contains the research framework, with no tracked
 `runs/` data. Experiment archives stay on the server under
 `runs/<RUN_TAG>/nodes/` and are never pushed anywhere; the only thing published
 is the [static research site](#viewing-a-campaign), republished at every round close.
@@ -17,6 +17,10 @@ designs and conditional conclusions through to cataloged experiments. Use
 `graph_policy.py hypotheses` to navigate, `research_catalog.py query` to find
 experiments and `research_catalog.py locate` to inspect source, reports and
 Search artifacts. See [campaign hypotheses and adoption](docs/hypothesis-tree.md).
+
+The [project vision and research plan](docs/project-vision/README.md) connects
+the design discussions, the current role contracts and the experiments still
+needed to evaluate the research process.
 
 `advance` dispatches each research role with a compact `task_spec`. Agents use
 `graph_policy.py task-input` to read selected fields from their pinned request,
@@ -32,13 +36,12 @@ Top-1 values. A node is ranked by the arithmetic mean of its seed-level scores.
 ```text
 A. Discovery
    the screen
-     16 diverse Method Lineages on seed 0: each root runs its base paper's method
-     as published, and its first Child implements Idea's redesign of it, which
-     may combine other papers
-     Top 8 representatives receive seeds 1 and 2
+     16 Method Lineages on seed 0: Draft implements each Idea's complete design as its root
+     Each root can carry a matched evaluation of the base paper's runnable released method
+     Top 8 by absolute root score receive seeds 1 and 2
      Top 4 by three-seed mean are the finalists
    free improvement of the finalists
-     no Blueprint and no Layer: each Child makes one change of its own choosing
+     no Blueprint and no Layer: each Child tests one algorithmic mechanism and its predicted decision change
      four siblings per wave, three seeds per Child, the Anchor selected after each wave
      at most 12 Children per finalist (discovery_improvement_budget)
                   |
@@ -99,7 +102,7 @@ schemas/ tests/ .claude/ .codex/
 
 | File | What it governs |
 | --- | --- |
-| `docs/design/redesign.md` | The authoritative specification: protocol, stages, evidence, acceptance criteria. |
+| `docs/design/redesign.md` | Original redesign specification, including the historical Development stage. For current stages follow the campaign above and `src/tool/program.md`. |
 | `docs/design/context.md` | The vocabulary companion to that specification. |
 | `src/tool/contract.md` | The hard benchmark protocol and the `optimize.py` contract. |
 | `src/tool/program.md` | The orchestrator loop that drives one campaign. |
@@ -327,8 +330,8 @@ timeout profile applied, and what budget remains.
 
 ## External research and Candidate bundles
 
-Research in Depth may evolve or replace the selected lineage's method from
-observed bottlenecks. Improve plans record applicable external literature before
+Research in Depth develops the selected lineage through successive tests of one
+algorithmic mechanism at a time, guided by observed bottlenecks. Improve plans record applicable external literature before
 binding. Each node owns an inheritable Candidate package with `external/` code,
 registered offline model assets and its own resolved dependencies. Base versions
 initialize roots; Children may replace or remove dependencies. See

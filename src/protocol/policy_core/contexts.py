@@ -367,7 +367,7 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
         context['finetune'] = {'base_node': record.get('base_node'), 'current_anchor': lineage.get('anchor')}
     if role in {'idea', 'draft'}:
         context['bound_methods'] = [excerpt({k: m[k] for k in ('method_name', 'method_thesis', 'method_tags',
-            'differentiation', 'first_improvement_direction', 'references') if k in m}, 400)
+            'differentiation', 'first_design', 'first_improvement_direction', 'references') if k in m}, 400)
             for m in raw.get('bound_methods', [])]
         context['method_catalog'] = [{
             'lineage_id': lid, 'method_name': (l.get('method_proposal') or {}).get('method_name'),
