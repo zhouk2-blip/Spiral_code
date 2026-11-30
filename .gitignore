@@ -7,7 +7,7 @@ haco-assets/
 data/guacamol/
 runs/
 catalog_reviews/
-# the shared research knowledge tree; published on its own knowledge branch
+# historical shared-tree data in existing checkouts
 knowledge/
 
 .evaluator-venv/

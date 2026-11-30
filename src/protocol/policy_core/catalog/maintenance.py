@@ -9,7 +9,7 @@ from __future__ import annotations
 import copy
 from typing import Any, Mapping
 
-from . import ProtocolError, canonical_hash
+from .. import ProtocolError, canonical_hash
 
 READ_STATES = {'unread', 'needs_recheck', 'inspected_unresolved', 'interpreted'}
 PROCESSED = {'inspected_unresolved', 'interpreted'}
@@ -314,20 +314,14 @@ def resolve_reference(release: Mapping[str, Any], reference: str, seen=()) -> li
     )
 
 
-def resolve_mechanisms(release: Mapping[str, Any], references, *, ambiguous: str, unknown: str,
-                       known=()) -> list[str]:
-    """Resolve each reference to one catalog identity; a new ``m-`` identity passes through.
-
-    ``known`` holds the live knowledge-tree nodes of a campaign joined to a tree.
-    There the tree classifies and the catalog only indexes, so a tree node ID is a
-    valid reference as it stands and the catalog files the experiment under it.
-    """
+def resolve_mechanisms(release: Mapping[str, Any], references, *, ambiguous: str, unknown: str) -> list[str]:
+    """Resolve each reference to a catalog identity or accept a new stable ``m-`` identity."""
     mids = []
     for reference in references:
         resolved = resolve_reference(release, reference)
         if len(resolved) > 1:
             raise ProtocolError(ambiguous)
-        if not resolved and not reference.startswith('m-') and reference not in known:
+        if not resolved and not reference.startswith('m-'):
             raise ProtocolError(unknown)
         mids.extend(resolved or [reference])
     return sorted(set(mids))
@@ -419,3 +413,28 @@ def validate(release):
     expected = coverage_summary(release, release['coverage_summary']['scope'])
     if expected != release['coverage_summary']:
         raise ProtocolError('review coverage counts disagree')
+
+
+def apply_revisions(entries, review, review_hash):
+    """Apply explicit claim revisions to the catalog view, keeping what each replaced.
+
+    A revision must name the claim it revises as it currently stands. Applying
+    the same review again changes nothing.
+    """
+    for revision in review.get('revisions', []):
+        entry = entries.get(revision['node_id'])
+        if entry is None:
+            raise ProtocolError('a revision cites an unknown node')
+        history = entry.setdefault('revisions', [])
+        if any(item['review_hash'] == review_hash and item['layer'] == revision['layer'] for item in history):
+            continue
+        current = entry['claims'][revision['layer']]
+        if revision['previous_status'] != current['status']:
+            raise ProtocolError(f"revision of {revision['node_id']} {revision['layer']} names status "
+                                f"{revision['previous_status']}, but the current claim is {current['status']}")
+        revised = copy.deepcopy(revision['revised'])
+        revised['sources'] = sorted(set(revised.get('sources', [])) | set(revision['evidence']))
+        history.append({'layer': revision['layer'], 'previous': copy.deepcopy(current), 'revised': revised,
+                        'evidence': list(revision['evidence']), 'reason': revision['reason'],
+                        'conditions': list(revision['conditions']), 'review_hash': review_hash})
+        entry['claims'][revision['layer']] = revised

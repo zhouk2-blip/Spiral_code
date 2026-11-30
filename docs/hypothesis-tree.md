@@ -94,38 +94,12 @@ in a temporary repository. All scores and scientific responses are fixtures.
 | 7 | A coordinated sampler and ranker design tests the direction and its refinement. The synthetic panel scores 0.19. Analyze records the observed decision switches. Curate records uncertainty about downstream retention and updates both hypotheses and the campaign root. |
 | 8 | Search Policy reuses the method account and selects the 0.19 node as a code Parent. Its continuation cites the observed obstacle. Improve binds a separate ticket to test memory-conditioned joint ranking. This fixture scores 0.55. Both designs remain traceable to the same scientific questions. |
 
-Run the example and migration checks locally with
-`python3 -m unittest tests.test_hypothesis_campaign tests.test_hypothesis_adoption`.
+Agent responses use the grouped schema named in each task spec. The binder checks that response, then projects it into the existing immutable experiment record used by the ledger and dashboard. The original reply remains available with the request or implementation journal.
+
+Run the campaign example locally with
+`python3 -m unittest tests.test_hypothesis_campaign`.
 The absolute score values exercise protocol behavior only.
 
-## Adopting a historical campaign
+## Campaign isolation
 
-Finish open work with its original framework and prompts. Use a settled,
-unlocked boundary with completed transactions, bindings, tickets and catalog
-reviews. The preview gives the source snapshot sequence, archive hash, imported
-directions, proposed assignments and unassigned historical insights.
-
-```bash
-python3 src/protocol/graph_policy.py adopt-hypotheses --run-tag TAG
-python3 src/protocol/graph_policy.py adopt-hypotheses --run-tag TAG --mapping mapping.json
-python3 src/protocol/graph_policy.py adopt-hypotheses --run-tag TAG --mapping mapping.json --apply
-```
-
-The optional mapping is a JSON object such as
-`{"i-batch-evidence":"h-L01"}`. Without an explicit assignment, an insight stays
-in the unassigned historical findings. A method proposal supplies a historical
-direction with an unknown assessment. Its lineage identifies the original
-proposal and source nodes. Existing ResearchStore goals, approaches and catalog
-revisions remain readable at their original locations.
-
-Apply saves the legacy tree at the imported sequence, its full patch history,
-scenario records, settings and ID aliases in
-`policy/hypotheses/migration/<archive_hash>.json`. It then commits the new tree
-and adoption receipt in the campaign snapshot. A repeated application returns
-the committed receipt. Future planning uses campaign-local state and can
-continue when the historical shared tree is offline.
-
-Structural checks enforce identity, provenance, scope and handoff order.
-Researchers judge whether a computation is substantive and what the evidence
-supports. Historical correspondences with ambiguous scientific meaning require
-human or research judgment.
+Each run starts with its own research question and hypothesis root. A restart reads that run’s snapshot. Opening another run starts a separate tree. Archived experiment evidence remains available through its own catalog.

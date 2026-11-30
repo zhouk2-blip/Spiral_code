@@ -9,19 +9,22 @@ fixtures and tests.
 from __future__ import annotations
 
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from . import anonymity, hypotheses, literature
+from . import agent_outputs, anonymity, hypotheses, literature
 from .catalog import LAYERS, check_search_source
 from .campaign import validate_anchor_decision
 from .exploration import check_end_decision, refuse_retunes
 
 from . import (
     ProtocolError,
+    TERMINAL_TICKET_STATES,
     canonical_hash,
     read_json,
+    output_example,
     reraise_as,
     utc_now,
     validate_payload,
@@ -76,16 +79,13 @@ class FileAdapter:
     def __call__(self, role: str, context: Mapping[str, Any]) -> dict[str, Any]:
         request_path, response_path = self.locate(role, context)
         if not request_path.is_file():
-            write_json(
-                request_path,
-                {
-                    "role": role,
-                    "payload_kind": payload_kind(role, context),
-                    "context": dict(context),
-                    "response_path": str(response_path),
-                    "requested_at": utc_now(),
-                },
-            )
+            kind = payload_kind(role, context)
+            schema = agent_outputs.schema_name(role, kind)
+            request = {"role": role, "payload_kind": kind, "output_schema": schema,
+                       "context": dict(context), "response_path": str(response_path), "requested_at": utc_now()}
+            if role == 'search_policy':
+                request['output_example'] = output_example(schema, context)
+            write_json(request_path, request)
         decision = read_json(response_path)
         if not isinstance(decision, dict):
             raise PendingAgentDecision(role, request_path, response_path)
@@ -93,7 +93,7 @@ class FileAdapter:
 
 
 #: Curate request modes that answer with another payload than ``curate_report``.
-CURATE_MODES = {'historical_review': 'catalog_review', 'node': 'knowledge_curation'}
+CURATE_MODES = {'historical_review': 'catalog_review'}
 
 #: The Search Policy's second duty. At a prescribed boundary it is asked, in this
 #: mode, to select the Anchor from a frozen Eligible Shortlist, and answers with
@@ -107,8 +107,7 @@ SEARCH_POLICY_MODES = {ANCHOR_SELECTION: 'anchor_decision', 'method_research': '
 
 
 def payload_kind(role: str, context: Mapping[str, Any]) -> str:
-    """Curate's historical_review mode answers with a catalog review and its node mode with a
-    knowledge curation; the Search Policy's anchor_selection mode with an Anchor decision; every
+    """Curate's historical_review mode answers with a catalog review; the Search Policy's anchor_selection mode with an Anchor decision; every
     other request with its role's payload."""
     if role == 'curate' and context.get('mode') in CURATE_MODES:
         return CURATE_MODES[context['mode']]
@@ -157,15 +156,14 @@ def validate(
     every cited evidence file is checked where the role can still correct it.
     """
     kind = payload_kind(role, context)
-    payload = validate_payload(kind, dict(decision), label=f"{role} decision")
+    payload = validate_payload(kind, agent_outputs.bind(role, kind, decision), label=f"{role} decision")
     if sources_root is not None:
         _check_cited_sources(kind, payload, sources_root)
     if context.get('hypotheses'):
         _check_hypothesis_contract(role, kind, payload, context)
+    if context.get('serial_designs') and role in {'idea', 'improve'} and kind in {'method_proposal', 'research_intent'}:
+        _check_decision_contrast(role, payload, context)
     if kind == 'method_research':
-        return payload
-    if kind == 'knowledge_curation':
-        _check_knowledge_curation(payload, context)
         return payload
     if kind == 'anchor_decision':
         _check_anchor_decision(payload, context)
@@ -187,6 +185,38 @@ def validate(
     return payload
 
 
+def _check_decision_contrast(role, payload, context):
+    """Require a same-input difference against a bound direction or a same-Parent peer."""
+    if role == 'idea':
+        eligible = {m['lineage_id'] for m in context['bound_methods']}
+    else:
+        peers = [p for p in context['round_designs'] if p['parent_node_id'] == context['comparison_parent_id']]
+        eligible = {p['design_ref'] for p in peers}
+        computation = payload['design_comparison']['candidate_computation'].split()
+        for peer in peers:
+            if computation == (peer.get('candidate_computation') or '').split():
+                raise AgentContractError(f"same candidate computation already bound on this Parent: {peer['design_ref']}")
+    contrast = payload.get('decision_contrast')
+    if not eligible and contrast is None:
+        return
+    if not contrast or contrast['against'] not in eligible:
+        raise AgentContractError('decision_contrast must cite a current comparable design; '
+                                 f'available references: {sorted(eligible)}')
+    prior, proposed = contrast['prior_output'], contrast['proposed_output']
+    if isinstance(prior, str) != isinstance(proposed, str):
+        raise AgentContractError('decision_contrast must compare two labels or two numeric values on the same scale')
+    example = contrast['shared_input'].strip()
+    if isinstance(prior, str):
+        prior, proposed = prior.strip(), proposed.strip()
+        if any(not label or label not in example for label in (prior, proposed)):
+            raise AgentContractError('define both output labels in the shared input of decision_contrast')
+        prior, proposed = prior.casefold(), proposed.casefold()
+    elif any(isinstance(value, float) and not math.isfinite(value) for value in (prior, proposed)):
+        raise AgentContractError('decision_contrast needs finite numeric state updates')
+    if not example or prior == proposed:
+        raise AgentContractError('decision_contrast needs one shared input with different decisions or state updates')
+
+
 def _check_hypothesis_contract(role, kind, payload, context):
     tree = context['hypotheses']
     if kind == 'method_proposal':
@@ -196,7 +226,7 @@ def _check_hypothesis_contract(role, kind, payload, context):
                    for s in payload['references']):
             raise AgentContractError('Idea needs a traceable primary reference')
     elif kind == 'research_intent' and not context.get('recovery_intent'):
-        if 'knowledge_basis' in payload or 'catalog_selection' in payload:
+        if 'catalog_selection' in payload:
             raise AgentContractError('register hypothesis IDs and evidence in the scientific design')
         hypotheses.require_keys(payload, ('hypothesis_ids', 'design_comparison'), 'design')
         if set(payload['used_evidence_node_ids']) - _known_nodes(context):
@@ -218,8 +248,6 @@ def _check_hypothesis_contract(role, kind, payload, context):
             with reraise_as(AgentContractError):
                 refuse_retunes(payload['portfolio'], single_mechanism=True)
         for position in payload['portfolio']:
-            if 'knowledge_basis' in position:
-                raise AgentContractError('portfolio positions use hypothesis IDs and source evidence')
             hypotheses.require_keys(position, ('question', 'rationale', 'hypothesis_ids', 'parent_capabilities',
                                                'outcome_decisions', 'goal_id', 'approach_id'), 'experiment planning')
             ids = position['hypothesis_ids']
@@ -331,8 +359,6 @@ def _known_clusters(context: Mapping[str, Any]) -> set[str]:
         (context.get("evidence_index") or {}).get("known_cluster_ids", []))
 
 
-
-
 def _words(text: str) -> list[str]:
     """A signature's words, so case and punctuation do not make a new mechanism."""
     return re.findall(r'[a-z0-9]+', text.lower())
@@ -407,11 +433,15 @@ def _check_intent(payload: Mapping[str, Any], context: Mapping[str, Any]) -> Non
     active_layer = context.get("active_layer")
     if blueprint and active_layer:
         _check_layer_scope(payload, blueprint, str(active_layer))
-    for pending in context.get("pending_intents", []):
+    for pending in context.get("round_designs", context.get("pending_intents", [])):
+        if pending.get("status") in TERMINAL_TICKET_STATES:
+            continue
         same_parent = pending.get("parent_node_id") == context.get("comparison_parent_id")
         same_signature = pending.get("signature") == signature
         same_targets = bool(payload.get("mechanism_ids")) and set(payload["mechanism_ids"]) == set(pending.get("mechanism_ids") or [])
-        if same_parent and (same_signature or same_targets) and not payload.get("parallel_rationale"):
+        compared = (payload.get('decision_contrast') or {}).get('against')
+        if (same_parent and (same_signature or same_targets) and not payload.get('parallel_rationale')
+                and not (compared and compared == pending.get('design_ref'))):
             raise AgentContractError("overlapping pending intent requires parallel_rationale explaining distinct intervention or deliberate replication")
 
 
@@ -538,20 +568,6 @@ def _check_historical_review(payload: Mapping[str, Any], context: Mapping[str, A
     known = _known_nodes(context)
     if known and {revision['node_id'] for revision in payload.get('revisions', [])} - known:
         raise AgentContractError('historical review revises unknown nodes')
-
-
-def _check_knowledge_curation(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:
-    """A recorded node carries its tree patch, a skipped one none; findings cite this campaign's nodes.
-
-    The patch's structure is checked when trusted code appends it to the tree.
-    """
-    if payload['tree_decision'] == 'recorded' and not payload.get('patch'):
-        raise AgentContractError('a recorded node carries the tree patch that records it')
-    if payload['tree_decision'] == 'skipped' and payload.get('patch'):
-        raise AgentContractError('a skipped node writes nothing to the tree; drop the patch or record it')
-    known = set(context.get('known_experiment_node_ids') or [])
-    if any(set(finding['source_node_ids']) - known for finding in payload.get('findings', [])):
-        raise AgentContractError('a Curate finding cites an unknown experiment node')
 
 
 def _check_curate(payload: Mapping[str, Any], context: Mapping[str, Any]) -> None:

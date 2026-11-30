@@ -2,7 +2,7 @@
 """Catalog operations, on-demand experiment queries and read-only historical context replay.
 
 ``query`` and ``locate`` are how a research role uses the catalog: as a background
-experiment index it asks, after the knowledge tree, for the full history, for
+experiment index it asks, alongside the campaign hypothesis tree, for the full history, for
 experiments the tree does not hold, or to judge a repeated attempt. Neither loads
 the catalog into a request, and neither writes anything. No command here runs an
 experiment.
@@ -19,8 +19,9 @@ REPO = Path(__file__).resolve().parents[2]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 from src.protocol.policy_core import ProtocolError, read_json, write_json
-from src.protocol.policy_core import agents, catalog, contexts, evidence, reviews, campaign, research, catalog_maintenance
-from src.protocol.policy_core import catalog_query
+from src.protocol.policy_core import agents, catalog, contexts, evidence, campaign, research
+from src.protocol.policy_core.catalog import reviews, maintenance as catalog_maintenance
+from src.protocol.policy_core.catalog import query as catalog_query
 
 
 def preview_request(policy: Path, request: dict, view: dict, snapshot: dict) -> dict:
@@ -32,7 +33,7 @@ def preview_request(policy: Path, request: dict, view: dict, snapshot: dict) -> 
     node_id = request.get('context', {}).get('node_id')
     if not node_id and ticket.get('ticket_id'):
         completed_analysis = read_json(policy / 'responses' / (ticket['ticket_id'] + '-analyze.json'), {})
-        node_id = completed_analysis.get('node_id')
+        node_id = (completed_analysis.get('verdict') or completed_analysis).get('node_id')
     if node_id and role == 'analyze':
         ticket['node_id'] = node_id
     raw = request['context']
@@ -101,9 +102,9 @@ def main(argv=None):
     p.add_argument('--rounds', help='one round or a range, such as 12 or 12-20')
     p.add_argument('--direction', choices=sorted(catalog.DIRECTIONS))
     p.add_argument('--result', choices=['confirmed', 'refuted', 'inconclusive'], help="Analyze's mechanism result")
-    p.add_argument('--mechanism', help='a knowledge-tree node ID, a catalog mechanism ID or a registered signature')
-    p.add_argument('--tree-node', help='experiments the knowledge tree holds at or below this node')
-    p.add_argument('--not-in-tree', action='store_true', help='experiments the knowledge tree does not hold')
+    p.add_argument('--mechanism', help='a catalog mechanism ID or a registered signature')
+    p.add_argument('--tree-node', help='experiments linked to this campaign hypothesis or a descendant')
+    p.add_argument('--not-in-tree', action='store_true', help='experiments without a campaign hypothesis link')
     p.add_argument('--text', help='words to match against mechanisms, findings, observables and conditions')
     p.add_argument('--limit', type=int, default=catalog_query.DEFAULT_LIMIT)
     p.add_argument('--view', choices=['auto', 'labelled', 'real'], default='auto',

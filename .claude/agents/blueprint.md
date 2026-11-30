@@ -52,52 +52,34 @@ Layer, and a method with retrieval, simulation or memory has those instead.
 
 # Output — STRICT
 
-One JSON object, the `layer_blueprint`, written to `response_path` and nothing else:
+Write one JSON object to `response_path`. Use `blueprint_output`.
 
 ```json
 {
-  "lineage_id": "...",
-  "blueprint_version": 1,
-  "method_thesis": "...",
-  "workflow_inputs": ["..."],
-  "workflow_outputs": ["..."],
-  "workflow_layers": [
+  "workflow": {"lineage_id": "...", "version": 1, "thesis": "the full method principle", "inputs": ["..."], "outputs": ["..."]},
+  "layers": [
     {
-      "layer_id": "...",
-      "layer_kind": "architecture | component | integration_and_ablation",
-      "role_in_method": "...",
+      "id": "proposal",
+      "kind": "architecture | component | integration_and_ablation",
+      "role": "...",
       "inputs": ["..."],
       "outputs": ["..."],
-      "upstream_dependencies": ["layer_id"],
-      "downstream_consumers": ["layer_id"],
       "frozen_interfaces": ["..."],
       "open_mechanisms": ["at least one"],
-      "research_questions": ["at least one"],
-      "activation_observables": ["..."],
-      "entry_rule": "...",
-      "exit_rule": "...",
-      "required": true,
-      "deferral_reason": null
+      "questions": ["at least one"],
+      "observables": ["..."],
+      "entry": "...",
+      "exit": "..."
     }
   ],
-  "dependency_edges": [["upstream_layer_id", "downstream_layer_id"]],
-  "development_order": ["layer_id"],
-  "planned_waves_by_layer": {"layer_id": 1}
+  "edges": [],
+  "schedule": [{"layer": "proposal", "waves": 1}]
 }
 ```
 
-Trusted code checks that the edges are acyclic and touch every Layer, that
-`development_order` is a topological order listing each Layer once, and that the
-waves fit the remaining budget, with at least one for every required Layer.
-`blueprint_version` starts at `/context/blueprint_floor` plus one. A refused
-Blueprint comes back with the reason; correct it at the same path.
+List each dependency once as a pair [upstream ID, downstream ID] in edges. List every layer once in schedule, in development order. Waves must fit the remaining budget. For a deferred layer include required=false and its deferral_reason. Start one version above the floor. On revision, advance the version and include revision_reason and layer_mapping_from_previous for every previous ID (null for a removal); preserve closed layers, interfaces and spent waves.
 
-**Revision (rare).** You are asked again only when a structural result changed
-the workflow or a declared interface. Advance past `/context/blueprint_version`,
-and add `revision_reason` and `layer_mapping_from_previous`: each previous
-`layer_id` mapped to the id it becomes, or `null` if it is removed. A Layer that
-keeps its id keeps its role, inputs and outputs. Closed Layers stay closed, spent
-waves stay spent, and earlier versions are never rewritten.
+If a response is refused, correct it at the same path.
 
 # Never
 

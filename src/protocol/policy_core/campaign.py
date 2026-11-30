@@ -476,6 +476,8 @@ def plan(
         "created_at": utc_now(),
         "plan_hash": "0" * 64,
     }
+    if snapshot.get("discovery_design") == "idea_root" and "hypothesis_tree" in snapshot:
+        work_plan["serial_designs"] = True
     if stage == 'research_in_depth' and status == 'research_in_depth' and (snapshot.get('profile_epoch') or {}).get('baselined'):
         work_plan['exploration_window_id'] = window['window_id']
         work_plan['window_ablation_mechanisms'] = window['ablation_mechanism_ids']
@@ -1205,7 +1207,7 @@ def _depth_tickets(
             )
         for key in ('goal_id', 'approach_id', 'question', 'rationale', 'mechanism_ids',
                     'source_node_ids', 'conditions', 'catalog_version', 'combination',
-                    'intervention_direction', 'parallel_rationale', 'literature_basis', 'knowledge_basis',
+                    'intervention_direction', 'parallel_rationale', 'literature_basis',
                     'continuation', 'ablation_basis', 'hypothesis_ids', 'parent_capabilities', 'outcome_decisions'):
             if key in position:
                 ticket[key] = copy.deepcopy(position[key])
@@ -2238,6 +2240,8 @@ def register_plan(snapshot: Mapping[str, Any], work_plan: Mapping[str, Any]) -> 
         "task_timeout_seconds": work_plan["task_timeout_seconds"],
         "node_timeout_seconds": work_plan["node_timeout_seconds"],
     }
+    if work_plan.get("serial_designs"):
+        updated["active_plan"]["serial_designs"] = True
     return updated
 
 

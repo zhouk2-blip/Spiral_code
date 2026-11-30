@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from src.protocol.policy_core import ProtocolError, agents, close_recovery, write_json
+from src.protocol.policy_core import ProtocolError, agents, transactions, write_json
 from src.protocol.policy_core import file_sha256
 from tests import test_research_catalog as fixtures
 
@@ -19,7 +19,7 @@ class FragmentSourcePinTest(unittest.TestCase):
 
     def boundaries(self):
         return {'catalog': self.store.build,
-                'close recovery': lambda review: close_recovery._unchanged_sources(
+                'close recovery': lambda review: transactions._unchanged_sources(
                     self.root, {'catalog_review': review})}
 
     def test_validated_fragment_pins_build_and_recover_without_rewriting_the_review(self):
@@ -35,7 +35,7 @@ class FragmentSourcePinTest(unittest.TestCase):
                 release = self.store.build(review)
                 self.store.validate(release)
                 self.assertEqual(release['source_manifest'][relative], digest)
-                close_recovery._unchanged_sources(self.root, {'catalog_review': review})
+                transactions._unchanged_sources(self.root, {'catalog_review': review})
                 self.assertEqual(review, original)
                 self.assertEqual(self.store.build(review)['version'], release['version'])
 

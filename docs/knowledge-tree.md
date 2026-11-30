@@ -1,5 +1,7 @@
 # Historical research knowledge tree
 
+> Archived design. Current campaigns use a [campaign-local hypothesis tree](hypothesis-tree.md).
+
 This document describes pre-adoption campaigns. New campaigns use a campaign-local hypothesis tree. The adoption procedure preserves existing tree records and their revisions. [Campaign hypotheses and adoption](hypothesis-tree.md).
 
 The knowledge tree is transferable research memory: the algorithmic and

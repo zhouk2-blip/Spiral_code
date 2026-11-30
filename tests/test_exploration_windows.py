@@ -184,11 +184,12 @@ class ExplorationWindowTest(unittest.TestCase):
         position['continuation']['mechanism_change'] = fixtures.mechanism_change('obstacle_intervention', parent)
         campaign.plan(self.snapshot, self.view, policy)
 
-    def test_a_knowledge_basis_travels_from_the_position_to_its_ticket(self):
+    def test_a_portfolio_rejects_a_retired_external_tree_basis(self):
         policy = self.policy([self.anchor])
         basis = {'node_ids': ['m-one'], 'how_used': 'Fuses the tree batch rule with the Anchor proposal step.'}
         policy['portfolio'][0]['knowledge_basis'] = basis
-        self.assertEqual(campaign.plan(self.snapshot, self.view, policy)['tickets'][0]['knowledge_basis'], basis)
+        with self.assertRaisesRegex(ValueError, 'knowledge_basis'):
+            campaign.plan(self.snapshot, self.view, policy)
 
     def test_a_numeric_retune_is_not_a_research_position(self):
         parent = self.batch()[0]['node_id']

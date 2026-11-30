@@ -12,7 +12,8 @@ from src.protocol import graph_policy as gp
 
 from gitpush import node_archive
 from src.protocol.policy_core import ProtocolError, read_json, write_json
-from src.protocol.policy_core import catalog_maintenance, handoffs, reviews, transactions
+from src.protocol.policy_core import handoffs, transactions
+from src.protocol.policy_core.catalog import maintenance as catalog_maintenance, reviews
 from src.protocol.policy_core.catalog import CatalogStore
 from tests import fixtures
 from tests import test_campaign_end_to_end as campaign_fixture

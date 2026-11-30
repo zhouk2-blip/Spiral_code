@@ -56,44 +56,68 @@ python3 src/protocol/graph_policy.py task-input --run-tag RUN_TAG --ref REF /foc
    change improves which decision, and how that could raise the final Top-1.
    Attribute measured results to their source; your expected benefit is a
    prediction.
-5. **Differentiate.** Name the closest bound direction (for the first slot, the
-   base paper's original method) and a case where the same observations make
-   the two optimizers propose different molecules. A parameter adjustment is
-   not a new direction; neither are papers run side by side with no decision
-   of any of them changed.
+5. **Differentiate.** Read the bound designs in this request. Choose the closest
+   one and work both rules on one concrete input. Identify which candidate each
+   selects or how each updates the same state variable. Equivalent rankings
+   under renamed or monotonically transformed scores call for a different idea.
+   For the opening direction, compare against the base paper. Trace the difference
+   to an architectural change that tuning the base paper alone could not produce.
 6. **Design the first test.** Give Draft the entire design as pseudocode or an
    architecture sketch. Name a decision trace that would distinguish the designs
    and an observation that would challenge the proposed principle.
 
 # Output — STRICT
 
-One JSON object, the `method_proposal`, written to `response_path` and nothing else:
+Write one JSON object to `response_path`. Use `idea_output`.
 
 ```json
 {
-  "method_name": "...",
-  "method_thesis": "the conditional principle and how it answers the research question",
-  "method_tags": {"paradigm": "...", "representation": "...", "proposal_mechanism": "...", "learning_mechanism": "surrogate and kernel, if central", "acquisition_mechanism": "optional"},
-  "source_evidence": "each selected paper, the decision rule you take from it, and its evidence with its conditions",
-  "transfer_rationale": "why this redesign or combination here, what changes, and why it can act within the budget",
-  "first_design": "the redesign as pseudocode or an architecture sketch, with the decision and feedback trace both runs should expose",
-  "differentiation": "the closest bound direction and a decision that separates the two mechanisms",
-  "first_improvement_direction": "a follow-up change and the first-run evidence that would motivate it",
-  "references": [{"kind": "paper", "citation": "the base paper first, then every paper you combine with it", "url": "https://..."}],
+  "method": {
+    "name": "...",
+    "tags": {
+      "paradigm": "...",
+      "representation": "...",
+      "proposal_mechanism": "...",
+      "learning_mechanism": "surrogate and kernel, if central",
+      "acquisition_mechanism": "optional"
+    },
+    "principle": "the conditional principle and how it answers the research question"
+  },
+  "sources": [
+    {
+      "kind": "paper",
+      "citation": "base paper first",
+      "url": "https://...",
+      "rule": "the decision borrowed from this source",
+      "evidence": "its measured evidence and conditions"
+    }
+  ],
+  "design": {
+    "loop": "the redesign as pseudocode or an architecture sketch, with the decision and feedback trace both runs should expose",
+    "budget_fit": "why this redesign or combination here, what changes, and why it can act within the budget",
+    "difference": "the closest bound direction and a decision that separates the two mechanisms"
+  },
   "initial_hypothesis": {
-    "id": "h-...", "parent_id": "root",
-    "question": "...", "explanation": "...", "rationale": "...",
-    "prediction": "...", "conditions": ["..."],
-    "assumptions": ["..."], "uncertain_assumptions": ["..."],
-    "next_test": "...", "relations": [], "source_node_ids": []
-  }
+    "id": "h-...",
+    "parent_id": "root",
+    "question": "...",
+    "explanation": "...",
+    "rationale": "...",
+    "prediction": "...",
+    "conditions": ["..."],
+    "assumptions": ["..."],
+    "uncertain_assumptions": ["..."],
+    "next_test": "...",
+    "relations": [],
+    "source_node_ids": []
+  },
+  "follow_up": "a follow-up change and the first-run evidence that would motivate it"
 }
 ```
 
-`source_node_ids` cites only experiments in `/context/evidence_index/known_node_ids`.
-Put the base paper first. Include its released implementation as a repository
-reference when available so Draft can supply an optional matched comparison.
-A refused proposal comes back with the reason; correct it at the same path.
+Cite only known experiment IDs. Include the released repository when available. For a serial proposal with a bound peer, add `design.contrast` with `against` (its lineage ID), `shared_input`, `prior_output` and `proposed_output`. Use two different candidate labels in that input or two numeric updates on the same scale. For the first direction, compare against the paper in `design.difference`.
+
+If a response is refused, correct it at the same path.
 
 # Never
 

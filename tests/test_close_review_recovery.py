@@ -8,7 +8,8 @@ from src.protocol import graph_policy
 from src.protocol.policy_core import ProtocolError, agents, contexts, read_json, write_json
 from src.protocol.policy_core import file_sha256
 from src.protocol.policy_core.research import ResearchStore
-from src.protocol.policy_core import reviews, close_recovery, transactions
+from src.protocol.policy_core import transactions
+from src.protocol.policy_core.catalog import reviews
 from tests import test_research_reviews as fixtures
 from tests import test_research_catalog as catalog_fixture
 from tests import test_research_campaign_integration as integration_fixture
@@ -71,7 +72,7 @@ class CloseReviewRecoveryTest(unittest.TestCase):
         return path, transaction, corrected
 
     def request_repair(self, path):
-        return close_recovery.repair(self.root, path, self.snapshot, self.view, 'Correct a legacy source pin.')
+        return transactions.repair(self.root, path, self.snapshot, self.view, 'Correct a legacy source pin.')
 
     def test_recovery_requires_frozen_typed_response_and_is_additive_idempotent(self):
         path, transaction, corrected = self.legacy_transaction()
@@ -86,7 +87,7 @@ class CloseReviewRecoveryTest(unittest.TestCase):
         self.assertEqual(request_bytes, pending.exception.request_path.read_bytes())
         write_json(pending.exception.response_path, corrected)
         result = self.request_repair(path)
-        report, receipt = close_recovery.resolved_report(self.root, transaction)
+        report, receipt = transactions.resolved_report(self.root, transaction)
         self.assertEqual(report, corrected)
         self.assertEqual(result['recovery'], str(receipt))
         self.assertEqual(self.request_repair(path)['status'], 'already_repaired')
@@ -94,7 +95,7 @@ class CloseReviewRecoveryTest(unittest.TestCase):
         self.assertEqual((self.research.root / 'CURRENT.json').read_bytes(), account)
         write_json(pending.exception.response_path, {**corrected, 'lessons': []})
         with self.assertRaisesRegex(ProtocolError, 'provenance mismatch'):
-            close_recovery.resolved_report(self.root, transaction)
+            transactions.resolved_report(self.root, transaction)
 
     def test_changed_real_evidence_cannot_be_repaired(self):
         path, _, _ = self.legacy_transaction()

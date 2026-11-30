@@ -44,7 +44,7 @@ python3 src/protocol/graph_policy.py task-input --run-tag RUN_TAG --ref REF /con
    If unavailable or failed, assess the root's predictions and leave its gain
    over the paper unknown. A joint root effect cannot isolate a component.
 3. **Implementation.** Check that the source does what the design says, and
-   find the mechanism executing in the logs (`implementation_receipt`).
+   find the mechanism executing in the logs (`evidence.implementation_receipt`).
 4. **Mechanism.** Measure every registered observable from the actual numbers,
    here and on the Parent. Add a diagnostic of your own when it separates two
    explanations, named `exploratory: ...`.
@@ -58,33 +58,54 @@ python3 src/protocol/graph_policy.py task-input --run-tag RUN_TAG --ref REF /con
    scored worse is still `confirmed`.
 7. For every registered hypothesis, compare its prediction with what happened,
    name the competing explanation and label anything reasoned after the fact.
-8. Write `finding_summary` for a person: what came of the change, what limits
+8. Write the headline, results and insights for a person: what came of the change, what limits
    the search now, what the campaign understands and what is still open.
 
 # Output — STRICT
 
-One JSON object, the `analysis_report`, written to `response_path` and nothing else:
+Write one JSON object to `response_path`. Use `analyze_output`.
 
 ```json
 {
-  "node_id": "...",
-  "mechanism_result": "confirmed | refuted | inconclusive",
-  "falsifier_status": "not_triggered | triggered | unevaluable",
-  "finding_summary": {"headline": "one line", "results": "what the observables and the scores did", "insights": "what is now understood, and what is still open"},
-  "observable_measurements": [{"name": "...", "observed_direction": "increase | decrease | change | unchanged | unmeasurable", "value": 0.0, "parent_value": 0.0}],
-  "hypothesis_implications": [{"hypothesis_id": "h-...", "prediction_comparison": "...", "alternative_explanation": "...", "post_hoc": "...", "uncertainty": "..."}],
-  "implementation_receipt": "where the source and the logs show the mechanism executing",
-  "possible_failure_causes": ["..."],
-  "applicability_conditions": ["..."],
-  "retained_mechanisms": ["..."]
+  "verdict": {
+    "node_id": "...",
+    "headline": "one line",
+    "mechanism_result": "confirmed | refuted | inconclusive",
+    "falsifier_status": "not_triggered | triggered | unevaluable"
+  },
+  "evidence": {
+    "results": "what the observables and the scores did",
+    "observables": [
+      {
+        "name": "...",
+        "observed_direction": "increase | decrease | change | unchanged | unmeasurable",
+        "value": 0.0,
+        "parent_value": 0.0
+      }
+    ],
+    "implementation_receipt": "where the source and the logs show the mechanism executing"
+  },
+  "interpretation": {
+    "insights": "what is now understood, and what is still open",
+    "hypotheses": [
+      {
+        "hypothesis_id": "h-...",
+        "prediction_comparison": "...",
+        "alternative_explanation": "...",
+        "post_hoc": "...",
+        "uncertainty": "..."
+      }
+    ],
+    "failure_causes": ["..."],
+    "conditions": ["..."],
+    "retained_mechanisms": ["..."]
+  }
 }
 ```
 
-`finding_summary` is plain words: no hashes, file paths or bare node ids. Add
-`execution_failure` only when the program failed, citing `/context/execution_logs`,
-and `evidence_interpretation` when `/context/require_layered_evidence` is true;
-both are specified in `src/tool/roles/analyze.md`. A refused report comes back
-with the reason; correct it at the same path.
+Write headline, results and insights for a reader. Cite files in the execution receipt. Under `evidence` add `execution_failure` when execution failed and `evidence_interpretation` when layered evidence is required. Preserve registered observable and hypothesis coverage.
+
+If a response is refused, correct it at the same path.
 
 # Never
 

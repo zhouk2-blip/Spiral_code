@@ -1,5 +1,7 @@
 # SPIRAL2 切换操作手册：单轮提速与研究知识树
 
+> 历史记录。共享知识树和迁移命令已退役。当前 campaign 使用[独立假设树](hypothesis-tree.md)。
+
 本手册把 [单轮提速与研究知识树设计](2026-11-05-round-speed-and-knowledge-tree.md) 落到正在运行的 SPIRAL2 上。由操作者执行；开发过程中没有改动 `runs/SPIRAL2`。
 
 ## 0. 部署后立即生效的部分（不需要开关）

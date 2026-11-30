@@ -131,7 +131,10 @@ class DebugRepairBindingTest(unittest.TestCase):
                 'remaining_obstacles': []}
 
     def test_short_repair_and_legacy_full_intent_keep_the_original_identity(self):
-        bound = self.bind(self.repair(), 'repair.json')
+        original = self.repair()
+        answer = {'failure': original['failure'], 'repair': original['repair'],
+                  'scope': {'preserved': True, 'why': original['mechanism_preserved'], 'remaining_obstacles': []}}
+        bound = self.bind(answer, 'repair.json')
         self.assertEqual(bound['research_intent'], self.original)
         self.assertEqual(bound['intent_hash'], canonical_hash(self.original))
         apply = read_json(Path(bound['brief']))

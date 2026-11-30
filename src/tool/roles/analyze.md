@@ -4,7 +4,7 @@ Reference for `.claude/agents/analyze.md`. The prompt says what Analyze is for a
 what it hands over; this file states, once each, the rules an `analysis_report`
 is checked against.
 
-## 1. `mechanism_result`
+## 1. `verdict.mechanism_result`
 
 | Value | When |
 | --- | --- |
@@ -25,13 +25,13 @@ failure, insufficient evidence, no score improvement, and a refuted mechanism.
 ### Technical failure
 
 When an import, load, path, interface or dependency error kept the mechanism from
-running, return `inconclusive` and record `execution_failure`: `kind`,
+running, return `inconclusive` and record `evidence.execution_failure`: `kind`,
 `mechanism_executed: false`, `summary`, and `log_refs` from
 `context.execution_logs`. Mark the unmeasured observables `unmeasurable` with
 null values. A failure in only some tasks sets `mechanism_executed: true`, lists
 `affected_tasks`, and keeps the other tasks' evidence.
 
-## 2. `observable_measurements`
+## 2. `evidence.observables`
 
 Measure every observable in `context.research_intent.activation_observables`, on
 this node and, when present, on the Parent. Report the observed direction and the
@@ -45,9 +45,9 @@ For an evolutionary search, if ancestry and operator use were logged, measure
 the fraction of evaluated offspring that improved on their generating parents,
 grouped by operator. Other methods may need different measurements.
 
-Add each measured diagnostic to `observable_measurements` with a descriptive
+Add each measured diagnostic to `evidence.observables` with a descriptive
 name (prefix `exploratory: ` for a metric chosen during analysis). In
-`finding_summary.results`, give its definition, the tasks, seeds or batches
+`evidence.results`, give its definition, the tasks, seeds or batches
 covered, and its interpretation alongside final Top-1. Cite the supporting
 artifacts in the audit. If a required trace is missing, describe the gap.
 Base the registered verdict on the original prediction and falsifier; an
@@ -56,9 +56,9 @@ exploratory finding can motivate the next test.
 Do not invent numeric deltas or confidence values. Trusted code derives every
 score value from the Evaluation Replicas.
 
-## 3. `implementation_receipt` and the audits
+## 3. `evidence.implementation_receipt` and the audits
 
-`implementation_receipt` is the forensic trail: where in the source and the logs
+`evidence.implementation_receipt` is the forensic trail: where in the source and the logs
 you can see the mechanism executing, with hashes, paths, line numbers and log
 references. It is an audit record, never the text a human reads first.
 
@@ -79,22 +79,22 @@ references. It is an audit record, never the text a human reads first.
   capability as such.
 - **Finetune.** Inspect the diff: Layers outside the active one must be unchanged.
 
-Put the audit in `implementation_receipt` and its outcome in `finding_summary`.
-Name the mechanisms the node retains in `retained_mechanisms`, so complexity
+Put the audit in `evidence.implementation_receipt` and its outcome in the dashboard summary.
+Name the mechanisms the node retains in `interpretation.retained_mechanisms`, so complexity
 stays visible.
 
-## 4. `finding_summary`
+## 4. Dashboard summary
 
-`finding_summary` is what a person reads. It appears on the dashboard as the
+The dashboard summary is what a person reads. It appears on the dashboard as the
 node's finding, directly below the Research Intent's `approach`, which already
 told the reader what this node builds on and what it does differently. Do not
 restate the change; say what came of it.
 
 | Field | What it says |
 | --- | --- |
-| `headline` | one line naming the outcome, readable on its own in a list |
-| `results` | what the observables and the scores did |
-| `insights` | what the campaign now understands that it did not, and what is still open |
+| `verdict.headline` | one line naming the outcome, readable on its own in a list |
+| `evidence.results` | what the observables and the scores did |
+| `interpretation.insights` | what the campaign now understands that it did not, and what is still open |
 
 - Write it so a researcher who did not run the experiment understands the outcome
   without opening a file. No SHA-256 values, no file paths, no line numbers, no
@@ -138,10 +138,10 @@ Support a diagnosis with measured evidence from this node, and name the kind of
 method that could remove the limitation (a different surrogate or ranking model,
 proposal operator or search scheme), not a parameter value. When the evidence
 does not support a diagnosis, say so plainly. It goes in
-`finding_summary.insights`, and in a claim's reasoning where it bears on that
+`interpretation.insights`, and in a claim's reasoning where it bears on that
 layer; it is not a separate field.
 
-## 5. `evidence_interpretation` (catalog-enabled requests)
+## 5. `evidence.evidence_interpretation` (catalog-enabled requests)
 
 Return all five `claims`: `execution`, `direct_behavior`, `downstream_behavior`,
 `score`, `contribution`, plus `falsifier_layers`, `conditions`, `open_questions`

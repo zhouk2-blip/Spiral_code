@@ -63,8 +63,7 @@ def register_idea(snapshot, ticket, proposal, known):
     value = proposal['initial_hypothesis']
     if value['parent_id'] != 'root' or value['id'] in tree['nodes']:
         raise ProtocolError('Idea opens a distinct direction under the campaign root')
-    # Parallel Idea requests may have seen the same empty portfolio. Reject a
-    # literal repeat, leaving scientific similarity to the researchers.
+    # Check literal repeats against committed state even when replaying an older dispatch contract.
     def design_key(method):
         refs = method.get('references') or [{}]
         source = refs[0].get('url') or refs[0].get('citation')
@@ -73,8 +72,11 @@ def register_idea(snapshot, ticket, proposal, known):
     proposed = design_key(proposal)
     for lid, lineage in snapshot['lineages'].items():
         other = lineage.get('method_proposal')
-        if lid != ticket['lineage_id'] and other and design_key(other) == proposed:
-            raise ProtocolError(f'Idea repeats the base paper and first design already bound to {lid}; '
+        if lid == ticket['lineage_id'] or not other:
+            continue
+        source, design = design_key(other)
+        if design == proposed[1] and (source == proposed[0] or (snapshot.get('active_plan') or {}).get('serial_designs')):
+            raise ProtocolError(f'Idea repeats the first design already bound to {lid}; '
                                 'read the updated portfolio and propose a distinct decision rule')
     claim(tree, value, ticket['lineage_id'], {'ticket_id': ticket['ticket_id'], 'role': 'idea'}, known)
     ticket['hypothesis_ids'] = [value['id']]

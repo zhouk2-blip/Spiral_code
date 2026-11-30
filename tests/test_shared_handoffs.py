@@ -13,7 +13,8 @@ from src.protocol import graph_policy as gp
 
 from gitpush import node_archive
 from src.protocol.policy_core import ProtocolError, canonical_hash, read_json, write_json
-from src.protocol.policy_core import catalog, catalog_maintenance, handoffs
+from src.protocol.policy_core import catalog, handoffs
+from src.protocol.policy_core.catalog import maintenance as catalog_maintenance
 from tests import fixtures
 from tests import test_campaign_end_to_end as campaign_fixture
 from tests import test_research_campaign_integration as managed_fixture

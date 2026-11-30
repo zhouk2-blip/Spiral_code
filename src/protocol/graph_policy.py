@@ -40,8 +40,9 @@ from src.protocol.policy_core import (  # noqa: E402
     validate_payload,
     write_json,
 )
-from src.protocol.policy_core import (  # noqa: E402
+from src.protocol.policy_core import (
     agents,
+    agent_outputs,
     campaign,
     evidence,
     execution,
@@ -50,22 +51,18 @@ from src.protocol.policy_core import (  # noqa: E402
     catalog,
     contexts,
     research,
-    reviews,
     handoffs,
-    catalog_maintenance,
     anonymity,
-    knowledge_campaign,
     hypotheses,
-    hypothesis_migration,
     literature,
     loop,
-    close_recovery,
+    transactions,
     site_publication,
     task_inputs,
-    transactions,
     bundle_changes,
     exploration,
 )
+from src.protocol.policy_core.catalog import reviews, maintenance as catalog_maintenance
 
 
 class Paths:
@@ -201,7 +198,7 @@ def hypotheses_command(paths, ident=None):
     snapshot = load_snapshot(paths)
     tree = snapshot.get('hypothesis_tree')
     if tree is None:
-        raise ProtocolError('campaign has no hypothesis state; preview adopt-hypotheses at a settled boundary')
+        raise ProtocolError('This historical campaign has no local hypothesis tree. Initialize a new run tag to start a tree.')
     nodes = tree['nodes']
     if ident is None:
         result = {'round': snapshot['round'], 'frontier': {i: {
@@ -215,34 +212,6 @@ def hypotheses_command(paths, ident=None):
     if anonymity.enabled(paths.root):
         return anonymity.present(result, paths.run, anonymity.for_campaign(paths.root, snapshot))
     return result
-
-
-def adopt_hypotheses_command(paths, *, apply=False, mapping=None):
-    """Preview by default. Only the snapshot commit activates the new protocol."""
-    with campaign_lock(paths):
-        snapshot = load_snapshot(paths)
-        assignments = read_json(mapping) if mapping is not None else {}
-        if 'hypothesis_tree' in snapshot:
-            receipt = snapshot['hypothesis_tree'].get('adoption', {})
-            if mapping is not None and receipt.get('mapping') != assignments:
-                raise ProtocolError('campaign already adopted another historical mapping')
-            return {'status': 'already_active', 'receipt': receipt}
-        if (snapshot.get('locked') or not catalog.safe_boundary(snapshot)
-                or pending_transactions(paths, snapshot) or pending_bindings(paths, snapshot)
-                or read_json(paths.root / 'catalog/reviews/PENDING.json')):
-            raise ProtocolError('adopt at a settled unlocked boundary with all pending work resolved')
-        tree, archive, receipt = hypothesis_migration.preview(paths.root, snapshot,
-            paths.ledger().view('campaign', snapshot), assignments)
-        if apply:
-            path = paths.root / 'hypotheses' / 'migration' / (receipt['archive_hash'] + '.json')
-            if path.exists() and canonical_hash(read_json(path)) != receipt['archive_hash']:
-                raise ProtocolError('historical migration archive failed integrity check')
-            if not path.exists():
-                write_json(path, archive)
-            snapshot = campaign.advance(snapshot)
-            snapshot['hypothesis_tree'] = tree
-            commit(paths, snapshot, 'hypotheses_adopted', receipt)
-        return {'status': 'adopted' if apply else 'preview', 'receipt': receipt}
 
 
 def _sync_resources_locked(paths: Paths, snapshot, allocation):
@@ -398,21 +367,13 @@ def _plan_locked(paths, answered):
             adapter = paths.adapter()
             decision = agents.request("search_policy", context, adapter)
             answered.append((adapter, context))
-            for index, position in enumerate(decision['portfolio'] if 'hypothesis_tree' not in snapshot else [], 1):
-                knowledge_campaign.require_basis(paths.root, position,
-                                                 label=f'portfolio position {index}')
             if managed:
-                # In a tree campaign the tree classifies: a position's mechanisms are the
-                # tree nodes it targets, and the ones its knowledge_basis names by default.
-                tree_nodes = set() if 'hypothesis_tree' in snapshot else knowledge_campaign.live_nodes(paths.root)
                 for position in decision['portfolio']:
-                    references = position.get('mechanism_ids') or (
-                        list((position.get('knowledge_basis') or {}).get('node_ids', [])) if tree_nodes else [])
+                    references = position.get('mechanism_ids', [])
                     position['mechanism_ids'] = catalog_maintenance.resolve_mechanisms(
                         release, references,
                         ambiguous='ambiguous mechanism alias in portfolio; select concrete catalog identities',
-                        unknown='unknown mechanism reference in portfolio; use a catalog identity or a new m- identity',
-                        known=tree_nodes)
+                        unknown='unknown mechanism reference in portfolio; use a catalog identity or a new m- identity')
                 for index, position in enumerate(decision['portfolio'], 1):
                     if not exploration.contribution_probe(position) or not position.get('mechanism_ids'):
                         continue
@@ -493,8 +454,6 @@ def _plan_locked(paths, answered):
         for ticket in work_plan['tickets']:
             if ticket['stage'] == 'research_in_depth' and ticket['kind'] in {'improve', 'ablation'}:
                 ticket['single_phase'] = True
-    if 'hypothesis_tree' not in snapshot and knowledge_campaign.enabled(paths.root):
-        work_plan['knowledge_seq'] = knowledge_campaign.pin_round(paths.root, work_plan['round'])
     if managed:
         version = reviews.pin_round(paths.root, work_plan['round'])
         work_plan['catalog_version'] = version
@@ -663,8 +622,8 @@ def _raw_agent_context(
             lineage_id=lineage_id,
             evidence_view=view,
             bound_methods=[
-                item.get("method_proposal")
-                for item in snapshot["lineages"].values()
+                {**item['method_proposal'], 'lineage_id': lid}
+                for lid, item in snapshot["lineages"].items()
                 if item.get("method_proposal")
             ],
         )
@@ -725,7 +684,7 @@ def agent_context(paths, snapshot, ticket, role, view, *, node_id=None):
     depth_improve = role == 'improve' and ticket['kind'] == 'improve' and ticket['stage'] == 'research_in_depth'
     result['depth_improvement'] = depth_improve
     result['allow_method_replacement'] = depth_improve and snapshot.get('discovery_design') != 'idea_root'
-    for key in ('literature_basis', 'knowledge_basis', 'search_policy_review', 'continuation',
+    for key in ('literature_basis', 'search_policy_review', 'continuation',
                 'recovery_intent', 'recovery_repair'):
         if ticket.get(key):
             result[key] = ticket[key]
@@ -1159,6 +1118,12 @@ def _slot_node_id(paths, reservation):
 def _write_brief(paths, snapshot, reservation, role=None):
     ticket = reservation["ticket"]
     resolved = role or handoffs.ticket_role(ticket)
+    if ((snapshot.get('active_plan') or {}).get('serial_designs') and ticket['kind'] == 'draft'
+            and not snapshot['lineages'][ticket['lineage_id']].get('method_proposal')):
+        if role == 'draft':
+            raise ProtocolError('bind the Idea proposal before requesting the Draft plan')
+        resolved = role or 'idea'
+    handoffs.require_design_turn(snapshot, ticket, resolved)
     if resolved is None:
         raise ProtocolError(
             f"a {ticket['kind']} ticket re-runs an existing Algorithm Node and needs no subagent"
@@ -1190,6 +1155,7 @@ def _write_brief(paths, snapshot, reservation, role=None):
             brief[key] = anonymity.present(brief[key], paths.run, labels)
         _refuse_leaked_objectives({k: brief[k] for k in ('ticket', 'focus', 'context')},
                                   labels, f"the {resolved} brief for {ticket['ticket_id']}")
+    brief['output_schema'] = agent_outputs.schema_name(resolved, brief['payload_kind'])
     brief['phase'] = phase
     brief['run_tag'] = paths.run_tag
     brief['intent_hash'] = canonical_hash(ticket['research_intent']) if ticket.get('research_intent') else None
@@ -1278,6 +1244,10 @@ def bind_handoff(paths: Paths, name: str, ticket_id: str, input_path: Path) -> d
         if replayed and record.get('outcome') and not handoff.owes(paths, snapshot, ticket_id, record):
             return {**record['outcome'], 'already_bound': True}
         if not replayed:
+            if name == 'method_proposal':
+                handoffs.require_design_turn(snapshot, ticket, 'idea')
+            elif name in {'research_intent', 'plan_obstacle'}:
+                handoffs.require_design_turn(snapshot, ticket, INTENT_ROLE.get(ticket['kind']))
             record = journal.accept(fingerprint, response, handoff.accept(
                 paths, snapshot, ticket, response, journal.record, record))
             replayed = handoff.committed(snapshot, ticket, record)
@@ -1432,15 +1402,14 @@ class IntentHandoff(Handoff):
         repair = None
         if ticket.get('recovery_intent') and 'mechanism' not in response:
             # Trusted code supplies the original intent; debug records only the repair.
-            repair = validate_payload('recovery_repair', dict(response), label='debug repair')
+            repair = validate_payload('recovery_repair', agent_outputs.bind(role, 'recovery_repair', response),
+                                      label='debug repair')
             if not repair['preserves_mechanism']:
                 raise ProtocolError('the repair cannot preserve the bound method and mechanism; '
                                     'plan that change as a counted improve experiment instead')
             intent = agents.validate(role, copy.deepcopy(ticket['recovery_intent']), context)
         else:
             intent = agents.validate(role, response, context)
-        if 'hypothesis_tree' not in snapshot and intent.get('knowledge_basis'):
-            knowledge_campaign.check_basis(paths.root, intent['knowledge_basis'], label='intent knowledge_basis')
         if intent.get('revisited_cluster') and not reviews.enabled(paths.root):
             ledger.may_reopen(str(intent['revisited_cluster']), intent)
         mechanism_ids = None
@@ -1500,15 +1469,13 @@ def _catalog_intent(paths, ticket, intent, *, hypothesis_mode=False):
     mids = catalog_maintenance.resolve_mechanisms(
         release, intent.get('mechanism_ids') or ticket.get('mechanism_ids') or [],
         ambiguous='ambiguous mechanism alias; select concrete identities from its catalog mapping',
-        unknown='unknown mechanism reference; use a catalog identity or declare a new stable m- identity',
-        known=set() if hypothesis_mode else knowledge_campaign.live_nodes(paths.root))
+        unknown='unknown mechanism reference; use a catalog identity or declare a new stable m- identity')
     if not mids:
         mids = ['m-' + canonical_hash({'ticket': ticket['ticket_id']})[:16]]
     selection = intent.get('catalog_selection')
-    # In a knowledge-tree campaign the catalog is an internal index: a new identity
-    # becomes a provisional one there, and the tree records where it belongs.
+    # A hypothesis campaign indexes a new mechanism when its experiment closes.
     if selection or (any(not catalog.resolve_reference(release, mid) for mid in mids)
-                     and not hypothesis_mode and not knowledge_campaign.enabled(paths.root)):
+                     and not hypothesis_mode):
         catalog_maintenance.validate_selection(release, selection, mids)
     planned = {mid for ref in ticket.get('mechanism_ids', [])
                for mid in (catalog.resolve_reference(release, ref) or [ref])}
@@ -1913,7 +1880,7 @@ def _assemble(paths, slot):
         dependency_lock=lock.read_bytes() if lock.is_file() else b"",
         research_intent=intent,
         replicas=replicas,
-        analysis=analysis,
+        analysis=agent_outputs.bind("analyze", "analysis_report", analysis) if analysis is not None else None,
         profile_epoch=epoch,
         candidate_bundle_identity=candidate_bundle.extension_identity(source),
         candidate_source_complexity=candidate_bundle.source_complexity(source),
@@ -1995,8 +1962,8 @@ def record_command(paths: Paths, ticket_id: str, input_path: Path) -> dict[str, 
         if reused_node(ticket) and result['code_hash'] != target.get('code_hash'):
             raise ProtocolError('replication/baseline changed the inherited implementation')
         if result.get('analysis'):
-            check_post_run_report(paths, snapshot, ticket, 'analyze', result['analysis'],
-                                  expected_node_id, result['research_intent'])
+            result['analysis'] = check_post_run_report(paths, snapshot, ticket, 'analyze', result['analysis'],
+                                                       expected_node_id, result['research_intent'])
 
         if prior and prior['result_hash'] != result_hash:
             raise ProtocolError('interrupted record has a different result fingerprint')
@@ -2120,31 +2087,20 @@ def close_round_command(paths: Paths) -> dict[str, Any]:
             view = ledger.view("campaign", snapshot)
             results = _round_results(snapshot)
             observations = [ledger.observe(str(item["node_id"]), snapshot) for item in results]
-            tree_mode = 'hypothesis_tree' not in snapshot and knowledge_campaign.enabled(paths.root)
-            if tree_mode:
-                owed = knowledge_campaign.due(paths.root, snapshot)
-                if owed:
-                    raise ProtocolError('the round still owes node curations: '
-                                        + ', '.join(ticket['ticket_id'] for ticket in owed))
-                # Each node was curated into the knowledge tree; no round-level Curate runs.
-                curate = knowledge_campaign.round_report(paths.root, snapshot)
-                # The next plan reads the tree as it stands now, whoever writes it later.
-                knowledge_campaign.pin_round(paths.root, int(snapshot['active_plan']['round']) + 1)
-            else:
-                curate = agents.request(
+            curate = agents.request(
+                "curate",
+                contexts.compact_context('curate', agents.context_for(
                     "curate",
-                    contexts.compact_context('curate', agents.context_for(
-                        "curate",
-                        round=int(snapshot["round"]),
-                        new_observations=observations,
-                        evidence_view=view,
-                    ), paths.root, snapshot, view=view),
-                    paths.adapter(),
-                    sources_root=paths.run,
-                )
+                    round=int(snapshot["round"]),
+                    new_observations=observations,
+                    evidence_view=view,
+                ), paths.root, snapshot, view=view),
+                paths.adapter(),
+                sources_root=paths.run,
+            )
             if 'hypothesis_tree' in snapshot:
                 hypotheses.synthesize(snapshot, curate)
-            elif not reviews.enabled(paths.root) and not tree_mode:
+            elif not reviews.enabled(paths.root):
                 ledger.apply_curate_report(curate, observations, int(snapshot["round"]))
             base_sequence = snapshot['sequence']
             snapshot = campaign.note_saturation(snapshot, curate["saturation"])
@@ -2225,7 +2181,7 @@ def _finish_round_close(paths, transaction, view):
     review_result = recovery_path = None
     if reviews.enabled(paths.root):
         _absorb_research_round(paths, snapshot, view)
-        curate, recovery_path = close_recovery.resolved_report(paths.root, transaction)
+        curate, recovery_path = transactions.resolved_report(paths.root, transaction)
         review_result = reviews.finish_round(paths.root, load_snapshot(paths), view, curate)
     result = {'round': snapshot['round'], 'stage': snapshot['stage'],
               'campaign_status': snapshot['campaign_status'], 'anchors': transaction['anchors'],
@@ -2244,7 +2200,7 @@ def repair_close_review_command(paths: Paths, round_number: int, reason: str) ->
         snapshot = load_snapshot(paths)
         transaction = (transactions.locate(paths.root, 'close', round_number)
                        or transactions.path(paths.root, 'close', round_number))
-        return close_recovery.repair(paths.root, transaction, snapshot,
+        return transactions.repair(paths.root, transaction, snapshot,
                                      paths.ledger().view('campaign', snapshot), reason)
 
 
@@ -2758,24 +2714,6 @@ class AdvancePort:
     def brief(self, slot, role):
         return brief_command(self.paths, slot, role)
 
-    def curations(self, snapshot):
-        """Each recorded research node's node-mode Curate attempt, written on first need."""
-        found, view = [], None
-        for ticket in ([] if 'hypothesis_tree' in snapshot else knowledge_campaign.due(self.paths.root, snapshot)):
-            current = knowledge_campaign.open_attempt(self.paths.root, ticket['ticket_id'])
-            if current is None:
-                view = view or self.paths.ledger().view('campaign', snapshot)
-                current = knowledge_campaign.open_request(self.paths.root, snapshot, view, ticket)
-            found.append({'ticket_id': ticket['ticket_id'], 'request_path': current['request_path'],
-                          'response_path': current['response_path'], 'note': current.get('note'),
-                          'answered': Path(current['response_path']).is_file()})
-        return found
-
-    def curate(self, ticket_id):
-        with campaign_lock(self.paths):
-            snapshot = load_snapshot(self.paths)
-            view = self.paths.ledger().view('campaign', snapshot)
-            return knowledge_campaign.accept(self.paths.root, snapshot, view, snapshot['tickets'][ticket_id])
 
     def check_report(self, snapshot, ticket, role, report):
         reservation = handoffs.reservation(self.paths, snapshot, int(ticket['slot']))
@@ -2918,10 +2856,6 @@ def build_parser() -> argparse.ArgumentParser:
             ).add_argument("--settings", required=True, type=Path)
     command('hypotheses', lambda p, a: hypotheses_command(p, a.id),
             'read the hypothesis frontier or one path with its history').add_argument('--id')
-    adoption = command('adopt-hypotheses', lambda p, a: adopt_hypotheses_command(
-        p, apply=a.apply, mapping=a.mapping), 'preview or commit hypothesis adoption at a settled boundary')
-    adoption.add_argument('--apply', action='store_true')
-    adoption.add_argument('--mapping', type=Path, help='optional historical insight ID to hypothesis ID JSON object')
     command("sync", lambda p, a: sync_command(p), "reconcile slots and durable state after a restart")
     command("advance", lambda p, a: advance_command(p, a.max_steps),
             "the normal way to run a campaign: perform every ready deterministic "
@@ -2987,7 +2921,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
-        payload = args.run(Paths(args.repo.resolve(), args.run_tag), args)
+        paths = Paths(args.repo.resolve(), args.run_tag)
+        if args.command not in {'init', 'status', 'hypotheses', 'task-input', 'dossiers', 'backfill-brief'}:
+            state = read_json(paths.snapshot)
+            if isinstance(state, dict) and 'hypothesis_tree' not in state:
+                raise ProtocolError("Historical campaign has no local hypothesis tree. Initialize a new run tag to continue research.")
+        payload = args.run(paths, args)
         print(json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False))
         return 0
     except agents.PendingAgentDecision as exc:

@@ -60,7 +60,7 @@ python3 src/protocol/graph_policy.py task-input --run-tag RUN_TAG --ref REF /con
    decision. Scope each Improve position to one independently testable algorithmic
    mechanism. State which decision should differ and what the outcome could teach
    about a principle. Leave the detailed design to Improve.
-4. Keep goals and approaches current in `research_updates`, dispose of every
+4. Keep goals and approaches current in `updates.research_updates`, dispose of every
    returned plan obstacle (`/context/plan_obstacles`) and record what you did
    with the Round Injection.
 5. To end the window, return an empty portfolio with `window_end`.
@@ -77,71 +77,13 @@ python3 src/protocol/graph_policy.py task-input --run-tag RUN_TAG --ref REF /con
 
 # Output — STRICT
 
-One JSON object written to `response_path` and nothing else.
+Write one JSON object to `response_path`. Use `/output_schema` and `/output_example` from this request. Read them with the task-input command under Input.
 
-`method_research` → `{"account": {...}, "reason": "..."}`, or
-`{"reuse_revision": "...", "reason": "..."}` when the current account still
-stands. The account's fields open `src/tool/roles/search_policy.md`.
+- `method_research` returns a full account and reason, or reuse_revision and reason when the account still stands.
+- `experiment_planning` returns round, portfolio and updates. Give allocation tradeoffs once in round.allocation. Each position gives its own evidence in why. Attach the Part A conditional fields for a continuation, ablation, obstacle or window end.
+- `anchor_selection` returns decision, evidence, next and injection_disposition. At a window boundary include evidence.selection_evidence. When selecting below the formal Anchor or best candidate, record score_tradeoff and follow_up_test there.
 
-`experiment_planning` → a `search_policy`:
-
-```json
-{
-  "method_account_revision": "/context/hypotheses/account_revision",
-  "policy_summary": "what this round investigates and why the evidence points there",
-  "cited_evidence_node_ids": ["n-..."],
-  "curate_findings_used": ["finding_id"],
-  "portfolio": [
-    {
-      "kind": "improve | ablation | replication | recovery",
-      "parent_node_id": "n-...",
-      "objective": "the scope and capability this experiment tests",
-      "question": "...",
-      "rationale": "...",
-      "goal_id": "...",
-      "approach_id": "...",
-      "intervention_direction": "add | modify | remove | validate",
-      "hypothesis_ids": ["h-..."],
-      "parent_capabilities": "what the actual Parent supplies",
-      "outcome_decisions": "which decision each possible outcome changes"
-    }
-  ],
-  "allocation_rationale": "the evidence for each position",
-  "injection_disposition": {"status": "used | partially_used | not_used | none_active", "reason": "..."},
-  "research_updates": {"goals": [], "approaches": [], "transitions": [], "reason": "..."}
-}
-```
-
-A Parent that is not the Anchor needs a `continuation`, an ablation an
-`ablation_basis`, and a returned obstacle an `obstacle_dispositions` entry.
-Those, `window_end`, `literature_basis` and `oracle_suggestion_batch_size` are
-specified in Part A.
-
-`anchor_selection` → an `anchor_decision`:
-
-```json
-{
-  "action": "select_anchor | keep_anchor | abstain",
-  "selected_anchor": "a shortlisted node, or null",
-  "rationale": "...",
-  "retained_confirmed_mechanisms": ["..."],
-  "clean_attribution": true,
-  "next_scope_compatibility": "...",
-  "remaining_headroom": "...",
-  "complexity_risk": "low | moderate | high",
-  "enabled_next_questions": ["..."],
-  "rejected_candidates": [{"node_id": "n-...", "reason": "..."}],
-  "uncertainty": "...",
-  "curate_findings_used": ["..."],
-  "injection_disposition": {"status": "none_active", "reason": "..."},
-  "selection_evidence": {"observed_facts": ["..."], "unverified_hypotheses": ["..."], "evidence_node_ids": ["n-..."]}
-}
-```
-
-`selection_evidence` is required at a Research-in-Depth window boundary. A node
-below the formal Anchor or the best candidate also needs `score_tradeoff` and
-`follow_up_test` in it; see Part B. A refused answer comes back with the
-reason; correct it at the same path.
+If a response is refused, correct it at the same path.
 
 # Never
 

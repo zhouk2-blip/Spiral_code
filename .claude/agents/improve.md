@@ -56,23 +56,23 @@ python3 src/protocol/graph_policy.py task-input --run-tag RUN_TAG --ref REF /tic
    hypotheses you test with Curate's latest synthesis (`paths`) and the account
    of the method (`method_account`, or `source_methods` in Discovery). Then what
    the Parent registered (`/context/parent_intent`), what its siblings tried
-   (`/focus/siblings`) and same-round work (`/context/pending_intents`).
-   `/context/catalog/locate` opens any earlier experiment.
+   (`/focus/siblings`) and the bound plans in `context.round_designs` (legacy: `pending_intents`).
+   For the closest same-Parent peer show a concrete decision or update difference in `change.contrast` (field rules).
 4. **Compare architectures.** Work out at least two materially different ways to
    change that decision — another computation, learning rule or feedback path —
    and choose one intervention from the evidence. Hold other independently
    testable mechanisms fixed. Retuning a number, changing an interface, or adding
    logging alone supplies no scientific intervention. Describe what a positive,
    negative or unchanged decision trace would teach about the principle.
-5. **Show old and new side by side** in `design_comparison`: the Parent's core
+5. **Show old and new side by side** in `change`: the Parent's core
    pseudocode, yours, the design you rejected, the numbers behind the choice,
    and the capability your design has that no setting of the Parent's
    configuration could give it. If a radius, pool size, threshold or schedule
    would do the same, it is tuning, not a design.
 6. **Register the test** before any code changes: the quantities that must move
-   if the mechanism runs (`activation_observables`), the observation that would
+   if the mechanism runs (`test.observables`), the observation that would
    show it did not (`falsifier`) and where it should not hold
-   (`applicability_conditions`). A predicted score increase is not a test.
+   (`test.conditions`). A predicted score increase is not a test.
 
 **`apply`** — implement exactly `/context/bound_intent` in `worktree`.
 
@@ -85,68 +85,39 @@ python3 src/protocol/graph_policy.py task-input --run-tag RUN_TAG --ref REF /tic
 
 # Output — STRICT
 
-One JSON object written to `response_path` and nothing else.
-
-`plan` → a `research_intent`:
+Write one JSON object to `response_path`. For `plan` use `improve_output`.
 
 ```json
 {
-  "hypothesis_ids": ["h-..."],
-  "design_comparison": {
-    "source_computation": "the Parent's core loop, as pseudocode",
-    "candidate_computation": "your design's core loop, as pseudocode",
-    "alternative_design": "the materially different design you rejected",
-    "decision_rationale": "why the evidence favours yours",
-    "numerical_basis": "the measured values the choice rests on",
-    "new_capability": "what your design can do that no configuration of the Parent could"
+  "evidence": {
+    "parent_bottleneck": "the Parent behaviour you respond to, cited by node",
+    "measurements": "the measured values the choice rests on",
+    "source_node_ids": ["n-..."]
   },
-  "observed_bottleneck": "the Parent behaviour you respond to, cited by node",
-  "approach": {"method_basis": "your Parent and how its algorithm works", "novelty": "what your design adds, and how it differs from what the siblings tried"},
-  "mechanism": "what changes about how the method works, in one sentence",
-  "mechanism_signature": "a short stable name for it",
-  "implementation_change": "how the mechanism enters the code",
-  "activation_observables": [{"name": "...", "expected_direction": "increase | decrease | change | unchanged", "measurement": "how it is measured"}],
-  "expected_score_effect": {"direction": "increase | non_inferior | decrease", "minimum_mean_effect": 0.0},
-  "falsifier": "the observation that would show the mechanism did not happen",
-  "applicability_conditions": ["..."],
-  "used_evidence_node_ids": ["n-..."],
-  "oracle_suggestion_batch_size": 10
+  "change": {
+    "baseline": {"summary": "your Parent and how its algorithm works", "loop": "the Parent's core loop, as pseudocode"},
+    "candidate": "your design's core loop, as pseudocode",
+    "choice": {"alternative": "the materially different design you rejected", "reason": "why the evidence favours yours"},
+    "new_capability": "the rule you changed and the decision it makes possible, in one plain-language sentence",
+    "mechanism_id": "a short stable name for it",
+    "implementation": "how the mechanism enters the code"
+  },
+  "test": {
+    "hypothesis_ids": ["h-..."],
+    "observables": [{"name": "...", "expected_direction": "increase | decrease | change | unchanged", "measurement": "how it is measured"}],
+    "score_effect": {"direction": "increase | non_inferior | decrease", "minimum_mean_effect": 0.0},
+    "falsifier": "the observation that would show the mechanism did not happen",
+    "conditions": ["..."],
+    "batch_size": 10
+  }
 }
 ```
 
-- `hypothesis_ids`: in Research in Depth exactly `/ticket/hypothesis_ids`. In
-  Discovery the lineage's claims (`/context/hypotheses/targets`); a refinement of
-  your own goes in `proposed_hypothesis`, with its `id` listed too.
-- `minimum_mean_effect` is at least `/context/minimum_mean_effect`, and
-  `oracle_suggestion_batch_size` equals `/stage_profile/suggestion_batch_size`.
-- `approach` is read on the dashboard: plain words, no hashes or file paths.
-- Trusted code fills in the ticket's frozen goal, approach, question and
-  direction. Copy `/ticket/continuation` unchanged when the ticket has one, and
-  add a `literature_review` when `/context/require_literature_review` is true.
-- In Research in Depth, when the frozen question cannot be designed, return a
-  `plan_obstacle` instead of another experiment: `obstacle` (`infeasible`,
-  `insufficient_evidence` or `requires_scope_change`), `explanation`,
-  `evidence_node_ids`, `requested_change` and `blocked_fields`.
+Use the actual Parent, ticket hypotheses and stage batch size. Respect the effect floor. In Discovery include `proposed_hypothesis` for a new refinement. In Depth copy the frozen continuation when present and return a `plan_obstacle` when its question cannot be designed. Include a required literature review. With a same-Parent peer add `change.contrast` as specified by the field rules.
 
-`apply` → an `implementation_record` (a legacy `implement` request returns it
-inside `{"research_intent": {...}, "implementation_record": {...}}`):
+For `apply`, use the shared implementation receipt in `docs/candidate-bundles.md` (Implementation receipt). Historical `implement` requests wrap the plan and receipt in `{research_intent, implementation_record}`.
 
-```json
-{
-  "ticket_id": "...",
-  "intent_hash": "/intent_hash of the apply request",
-  "status": "implemented | incomplete | blocked",
-  "changes": [{"path": "optimize.py", "locator": "text found in that file", "summary": "..."}],
-  "observable_sources": [{"observable": "a registered name", "path": "optimize.py", "locator": "..."}],
-  "deviations": [],
-  "missing": []
-}
-```
-
-Trusted code checks the record against the files and the Parent: a claimed
-change must really differ, every locator must appear where you say, and every
-registered observable needs a source. A `blocked` record names its `obstacle`.
-A refused answer comes back with the reason; correct it at the same path.
+If a response is refused, correct it at the same path.
 
 # Never
 

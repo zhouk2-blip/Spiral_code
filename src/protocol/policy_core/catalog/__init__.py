@@ -15,14 +15,13 @@ import time
 from pathlib import Path
 from typing import Any, Mapping
 
-from . import (ProtocolError, TERMINAL_TICKET_STATES, canonical_hash, file_sha256, finite_float,
+from .. import (ProtocolError, TERMINAL_TICKET_STATES, canonical_hash, file_sha256, finite_float,
                read_json, run_file, utc_now, validate_payload, write_json)
-from . import anonymity
-from . import catalog_maintenance as maintenance
-from .catalog_maintenance import resolve_reference  # noqa: F401  (part of the catalog API)
-from . import knowledge
+from .. import anonymity
+from . import maintenance
+from .maintenance import resolve_reference  # noqa: F401  (part of the catalog API)
 from src.evaluator import candidate_bundle
-from .evidence import Ledger
+from ..evidence import Ledger
 
 LAYERS = ('execution', 'direct_behavior', 'downstream_behavior', 'score', 'contribution')
 #: The ledger files a catalog release is built from, relative to the policy directory.
@@ -360,7 +359,7 @@ class CatalogStore:
         for path, digest in manifest.items():
             if path.startswith('nodes/') and path.count('/') >= 2:
                 node_files.setdefault(path.split('/', 2)[1], {})[path] = digest
-        from .hypotheses import catalog_membership
+        from ..hypotheses import catalog_membership
         hypothesis_ids = catalog_membership(snapshot['hypothesis_tree']) if 'hypothesis_tree' in snapshot else {}
         for nid, node in nodes.items():
             obs = observations.get(nid, {})
@@ -490,7 +489,7 @@ class CatalogStore:
                         (['sources changed since previous interpretation; semantic review required'] if stale else []) +
                         ([] if score['paired_complete'] or not node.get('parent_id') else ['incomplete matched Parent panel']),
             }
-        knowledge.apply_revisions(entries, review, canonical_hash(review) if review else None)
+        maintenance.apply_revisions(entries, review, canonical_hash(review) if review else None)
         current_mappings = {}
         for nid, entry in entries.items():
             for alias in [nid, entry['original'].get('signature'), entry['original'].get('cluster_id'),

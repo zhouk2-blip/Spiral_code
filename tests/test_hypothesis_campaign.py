@@ -272,23 +272,146 @@ class HypothesisCampaignTest(unittest.TestCase):
         self.assertEqual(list(edges), [tid])
         self.assertEqual(set(edges[tid]['attempts']), {tid, 'repair', 'more-seeds'})
 
-    def test_parallel_ideas_can_share_a_base_and_must_offer_distinct_designs(self):
+    def test_idea_turns_release_draft_and_the_next_idea_together(self):
+        from tests.test_advance_loop import Operator
         from tests.test_shared_handoffs import PROPOSAL
 
         h = self.h
         gp.plan_command(h.paths)
         first, second = [gp.next_command(h.paths, slot)['ticket'] for slot in (0, 1)]
+        operator = Operator(h)
+        for item in operator.advance()['work']:
+            operator.slot_setup(item)
+        dispatch = operator.advance()
+        self.assertEqual([(i['role'], i['ticket_id']) for i in dispatch['work']], [('idea', first['ticket_id'])])
+        self.assertEqual(dispatch['waiting'][0]['ticket_id'], second['ticket_id'])
+        self.assertFalse(list((h.paths.root / 'requests').glob(second['ticket_id'] + '-idea*')))
+        with self.assertRaisesRegex(ProtocolError, first['ticket_id']):
+            gp.brief_command(h.paths, 1, 'idea')
         path = h.repo / 'idea.json'
         base = {**PROPOSAL, **science.idea(first['lineage_id'])}
         write_json(path, base)
+        with self.assertRaisesRegex(ProtocolError, first['ticket_id']):
+            gp.bind_idea_command(h.paths, second['ticket_id'], path)
+        write_json(Path(dispatch['work'][0]['response_path']), {})
+        self.assertTrue(operator.advance()['work'][0]['rejection'])
+        write_json(path, base)
         gp.bind_idea_command(h.paths, first['ticket_id'], path)
-        peer = dict(base, initial_hypothesis=science.idea(second['lineage_id'])['initial_hypothesis'])
+        work = operator.advance()['work']
+        self.assertEqual([(i['role'], i['phase']) for i in work], [('draft', 'plan'), ('idea', 'assess')])
+        context = read_json(Path(work[1]['request_path']))['context']
+        self.assertEqual(context['bound_methods'][0]['first_design'], base['first_design'])
+        peer = dict(base, initial_hypothesis=science.idea(second['lineage_id'])['initial_hypothesis'],
+                    **science.contrast(context))
         write_json(path, peer)
         with self.assertRaisesRegex(ProtocolError, 'already bound to'):
             gp.bind_idea_command(h.paths, second['ticket_id'], path)
+        peer['references'] = science.idea(second['lineage_id'])['references']
+        write_json(path, peer)
+        with self.assertRaisesRegex(ProtocolError, 'already bound to'):
+            gp.bind_idea_command(h.paths, second['ticket_id'], path)
+        peer['references'] = base['references']
         peer['first_design'] = 'Keep the sampler fixed and use repeat memory to change the final ranking.'
+        peer['decision_contrast']['proposed_output'] = peer['decision_contrast']['prior_output']
+        write_json(path, peer)
+        with self.assertRaisesRegex(ProtocolError, 'different decisions'):
+            gp.bind_idea_command(h.paths, second['ticket_id'], path)
+        peer['decision_contrast'].update(shared_input='Two equally ranked options, previous update mass 0.5.',
+                                         prior_output=1, proposed_output=1.0)
+        write_json(path, peer)
+        with self.assertRaisesRegex(ProtocolError, 'different decisions'):
+            gp.bind_idea_command(h.paths, second['ticket_id'], path)
+        peer.update(science.contrast(context))
         write_json(path, peer)
         gp.bind_idea_command(h.paths, second['ticket_id'], path)
+        self.assertTrue(gp.bind_idea_command(h.paths, second['ticket_id'], path)['already_bound'])
+        self.assertEqual({i['role'] for i in operator.advance()['work']}, {'draft'})
+
+    def test_closed_predecessor_and_preexisting_plan_release_the_next_idea(self):
+        from src.protocol.policy_core import handoffs
+
+        h = self.h
+        gp.plan_command(h.paths)
+        first, second = [gp.next_command(h.paths, slot)['ticket'] for slot in (0, 1)]
+        snapshot = gp.load_snapshot(h.paths)
+        self.assertEqual(handoffs.design_wait(snapshot, second, 'idea'), first['ticket_id'])
+        snapshot['tickets'][first['ticket_id']]['status'] = 'cancelled'
+        self.assertIsNone(handoffs.design_wait(snapshot, second, 'idea'))
+        snapshot['tickets'][first['ticket_id']]['status'] = 'reserved'
+        del snapshot['active_plan']['serial_designs']
+        write_json(h.paths.snapshot, snapshot)
+        request = read_json(Path(gp.brief_command(h.paths, 1, 'idea')['brief']))
+        self.assertNotIn('serial_designs', request['context'])
+
+    def test_improve_binds_in_order_and_applies_in_parallel(self):
+        from tests.test_advance_loop import Operator
+        from src.protocol.policy_core import contexts, task_inputs
+
+        # Two slots on the same actual Parent.
+        h = harness.EndToEndCampaignTest()
+        with mock.patch.dict(fixtures.SETTINGS, discovery_finalist_count=1):
+            h.setUp(historical_contracts=False)
+        self.addCleanup(h.doCleanups)
+        h.decide = self.decide
+        h.run_rounds(2)
+        gp.plan_command(h.paths)
+        for slot in (0, 1):
+            gp.next_command(h.paths, slot)
+        operator = Operator(h)
+        setup = operator.advance()
+        for item in setup['work']:
+            operator.slot_setup(item)
+        ready = operator.advance()
+        [front] = ready['work']
+        [wait] = ready['waiting']
+        self.assertEqual((front['role'], front['phase']), ('improve', 'plan'))
+        first, second = front['ticket_id'], wait['ticket_id']
+        context = read_json(Path(front['request_path']))['context']
+        first_plan = {**fixtures.intent(), **science.design(context['hypotheses']['targets'])}
+        response = h.repo / 'intent-response.json'
+        write_json(response, first_plan)
+        with self.assertRaisesRegex(ProtocolError, first):
+            gp.bind_intent_command(h.paths, second, response)
+        with self.assertRaisesRegex(ProtocolError, first):
+            gp.brief_command(h.paths, wait['slot'], 'improve')
+
+        gp.bind_intent_command(h.paths, first, response)
+        first_apply, second_plan = operator.advance()['work']
+        self.assertEqual((first_apply['ticket_id'], first_apply['phase']), (first, 'apply'))
+        self.assertEqual((second_plan['ticket_id'], second_plan['phase']), (second, 'plan'))
+        original_ref = second_plan['task_spec']['ref']
+        peer_path = '/context/round_designs/0/design_ref'
+        original_peer = task_inputs.lookup(h.paths.root, original_ref, [peer_path])[peer_path]
+        ctx = read_json(Path(second_plan['request_path']))['context']
+        second_intent = {**fixtures.intent(), **science.design(ctx['hypotheses']['targets']), **science.contrast(ctx)}
+        # A completed design remains in this round's comparison set. The same change
+        # on another Parent can still be planned without a same-Parent contrast.
+        snapshot = gp.load_snapshot(h.paths)
+        snapshot['tickets'][first]['status'] = 'completed'
+        peers = contexts.sibling_intents(snapshot, snapshot['tickets'][second], whole_round=True)
+        self.assertEqual([(p['design_ref'], p['status']) for p in peers], [(original_peer, 'completed')])
+        other_parent = dict(ctx, round_designs=[dict(peers[0], parent_node_id='other')])
+        agents.validate('improve', {k: v for k, v in second_intent.items() if k != 'decision_contrast'}, other_parent)
+        write_json(response, second_intent)
+        with self.assertRaisesRegex(ProtocolError, 'same candidate computation'):
+            gp.bind_intent_command(h.paths, second, response)
+        second_intent['design_comparison']['candidate_computation'] = 'Keep the sampler and favor a new neighborhood.'
+
+        # Revision of A before evaluation makes B's old comparison stale.
+        first_plan['design_comparison']['candidate_computation'] += ' Resolve tied ranks by novelty.'
+        write_json(response, first_plan)
+        gp.bind_intent_command(h.paths, first, response)
+        write_json(response, second_intent)
+        with self.assertRaisesRegex(ProtocolError, 'current comparable design'):
+            gp.bind_intent_command(h.paths, second, response)
+        current = read_json(Path(gp.brief_command(h.paths, wait['slot'], 'improve')['brief']))['context']
+        self.assertNotEqual(current['round_designs'][0]['design_ref'], original_peer)
+        self.assertEqual(task_inputs.lookup(h.paths.root, original_ref, [peer_path])[peer_path], original_peer)
+        second_intent.update(science.contrast(current))
+        write_json(response, second_intent)
+        gp.bind_intent_command(h.paths, second, response)
+        self.assertEqual({(i['ticket_id'], i['phase']) for i in operator.advance()['work']},
+                         {(first, 'apply'), (second, 'apply')})
 
     def test_legacy_screening_child_keeps_the_opening_claim(self):
         h = self.h

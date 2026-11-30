@@ -43,44 +43,21 @@ python3 src/protocol/graph_policy.py task-input --run-tag RUN_TAG --ref REF /foc
 
 # Output — STRICT
 
-One JSON object written to `response_path` and nothing else.
-
-`plan` → a `recovery_repair`:
+Write one JSON object to `response_path`. For a repair plan use `debug_output`.
 
 ```json
 {
   "failure": {"summary": "...", "log_refs": ["the run log you read"]},
   "repair": [{"action": "...", "files": ["optimize.py"]}],
-  "preserves_mechanism": true,
-  "mechanism_preserved": "why the method and mechanism stay the same",
-  "remaining_obstacles": []
+  "scope": {"preserved": true, "why": "why the method and mechanism stay the same", "remaining_obstacles": []}
 }
 ```
 
-Or a `plan_obstacle`: `obstacle: requires_scope_change`, `explanation`,
-`evidence_node_ids`, `requested_change` and `blocked_fields`. The failed design
-and its repair history are kept.
+If repair requires a scientific change, return `plan_obstacle` with obstacle, explanation, evidence_node_ids, requested_change and blocked_fields. If the request explicitly names `research_intent` because there is no registered design, use that definition and describe the minimal recovery in its mechanism and approach.
 
-`apply` → an `implementation_record`:
+For `apply`, use the shared implementation receipt in `docs/candidate-bundles.md` (Implementation receipt).
 
-```json
-{
-  "ticket_id": "...",
-  "intent_hash": "/intent_hash of the apply request",
-  "status": "implemented | incomplete | blocked",
-  "changes": [{"path": "optimize.py", "locator": "text found in that file", "summary": "..."}],
-  "observable_sources": [{"observable": "a registered name", "path": "optimize.py", "locator": "..."}],
-  "deviations": [],
-  "missing": []
-}
-```
-
-When `payload_kind` is `research_intent` (a failure with no registered design
-to recover), return that object instead: `$defs/research_intent` in
-`schemas/research_protocol.schema.json`, with `mechanism` set to the minimal
-repair and `approach.novelty` naming it plainly as a recovery.
-
-A refused answer comes back with the reason; correct it at the same path.
+If a response is refused, correct it at the same path.
 
 # Never
 

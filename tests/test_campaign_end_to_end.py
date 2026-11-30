@@ -131,8 +131,12 @@ class EndToEndCampaignTest(unittest.TestCase):
         observables = (f"{layer}_entropy",) if layer else ("acquisition_entropy",)
         if ticket["kind"] == "draft":
             proposal = self.repo / "idea.json"
+            scientific = {}
+            if not self.historical_contracts:
+                request = read_json(Path(graph_policy.brief_command(self.paths, slot, 'idea')['brief']))
+                scientific = {**science.idea(lineage), **science.contrast(request['context'])}
             write_json(proposal, {
-                **({} if self.historical_contracts else science.idea(lineage)),
+                **scientific,
                 "method_name": f"latent-method-{self.serial}",
                 "method_thesis": "a distinct generative paradigm for sample-efficient search",
                 "method_tags": {"paradigm": "bayesian-optimization", "representation": "selfies",
@@ -144,7 +148,8 @@ class EndToEndCampaignTest(unittest.TestCase):
             intent_path = self.repo / "intent.json"
             intent = fixtures.intent(observables=observables, batch_size=batch)
             if self.historical_contracts and ticket.get('catalog_version'):
-                from src.protocol.policy_core import catalog, catalog_maintenance
+                from src.protocol.policy_core import catalog
+                from src.protocol.policy_core.catalog import maintenance as catalog_maintenance
                 release = catalog.CatalogStore(self.paths.root).load(ticket['catalog_version'])
                 families = sorted(catalog_maintenance.active(release['families']))
                 mechanisms = sorted(catalog_maintenance.active(release['mechanisms']))
@@ -159,6 +164,13 @@ class EndToEndCampaignTest(unittest.TestCase):
             if not self.historical_contracts:
                 ids = ticket.get('hypothesis_ids') or ['h-' + lineage]
                 intent.update(science.design(ids))
+                if ticket['kind'] in {'improve', 'ablation'}:
+                    request = read_json(Path(graph_policy.brief_command(self.paths, slot, 'improve')['brief']))
+                    contrast = science.contrast(request['context'])
+                    if contrast:
+                        intent['design_comparison']['candidate_computation'] = (
+                            'Keep the sampler fixed and select the candidate from the least visited neighborhood.')
+                    intent.update(contrast)
                 if ticket.get('continuation'):
                     intent['continuation'] = ticket['continuation']
                     intent['design_comparison']['candidate_computation'] = ticket['continuation']['change']

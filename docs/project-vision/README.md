@@ -19,7 +19,7 @@
 
 - **假设树**记录正在检验的主张、条件、预测和认识如何修订。一条假设可以关联多份实现，一份实现也可以测试多条假设。额外 seed 增加同一设计的证据。事后想到的解释保留来源，以后要正式检验它时应明确登记。[假设树与迁移](../hypothesis-tree.md)
 - **代码谱系和 Catalog**分别给出实际继承的 Parent，以及定位来源代码、轨迹、评价和报告的入口。窗口 Anchor 是比较基准，实际 Parent 是本次编辑起点，incumbent 是迄今可比的最高分。研究是否深入要看真实 Parent 链及后续决策。[窗口规则](../exploration-windows.md) · [实验索引](../../src/protocol/research_catalog.py)
-- **角色提示与方法认识**承载研究方法。较早讨论提出独立的 `research_strategy.md` 和 Curate 的 `strategy_proposal`，后续讨论决定收回到角色 prompt、方法说明、`next_test` 和 `findings`。旧 knowledge tree 的跨实验洞察可在稳定边界迁移，有歧义的历史关联可以留作未分配发现。[当前交接](../hypothesis-tree.md) · [早期知识树方案](../2026-11-05-round-speed-and-knowledge-tree.md)
+- **角色提示与方法认识**承载研究方法。较早讨论提出独立的 `research_strategy.md` 和 Curate 的 `strategy_proposal`，后续讨论决定收回到角色 prompt、方法说明、`next_test` 和 `findings`。每个 campaign 从自己的研究问题创建 hypothesis tree，实验和祖先综合都登记在本 campaign 的树中。[当前交接](../hypothesis-tree.md) · [早期知识树方案](../2026-11-05-round-speed-and-knowledge-tree.md)
 
 ## 哪些部分已经有证据
 
@@ -27,7 +27,7 @@
 
 | 原来的缺口 | 现在可验证的行为 |
 | --- | --- |
-| 两个并行 Idea 可以在同一份旧快照上提交同样的设计。旧流程曾把论文复现作为 root。 | 绑定时用最新 portfolio 核对同一来源、同一设计文本；共享基础论文的不同设计仍可进入。新流程由 Draft 在根节点上登记并实现 Idea 的原始设计。旧 campaign 继续遵循创建时的流程。相似措辞或不同论文产生的行为重复仍需科学判断。 |
+| 两个并行 Idea 可以在同一份旧快照上提交同样的设计。旧流程曾把论文复现作为 root。 | 新轮次按票序绑定 Idea。后一个 Idea 读取已登记设计，用同一输入展示与机制最相近方向的具体决策差异。Draft 可以在本方向绑定后立即实施。Improve 同样依次登记，比较同一 Parent 上的机制，实施与评估并行。差异是否真实仍需科学判断。 |
 | 正式评估前重新绑定 intent，调度器可能仍把上一版实现视为就绪。 | 已绑定记录随 intent 版本核对。设计被修订后，调度器重新派 apply；正式运行在同一把 campaign 锁内核对记录和代码并封存。 |
 | Analyze 后来补充的假设关联，在复测时可能混入原始登记目标。触发方法复核时，原封不动重交旧说明也能通过。 | 复测继承原设计的登记目标，历史事后关联仍可查。复核已有方法说明时，更新必须带实验出处。下一份计划可以追查触发原因和修订版本。 |
 

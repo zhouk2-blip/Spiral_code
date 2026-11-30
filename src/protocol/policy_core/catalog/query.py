@@ -1,14 +1,7 @@
 """The catalog as a background experiment index: queried on demand, never loaded whole.
 
-A campaign's knowledge lives in the research knowledge tree, which Curate
-maintains: mechanisms, insights and counterexamples, each insight naming the
-campaign, round and experiment nodes that support it. A research role reads the
-tree first and follows a support straight to the experiment with ``locate``.
-
-The catalog answers what the tree does not: the full history, experiments the
-tree does not hold, and whether a change was already tried on a Parent and under
-which conditions. ``query`` returns compact rows for exactly what was asked, so
-no request has to carry the catalog and no agent has to open ``catalog.json``.
+The hypothesis tree links each campaign claim to local experiment evidence.
+The catalog indexes those experiments and locates their immutable artifacts.
 
 Both commands only read and locate. What a row means, and whether two
 experiments are the same attempt, stays the reader's judgement.
@@ -19,16 +12,15 @@ import re
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-from . import ProtocolError, read_json
-from . import anonymity, knowledge_campaign
-from . import knowledge_tree as kt
-from .catalog import LAYERS, CatalogStore, excerpt, resolve_reference
+from .. import ProtocolError, read_json
+from .. import anonymity
+from . import LAYERS, CatalogStore, excerpt, resolve_reference
 
 #: Rows one query returns unless asked for more.
 DEFAULT_LIMIT = 20
 #: Evidence files of one node that hold the real Objective names. A labelled
 #: reader gets an anonymized copy of each, never the original.
-RAW_RECORDS = ('record', 'observation', 'curation')
+RAW_RECORDS = ('record', 'observation')
 
 
 def command(run_tag: str, action: str, *, version: str | None = None, view: str | None = None) -> str:
@@ -49,21 +41,15 @@ def command(run_tag: str, action: str, *, version: str | None = None, view: str 
 
 
 def pointer(policy: Path, version: str | None, *, view: str | None = None) -> dict[str, Any]:
-    """What a request carries of the catalog when the campaign has a knowledge tree: how to ask it."""
+    """What a request carries of the catalog when the campaign has a hypothesis tree."""
     run_tag = Path(policy).parent.name
     return {
         'version': version,
-        'role': ('Background experiment index. It records every experiment of this campaign, its Parent, '
-                 'conditions, results and where its evidence lives. It is not loaded into this request, and it '
-                 'classifies nothing: mechanisms, insights and counterexamples are in `knowledge`.'),
-        'when_to_query': ('After the knowledge tree. Query it for the full history, for experiments the tree does '
-                          'not hold (`--not-in-tree`), or to judge whether a change was already tried on a Parent '
-                          'and under which conditions (`--parent`, `--mechanism`, `--text`). Never open '
-                          'catalog.json whole.'),
+        'role': 'Index of experiments, measurements and code in this campaign.',
+        'when_to_query': 'Follow a hypothesis to its evidence or locate a specific experiment.',
         'query': command(run_tag, 'query', version=version, view=view),
         'locate': command(run_tag, 'locate', view=view),
-        'locate_note': ('`locate` resolves any experiment node ID, including the ones an insight names as its '
-                        'support. A support from another campaign is located with that campaign as --run-tag.'),
+        'locate_note': 'Locate an experiment by node ID within this campaign.',
     }
 
 
@@ -81,39 +67,7 @@ def _rounds(spec: str | None) -> tuple[int, int] | None:
     return first, int(match[2]) if match[2] else first
 
 
-def tree_positions(policy: Path, entries: Mapping[str, Any]) -> dict[str, dict[str, list[str]]] | None:
-    """What the knowledge tree says about each experiment of this campaign, or None without a tree.
-
-    ``nodes`` are the tree nodes an experiment belongs under: the ones its
-    mechanisms map to and the ones its curation wrote. ``insights`` are the
-    active insights that name it as support. An experiment is held by the tree
-    only when an insight cites it; sitting under a node is not being recorded.
-    """
-    if 'hypothesis_tree' in read_json(Path(policy) / 'snapshot.json', {}):
-        return {nid: {'nodes': entry['hypothesis_ids'], 'insights': []}
-                for nid, entry in entries.items() if entry.get('hypothesis_ids')}
-    if not knowledge_campaign.enabled(policy):
-        return None
-    state = knowledge_campaign.tree(policy).view()
-    campaign = Path(policy).parent.name
-    found: dict[str, dict[str, set[str]]] = {}
-    for tree_node, experiments in knowledge_campaign.coverage(policy, state, entries).items():
-        for node_id in experiments:
-            found.setdefault(node_id, {'nodes': set(), 'insights': set()})['nodes'].add(tree_node)
-    for ident, insight in state['insights'].items():
-        support = insight.get('support') or {}
-        if insight.get('status') != 'active' or support.get('campaign') != campaign:
-            continue
-        for node_id in support.get('node_ids', []):
-            position = found.setdefault(node_id, {'nodes': set(), 'insights': set()})
-            position['insights'].add(ident)
-            position['nodes'].add(kt.resolve(state, insight['node']))
-    return {node_id: {key: sorted(values) for key, values in position.items()}
-            for node_id, position in found.items()}
-
-
-def _row(release: Mapping[str, Any], entry: Mapping[str, Any],
-         positions: Mapping[str, Mapping[str, list[str]]] | None) -> dict[str, Any]:
+def _row(release: Mapping[str, Any], entry: Mapping[str, Any]) -> dict[str, Any]:
     mechanisms = release.get('mechanisms') or {}
     first = mechanisms.get((entry.get('mechanism_ids') or [None])[0]) or {}
     score = entry.get('score') or {}
@@ -140,12 +94,6 @@ def _row(release: Mapping[str, Any], entry: Mapping[str, Any],
     if 'hypothesis_ids' in entry:
         row['hypothesis_ids'] = entry['hypothesis_ids']
         row['in_tree'] = bool(row['hypothesis_ids'])
-    elif positions is not None:
-        position = positions.get(entry['node_id']) or {}
-        row['knowledge_nodes'] = position.get('nodes', [])
-        row['insights'] = position.get('insights', [])
-        # Held by the tree only when an insight names this experiment as support.
-        row['in_tree'] = bool(row['insights'])
     return row
 
 
@@ -173,30 +121,20 @@ def query(policy: Path, *, version: str | None = None, nodes: Iterable[str] = ()
     if not release:
         raise ProtocolError('this campaign has no published catalog to query')
     entries = release['entries']
-    positions = tree_positions(policy, entries)
     wanted_nodes = set(nodes)
     span = _rounds(rounds)
     mechanism_ids = None
     if mechanism:
-        # A tree node resolves through the migration aliases and the accepted
-        # curations, a catalog identity or a registered signature through the catalog.
         mechanism_ids = set(resolve_reference(release, mechanism))
     under = None
-    if tree_node or not_in_tree:
-        if positions is None:
-            raise ProtocolError('--tree-node and --not-in-tree need a campaign joined to a knowledge tree')
     hypotheses = read_json(policy / 'snapshot.json', {}).get('hypothesis_tree')
+    if (tree_node or not_in_tree) and hypotheses is None:
+        raise ProtocolError('tree filters need a campaign with a local hypothesis tree')
     if tree_node and hypotheses:
-        from .hypotheses import ancestors
+        from ..hypotheses import ancestors
         if tree_node not in hypotheses['nodes']:
             raise ProtocolError('unknown hypothesis id')
         under = {i for i in hypotheses['nodes'] if tree_node in ancestors(hypotheses['nodes'], i)}
-    elif tree_node:
-        state = knowledge_campaign.tree(policy).view()
-        ident = kt.resolve(state, knowledge_campaign.aliases(policy).get(tree_node, tree_node))
-        if ident not in state['nodes']:
-            raise ProtocolError(f'{tree_node} is not a node of this knowledge tree')
-        under = kt._subtree(state, ident)
     words = _tokens(text)
     matched = []
     for node_id, entry in entries.items():
@@ -214,15 +152,14 @@ def query(policy: Path, *, version: str | None = None, nodes: Iterable[str] = ()
             continue
         if result and (entry.get('latest') or {}).get('mechanism_result') != result:
             continue
-        position = (positions or {}).get(node_id) or {}
-        held = position.get('nodes', [])
+        held = entry.get('hypothesis_ids', [])
         if mechanism:
             in_catalog = mechanism_ids and mechanism_ids.intersection(entry.get('mechanism_ids') or [])
             if not in_catalog and mechanism not in held:
                 continue
         if under is not None and not under.intersection(held):
             continue
-        if not_in_tree and (held if hypotheses else position.get('insights')):
+        if not_in_tree and held:
             continue
         overlap = len(words & _searchable(release, entry)) if words else 0
         if words and not overlap:
@@ -235,7 +172,7 @@ def query(policy: Path, *, version: str | None = None, nodes: Iterable[str] = ()
         'evidence_cutoff': release.get('evidence_cutoff'),
         'matched': len(matched), 'shown': len(shown),
         # With --text, rows are ranked by how many of the words they share; any shared word matches.
-        'rows': [{**_row(release, entries[node_id], positions), **({'words_matched': overlap} if words else {})}
+        'rows': [{**_row(release, entries[node_id]), **({'words_matched': overlap} if words else {})}
                  for overlap, _round, node_id in shown],
         'note': ('Rows locate and describe; they conclude nothing. Compare `parent_id`, `conditions` and '
                  '`profile` before treating two experiments as the same attempt, and open an experiment with '
@@ -277,10 +214,6 @@ def locate(policy: Path, node_id: str) -> dict[str, Any]:
                           'log': existing(seed_dir / 'run.log'),
                           'trajectories': [str(path) for path in sorted((seed_dir / 'trajectories').glob('*.jsonl'))],
                           'replica': existing(policy / 'replicas' / node_id / f'seed-{seed}.json')})
-    curation = None
-    if 'hypothesis_tree' not in snapshot:
-        curation = next((path for path in sorted((policy / 'knowledge' / 'curate').glob('*.json'))
-                         if (read_json(path) or {}).get('node_id') == node_id), None)
     parent_id = node.get('parent_id')
     ids = set(intent.get('hypothesis_ids', []))
     attempts = {}
@@ -307,7 +240,6 @@ def locate(policy: Path, node_id: str) -> dict[str, Any]:
         'paths': {
             'record': str(record),
             'observation': existing(policy / 'curate' / 'observations' / f'{node_id}.json'),
-            'curation': str(curation) if curation else None,
             'analysis': existing(directory / 'analysis.json'),
             'source': existing(directory / 'optimize.py'),
             'candidate_directory': existing(directory),
@@ -318,7 +250,6 @@ def locate(policy: Path, node_id: str) -> dict[str, Any]:
                   if parent_id else None,
         'contents': {
             'record': 'The pre-registered Research Intent and the Analyze report (activation_evidence), with scores.',
-            'curation': "Curate's decision for this experiment: the knowledge-tree patch it wrote, or why it skipped.",
             'analysis': "Analyze's own report file, when the archive kept one.",
             'source': 'The exact implementation evaluated.',
             'seeds': 'Per Search Seed: the evaluator summary, the run log and one trajectory file per Objective.',

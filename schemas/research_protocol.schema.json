@@ -5,6 +5,506 @@
   "description": "Root wrapper used only by tooling that validates a single named payload.",
   "protocol_version": 1,
   "$defs": {
+    "idea_output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["method", "sources", "design", "initial_hypothesis", "follow_up"],
+      "properties": {
+        "method": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "tags", "principle"],
+          "properties": {
+            "name": {"$ref": "#/$defs/method_proposal/properties/method_name"},
+            "tags": {"$ref": "#/$defs/method_proposal/properties/method_tags"},
+            "principle": {"$ref": "#/$defs/method_proposal/properties/method_thesis"}
+          }
+        },
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "citation", "rule", "evidence"],
+            "properties": {
+              "kind": {"$ref": "#/$defs/method_proposal/properties/references/items/properties/kind"},
+              "citation": {"$ref": "#/$defs/method_proposal/properties/references/items/properties/citation"},
+              "url": {"$ref": "#/$defs/method_proposal/properties/references/items/properties/url"},
+              "rule": {"type": "string", "minLength": 1},
+              "evidence": {"type": "string", "minLength": 1}
+            }
+          }
+        },
+        "design": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["loop", "budget_fit", "difference"],
+          "properties": {
+            "loop": {"$ref": "#/$defs/method_proposal/properties/first_design"},
+            "budget_fit": {"$ref": "#/$defs/method_proposal/properties/transfer_rationale"},
+            "difference": {"$ref": "#/$defs/method_proposal/properties/differentiation"},
+            "contrast": {"$ref": "#/$defs/method_proposal/properties/decision_contrast"}
+          }
+        },
+        "initial_hypothesis": {"$ref": "#/$defs/hypothesis_claim"},
+        "follow_up": {"$ref": "#/$defs/method_proposal/properties/first_improvement_direction"}
+      }
+    },
+    "design_baseline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["summary", "loop"],
+      "properties": {"summary": {"$ref": "#/$defs/intent_approach/properties/method_basis"}, "loop": {"type": "string", "minLength": 1}}
+    },
+    "design_choice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["alternative", "reason"],
+      "properties": {"alternative": {"type": "string", "minLength": 1}, "reason": {"type": "string", "minLength": 1}}
+    },
+    "draft_output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["design", "mechanism", "test", "binding"],
+      "properties": {
+        "design": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["problem", "baseline", "candidate", "choice", "new_capability"],
+          "properties": {
+            "problem": {"$ref": "#/$defs/research_intent/properties/observed_bottleneck"},
+            "baseline": {"$ref": "#/$defs/design_baseline"},
+            "candidate": {"type": "string", "minLength": 1},
+            "choice": {"$ref": "#/$defs/design_choice"},
+            "new_capability": {"$ref": "#/$defs/intent_approach/properties/novelty"}
+          }
+        },
+        "mechanism": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "claim", "implementation"],
+          "properties": {
+            "id": {"$ref": "#/$defs/research_intent/properties/mechanism_signature"},
+            "claim": {"$ref": "#/$defs/research_intent/properties/mechanism"},
+            "implementation": {"$ref": "#/$defs/research_intent/properties/implementation_change"}
+          }
+        },
+        "test": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["observables", "score_effect", "falsifier", "conditions"],
+          "properties": {
+            "observables": {"$ref": "#/$defs/research_intent/properties/activation_observables"},
+            "score_effect": {"$ref": "#/$defs/research_intent/properties/expected_score_effect"},
+            "falsifier": {"$ref": "#/$defs/research_intent/properties/falsifier"},
+            "conditions": {"$ref": "#/$defs/research_intent/properties/applicability_conditions"}
+          }
+        },
+        "binding": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["hypothesis_ids", "evidence_node_ids", "batch_size"],
+          "properties": {
+            "hypothesis_ids": {"$ref": "#/$defs/research_intent/properties/hypothesis_ids"},
+            "evidence_node_ids": {"$ref": "#/$defs/research_intent/properties/used_evidence_node_ids"},
+            "batch_size": {"$ref": "#/$defs/research_intent/properties/oracle_suggestion_batch_size"}
+          }
+        },
+        "continuation": {"$ref": "#/$defs/research_intent/properties/continuation"},
+        "revisited_cluster": {"$ref": "#/$defs/research_intent/properties/revisited_cluster"},
+        "revisit_rationale": {"$ref": "#/$defs/research_intent/properties/revisit_rationale"},
+        "parallel_rationale": {"$ref": "#/$defs/research_intent/properties/parallel_rationale"},
+        "literature_review": {"$ref": "#/$defs/research_intent/properties/literature_review"},
+        "method_change": {"$ref": "#/$defs/research_intent/properties/method_change"},
+        "new_assets": {"$ref": "#/$defs/research_intent/properties/new_assets"},
+        "new_dependencies": {"$ref": "#/$defs/research_intent/properties/new_dependencies"},
+        "preparation_inputs": {"$ref": "#/$defs/research_intent/properties/preparation_inputs"},
+        "declared_parameters": {"$ref": "#/$defs/research_intent/properties/declared_parameters"},
+        "mechanism_ids": {"$ref": "#/$defs/research_intent/properties/mechanism_ids"},
+        "intervention_direction": {"$ref": "#/$defs/research_intent/properties/intervention_direction"},
+        "combination": {"$ref": "#/$defs/research_intent/properties/combination"},
+        "direction": {"$ref": "#/$defs/research_intent/properties/direction"},
+        "proposed_hypothesis": {"$ref": "#/$defs/research_intent/properties/proposed_hypothesis"}
+      }
+    },
+    "improve_output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["evidence", "change", "test"],
+      "properties": {
+        "evidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["parent_bottleneck", "measurements", "source_node_ids"],
+          "properties": {
+            "parent_bottleneck": {"$ref": "#/$defs/research_intent/properties/observed_bottleneck"},
+            "measurements": {"type": "string", "minLength": 1},
+            "source_node_ids": {"$ref": "#/$defs/research_intent/properties/used_evidence_node_ids"}
+          }
+        },
+        "change": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["baseline", "candidate", "choice", "new_capability", "mechanism_id", "implementation"],
+          "properties": {
+            "baseline": {"$ref": "#/$defs/design_baseline"},
+            "candidate": {"type": "string", "minLength": 1},
+            "choice": {"$ref": "#/$defs/design_choice"},
+            "new_capability": {"$ref": "#/$defs/intent_approach/properties/novelty"},
+            "mechanism_id": {"$ref": "#/$defs/research_intent/properties/mechanism_signature"},
+            "implementation": {"$ref": "#/$defs/research_intent/properties/implementation_change"},
+            "contrast": {"$ref": "#/$defs/research_intent/properties/decision_contrast"}
+          }
+        },
+        "test": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["observables", "score_effect", "falsifier", "conditions", "hypothesis_ids", "batch_size"],
+          "properties": {
+            "observables": {"$ref": "#/$defs/research_intent/properties/activation_observables"},
+            "score_effect": {"$ref": "#/$defs/research_intent/properties/expected_score_effect"},
+            "falsifier": {"$ref": "#/$defs/research_intent/properties/falsifier"},
+            "conditions": {"$ref": "#/$defs/research_intent/properties/applicability_conditions"},
+            "hypothesis_ids": {"$ref": "#/$defs/research_intent/properties/hypothesis_ids"},
+            "batch_size": {"$ref": "#/$defs/research_intent/properties/oracle_suggestion_batch_size"}
+          }
+        },
+        "continuation": {"$ref": "#/$defs/research_intent/properties/continuation"},
+        "revisited_cluster": {"$ref": "#/$defs/research_intent/properties/revisited_cluster"},
+        "revisit_rationale": {"$ref": "#/$defs/research_intent/properties/revisit_rationale"},
+        "parallel_rationale": {"$ref": "#/$defs/research_intent/properties/parallel_rationale"},
+        "literature_review": {"$ref": "#/$defs/research_intent/properties/literature_review"},
+        "method_change": {"$ref": "#/$defs/research_intent/properties/method_change"},
+        "new_assets": {"$ref": "#/$defs/research_intent/properties/new_assets"},
+        "new_dependencies": {"$ref": "#/$defs/research_intent/properties/new_dependencies"},
+        "preparation_inputs": {"$ref": "#/$defs/research_intent/properties/preparation_inputs"},
+        "declared_parameters": {"$ref": "#/$defs/research_intent/properties/declared_parameters"},
+        "mechanism_ids": {"$ref": "#/$defs/research_intent/properties/mechanism_ids"},
+        "intervention_direction": {"$ref": "#/$defs/research_intent/properties/intervention_direction"},
+        "combination": {"$ref": "#/$defs/research_intent/properties/combination"},
+        "direction": {"$ref": "#/$defs/research_intent/properties/direction"},
+        "proposed_hypothesis": {"$ref": "#/$defs/research_intent/properties/proposed_hypothesis"}
+      }
+    },
+    "debug_output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["failure", "repair", "scope"],
+      "properties": {
+        "failure": {"$ref": "#/$defs/recovery_repair/properties/failure"},
+        "repair": {"$ref": "#/$defs/recovery_repair/properties/repair"},
+        "scope": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["preserved", "why", "remaining_obstacles"],
+          "properties": {
+            "preserved": {"$ref": "#/$defs/recovery_repair/properties/preserves_mechanism"},
+            "why": {"$ref": "#/$defs/recovery_repair/properties/mechanism_preserved"},
+            "remaining_obstacles": {"$ref": "#/$defs/recovery_repair/properties/remaining_obstacles"}
+          }
+        }
+      }
+    },
+    "analyze_output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verdict", "evidence", "interpretation"],
+      "properties": {
+        "verdict": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["node_id", "mechanism_result", "falsifier_status", "headline"],
+          "properties": {
+            "node_id": {"$ref": "#/$defs/analysis_report/properties/node_id"},
+            "mechanism_result": {"$ref": "#/$defs/analysis_report/properties/mechanism_result"},
+            "falsifier_status": {"$ref": "#/$defs/analysis_report/properties/falsifier_status"},
+            "headline": {"$ref": "#/$defs/finding_summary/properties/headline"}
+          }
+        },
+        "evidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["results", "observables", "implementation_receipt"],
+          "properties": {
+            "results": {"$ref": "#/$defs/finding_summary/properties/results"},
+            "observables": {"$ref": "#/$defs/analysis_report/properties/observable_measurements"},
+            "implementation_receipt": {"$ref": "#/$defs/analysis_report/properties/implementation_receipt"},
+            "execution_failure": {"$ref": "#/$defs/analysis_report/properties/execution_failure"},
+            "evidence_interpretation": {"$ref": "#/$defs/analysis_report/properties/evidence_interpretation"}
+          }
+        },
+        "interpretation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["insights", "hypotheses", "failure_causes", "conditions", "retained_mechanisms"],
+          "properties": {
+            "insights": {"$ref": "#/$defs/finding_summary/properties/insights"},
+            "hypotheses": {"type": "array", "items": {"$ref": "#/$defs/analysis_report/properties/hypothesis_implications/items"}},
+            "failure_causes": {"$ref": "#/$defs/analysis_report/properties/possible_failure_causes"},
+            "conditions": {"$ref": "#/$defs/analysis_report/properties/applicability_conditions"},
+            "retained_mechanisms": {"$ref": "#/$defs/analysis_report/properties/retained_mechanisms"},
+            "mechanism_signature": {"$ref": "#/$defs/analysis_report/properties/mechanism_signature"}
+          }
+        }
+      }
+    },
+    "blueprint_output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workflow", "layers", "edges", "schedule"],
+      "properties": {
+        "workflow": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["lineage_id", "version", "thesis", "inputs", "outputs"],
+          "properties": {
+            "lineage_id": {"$ref": "#/$defs/layer_blueprint/properties/lineage_id"},
+            "version": {"$ref": "#/$defs/layer_blueprint/properties/blueprint_version"},
+            "thesis": {"$ref": "#/$defs/layer_blueprint/properties/method_thesis"},
+            "inputs": {"$ref": "#/$defs/layer_blueprint/properties/workflow_inputs"},
+            "outputs": {"$ref": "#/$defs/layer_blueprint/properties/workflow_outputs"}
+          }
+        },
+        "layers": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "kind", "role", "questions", "observables", "entry", "exit", "inputs", "outputs", "frozen_interfaces", "open_mechanisms"],
+            "properties": {
+              "id": {"$ref": "#/$defs/layer/properties/layer_id"},
+              "kind": {"$ref": "#/$defs/layer/properties/layer_kind"},
+              "role": {"$ref": "#/$defs/layer/properties/role_in_method"},
+              "questions": {"$ref": "#/$defs/layer/properties/research_questions"},
+              "observables": {"$ref": "#/$defs/layer/properties/activation_observables"},
+              "entry": {"$ref": "#/$defs/layer/properties/entry_rule"},
+              "exit": {"$ref": "#/$defs/layer/properties/exit_rule"},
+              "inputs": {"$ref": "#/$defs/layer/properties/inputs"},
+              "outputs": {"$ref": "#/$defs/layer/properties/outputs"},
+              "frozen_interfaces": {"$ref": "#/$defs/layer/properties/frozen_interfaces"},
+              "open_mechanisms": {"$ref": "#/$defs/layer/properties/open_mechanisms"},
+              "required": {"$ref": "#/$defs/layer/properties/required"},
+              "deferral_reason": {"$ref": "#/$defs/layer/properties/deferral_reason"}
+            }
+          }
+        },
+        "edges": {"$ref": "#/$defs/layer_blueprint/properties/dependency_edges"},
+        "schedule": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["layer", "waves"],
+            "properties": {"layer": {"$ref": "#/$defs/layer/properties/layer_id"}, "waves": {"type": "integer", "minimum": 0}}
+          }
+        },
+        "revision_reason": {"$ref": "#/$defs/layer_blueprint/properties/revision_reason"},
+        "layer_mapping_from_previous": {"$ref": "#/$defs/layer_blueprint/properties/layer_mapping_from_previous"}
+      }
+    },
+    "portfolio_output": {
+      "examples": [
+        {
+          "round": {
+            "method_account_revision": "/context/hypotheses/account_revision",
+            "question": "what this round investigates and why the evidence points there",
+            "allocation": "the evidence for each position",
+            "evidence_ids": [
+              "n-..."
+            ],
+            "finding_ids": [
+              "finding_id"
+            ]
+          },
+          "portfolio": [
+            {
+              "kind": "improve | ablation | replication | recovery",
+              "parent": "n-...",
+              "scope": "the scope and capability this experiment tests",
+              "question": "...",
+              "why": "...",
+              "goal_id": "...",
+              "approach_id": "...",
+              "direction": "add | modify | remove | validate",
+              "hypothesis_ids": [
+                "h-..."
+              ],
+              "capabilities": "what the actual Parent supplies",
+              "outcomes": "which decision each possible outcome changes"
+            }
+          ],
+          "updates": {
+            "injection_disposition": {
+              "status": "used | partially_used | not_used | none_active",
+              "reason": "..."
+            },
+            "research_updates": {
+              "goals": [],
+              "approaches": [],
+              "transitions": [],
+              "reason": "..."
+            }
+          }
+        }
+      ],
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["round", "portfolio", "updates"],
+      "properties": {
+        "round": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["method_account_revision", "question", "allocation", "evidence_ids", "finding_ids"],
+          "properties": {
+            "method_account_revision": {"$ref": "#/$defs/search_policy/properties/method_account_revision"},
+            "question": {"$ref": "#/$defs/search_policy/properties/policy_summary"},
+            "allocation": {"$ref": "#/$defs/search_policy/properties/allocation_rationale"},
+            "evidence_ids": {"$ref": "#/$defs/search_policy/properties/cited_evidence_node_ids"},
+            "finding_ids": {"$ref": "#/$defs/search_policy/properties/curate_findings_used"}
+          }
+        },
+        "portfolio": {
+          "type": "array",
+          "minItems": 0,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["parent", "scope", "why", "capabilities", "outcomes", "direction", "kind", "goal_id", "approach_id", "question", "hypothesis_ids"],
+            "properties": {
+              "parent": {"$ref": "#/$defs/search_policy/properties/portfolio/items/properties/parent_node_id"},
+              "scope": {"$ref": "#/$defs/search_policy/properties/portfolio/items/properties/objective"},
+              "why": {"$ref": "#/$defs/search_policy/properties/portfolio/items/properties/rationale"},
+              "capabilities": {"$ref": "#/$defs/search_policy/properties/portfolio/items/properties/parent_capabilities"},
+              "outcomes": {"$ref": "#/$defs/search_policy/properties/portfolio/items/properties/outcome_decisions"},
+              "direction": {"$ref": "#/$defs/search_policy/properties/portfolio/items/properties/intervention_direction"},
+              "kind": {"$ref": "#/$defs/search_policy/properties/portfolio/items/properties/kind"},
+              "ablation_basis": {"$ref": "#/$defs/search_policy/properties/portfolio/items/properties/ablation_basis"},
+              "target_mechanism": {"$ref": "#/$defs/search_policy/properties/portfolio/items/properties/target_mechanism"},
+              "follow_up_of": {"$ref": "#/$defs/search_policy/properties/portfolio/items/properties/follow_up_of"},
+              "literature_basis": {"$ref": "#/$defs/search_policy/properties/portfolio/items/properties/literature_basis"},
+              "continuation": {"$ref": "#/$defs/search_policy/properties/portfolio/items/properties/continuation"},
+              "goal_id": {"$ref": "#/$defs/search_policy/properties/portfolio/items/properties/goal_id"},
+              "approach_id": {"$ref": "#/$defs/search_policy/properties/portfolio/items/properties/approach_id"},
+              "question": {"$ref": "#/$defs/search_policy/properties/portfolio/items/properties/question"},
+              "catalog_version": {"$ref": "#/$defs/search_policy/properties/portfolio/items/properties/catalog_version"},
+              "parallel_rationale": {"$ref": "#/$defs/search_policy/properties/portfolio/items/properties/parallel_rationale"},
+              "mechanism_ids": {"$ref": "#/$defs/search_policy/properties/portfolio/items/properties/mechanism_ids"},
+              "source_node_ids": {"$ref": "#/$defs/search_policy/properties/portfolio/items/properties/source_node_ids"},
+              "conditions": {"$ref": "#/$defs/search_policy/properties/portfolio/items/properties/conditions"},
+              "combination": {"$ref": "#/$defs/search_policy/properties/portfolio/items/properties/combination"},
+              "hypothesis_ids": {"$ref": "#/$defs/search_policy/properties/portfolio/items/properties/hypothesis_ids"}
+            }
+          }
+        },
+        "updates": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["research_updates", "injection_disposition"],
+          "properties": {
+            "research_updates": {"$ref": "#/$defs/search_policy/properties/research_updates"},
+            "injection_disposition": {"$ref": "#/$defs/search_policy/properties/injection_disposition"}
+          }
+        },
+        "obstacle_dispositions": {"$ref": "#/$defs/search_policy/properties/obstacle_dispositions"},
+        "bottleneck_review": {"$ref": "#/$defs/search_policy/properties/bottleneck_review"},
+        "window_end": {"$ref": "#/$defs/search_policy/properties/window_end"},
+        "oracle_suggestion_batch_size": {"$ref": "#/$defs/search_policy/properties/oracle_suggestion_batch_size"},
+        "stop_recommendation": {"$ref": "#/$defs/search_policy/properties/stop_recommendation"}
+      }
+    },
+    "anchor_output": {
+      "examples": [
+        {
+          "decision": {
+            "action": "select_anchor | keep_anchor | abstain",
+            "selected_anchor": "a shortlisted node, or null",
+            "reason": "...",
+            "rejected_candidates": [
+              {
+                "node_id": "n-...",
+                "reason": "..."
+              }
+            ]
+          },
+          "evidence": {
+            "retained_mechanisms": [
+              "..."
+            ],
+            "clean_attribution": true,
+            "complexity_risk": "low | moderate | high",
+            "uncertainty": "...",
+            "finding_ids": [
+              "..."
+            ],
+            "selection_evidence": {
+              "observed_facts": [
+                "..."
+              ],
+              "unverified_hypotheses": [
+                "..."
+              ],
+              "evidence_node_ids": [
+                "n-..."
+              ]
+            }
+          },
+          "next": {
+            "scope_fit": "...",
+            "headroom": "...",
+            "questions": [
+              "..."
+            ]
+          },
+          "injection_disposition": {
+            "status": "none_active",
+            "reason": "..."
+          }
+        }
+      ],
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["decision", "evidence", "next", "injection_disposition"],
+      "properties": {
+        "decision": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["action", "selected_anchor", "rejected_candidates", "reason"],
+          "properties": {
+            "action": {"$ref": "#/$defs/anchor_decision/properties/action"},
+            "selected_anchor": {"$ref": "#/$defs/anchor_decision/properties/selected_anchor"},
+            "rejected_candidates": {"$ref": "#/$defs/anchor_decision/properties/rejected_candidates"},
+            "reason": {"$ref": "#/$defs/anchor_decision/properties/rationale"}
+          }
+        },
+        "evidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["clean_attribution", "complexity_risk", "uncertainty", "retained_mechanisms", "finding_ids"],
+          "properties": {
+            "clean_attribution": {"$ref": "#/$defs/anchor_decision/properties/clean_attribution"},
+            "complexity_risk": {"$ref": "#/$defs/anchor_decision/properties/complexity_risk"},
+            "uncertainty": {"$ref": "#/$defs/anchor_decision/properties/uncertainty"},
+            "selection_evidence": {"$ref": "#/$defs/anchor_decision/properties/selection_evidence"},
+            "retained_mechanisms": {"$ref": "#/$defs/anchor_decision/properties/retained_confirmed_mechanisms"},
+            "finding_ids": {"$ref": "#/$defs/anchor_decision/properties/curate_findings_used"}
+          }
+        },
+        "next": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["scope_fit", "headroom", "questions"],
+          "properties": {
+            "scope_fit": {"$ref": "#/$defs/anchor_decision/properties/next_scope_compatibility"},
+            "headroom": {"$ref": "#/$defs/anchor_decision/properties/remaining_headroom"},
+            "questions": {"$ref": "#/$defs/anchor_decision/properties/enabled_next_questions"}
+          }
+        },
+        "injection_disposition": {"$ref": "#/$defs/anchor_decision/properties/injection_disposition"}
+      }
+    },
     "node_id": {
       "type": "string",
       "pattern": "^n-[0-9a-f]{12}$"
@@ -534,7 +1034,6 @@
             "rationale": {"type": "string", "minLength": 30}
           }
         },
-        "knowledge_basis": {"$ref": "#/$defs/knowledge_basis"},
         "new_assets": {"type": "array", "items": {"type": "string", "minLength": 1}},
         "new_dependencies": {"type": "array", "items": {"type": "string", "minLength": 1}},
         "preparation_inputs": {
@@ -664,6 +1163,7 @@
         "proposed_hypothesis": {
           "$ref": "#/$defs/hypothesis_claim"
         },
+        "decision_contrast": {"$ref": "#/$defs/decision_contrast"},
         "design_comparison": {
           "$ref": "#/$defs/design_comparison"
         }
@@ -1283,6 +1783,7 @@
             }
           }
         },
+        "decision_contrast": {"$ref": "#/$defs/decision_contrast"},
         "differentiation": {
           "type": "string",
           "minLength": 20
@@ -1827,31 +2328,6 @@
         "status": {"enum": ["open", "addressed", "superseded"]},
         "mechanism_ids": {"type": "array", "items": {"type": "string", "minLength": 1}},
         "reason": {"type": "string", "minLength": 1}
-      }
-    },
-    "knowledge_curation": {
-      "type": "object", "additionalProperties": false,
-      "description": "Per-node Curate output in a knowledge-tree campaign: the node's insight written into the shared tree, or an explicit skip. Trusted code checks the patch structure and appends it.",
-      "required": ["tree_decision", "reason"],
-      "properties": {
-        "tree_decision": {"enum": ["recorded", "skipped"]},
-        "reason": {"type": "string", "minLength": 10,
-          "description": "Why this node's result was recorded, or why it is local tuning or otherwise not tree knowledge."},
-        "patch": {
-          "type": "object", "additionalProperties": false, "required": ["reason", "ops"],
-          "properties": {
-            "reason": {"type": "string", "minLength": 10},
-            "ops": {"type": "array", "minItems": 1, "items": {
-              "type": "object", "required": ["op"],
-              "properties": {"op": {"enum": ["node.create", "node.revise", "node.move", "node.merge", "node.retire",
-                                             "insight.add", "insight.revise", "insight.retract"]}}}}
-          }
-        },
-        "findings": {
-          "type": "array",
-          "description": "Campaign-local findings for the next Search Policy; they never enter the shared tree.",
-          "items": {"$ref": "#/$defs/curate_finding"}
-        }
       }
     },
     "curate_report": {
@@ -2450,7 +2926,6 @@
                 ]
               },
               "literature_basis": {"$ref": "#/$defs/literature_basis"},
-              "knowledge_basis": {"$ref": "#/$defs/knowledge_basis"},
               "continuation": {"$ref": "#/$defs/continuation"},
               "goal_id": {
                 "type": "string",
@@ -2599,7 +3074,6 @@
       ],
       "properties": {
         "literature_basis": {"$ref": "#/$defs/literature_basis"},
-        "knowledge_basis": {"$ref": "#/$defs/knowledge_basis"},
         "single_phase": {"type": "boolean", "description": "Planned and implemented in one implement request."},
         "search_policy_review": {"$ref": "#/$defs/bottleneck_review"},
         "require_literature_review": {"type": "boolean"},
@@ -2879,6 +3353,7 @@
           "type": "integer",
           "minimum": 1
         },
+        "serial_designs": {"type": "boolean"},
         "active_investigation_capacity": {
           "type": "integer",
           "minimum": 0
@@ -5001,28 +5476,6 @@
         "implementation_record": {"type": "object"}
       }
     },
-    "knowledge_basis": {
-      "type": "object", "additionalProperties": false,
-      "description": "The knowledge a position or intent adopted: knowledge-tree nodes and insights read at the round's pinned sequence, the experiments reached by tracing a support or querying the catalog, and outside sources. It names at least one tree node or insight.",
-      "required": ["how_used"],
-      "properties": {
-        "node_ids": {"type": "array", "items": {"type": "string", "pattern": "^[fkm]-[0-9a-z][0-9a-z-]{0,63}$"}},
-        "insight_ids": {"type": "array", "items": {"type": "string", "pattern": "^i-[0-9a-z][0-9a-z-]{0,63}$"}},
-                "experiment_node_ids": {
-          "description": "Experiments drawn on directly: reached by tracing an insight's support, or found in the catalog when the tree did not hold them.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/node_id"
-          }
-        },
-        "literature": {
-          "description": "Outside sources whose method was adopted when the tree and the catalog were not enough.",
-          "$ref": "#/$defs/literature_sources"
-        },
-"how_used": {"type": "string", "minLength": 20,
-          "description": "Which mechanism or insight is reused, adapted or fused, and how it differs here."}
-      }
-    },
     "bottleneck_review": {
       "type": "object", "additionalProperties": false,
       "required": ["review_id", "observed_bottleneck", "queries", "sources", "candidate_methods"],
@@ -5165,6 +5618,20 @@
         "source_node_ids"
       ]
     },
+    "decision_contrast": {
+      "type": "object", "additionalProperties": false,
+      "required": ["against", "shared_input", "prior_output", "proposed_output"],
+      "properties": {
+        "against": {"type": "string", "minLength": 1},
+        "shared_input": {"type": "string", "minLength": 1},
+        "prior_output": {"$ref": "#/$defs/decision_output"},
+        "proposed_output": {"$ref": "#/$defs/decision_output"}
+      }
+    },
+    "decision_output": {
+      "description": "One candidate/state label or one numeric update on the shared input.",
+      "oneOf": [{"type": "string", "minLength": 1}, {"type": "number"}]
+    },
     "design_comparison": {
       "type": "object",
       "additionalProperties": false,
@@ -5297,6 +5764,63 @@
       ]
     },
     "method_research": {
+      "examples": [
+        {
+          "account": {
+            "method": "method under review",
+            "source_explanation": "reconstruct the decision rule",
+            "primary_references": [
+              "primary source"
+            ],
+            "observations": [
+              "measured behavior"
+            ],
+            "unknowns": [
+              "open question"
+            ],
+            "failure_cases": [
+              "failure conditions"
+            ],
+            "considered_hypothesis_ids": [
+              "h-..."
+            ],
+            "architectural_opportunities": [
+              "candidate intervention"
+            ],
+            "distinguishing_predictions": [
+              "observable difference"
+            ],
+            "claims": [
+              {
+                "id": "h-...",
+                "parent_id": "root",
+                "question": "...",
+                "explanation": "...",
+                "rationale": "...",
+                "prediction": "...",
+                "conditions": [
+                  "..."
+                ],
+                "assumptions": [
+                  "..."
+                ],
+                "uncertain_assumptions": [
+                  "..."
+                ],
+                "next_test": "...",
+                "relations": [],
+                "source_node_ids": []
+              }
+            ],
+            "source_node_ids": []
+          },
+          "reason": "why this account is required"
+        },
+        {
+          "reuse_revision": "the current account revision",
+          "reason": "why this account still explains the observed evidence"
+        }
+      ],
       "oneOf": [
         {
           "type": "object",

@@ -51,6 +51,23 @@ class CliAdapterTest(unittest.TestCase):
             "init", "--run-tag", self.run_tag, "--settings", str(self.settings_path), expect=1
         )
 
+    def test_archived_campaign_can_be_read_and_requires_a_new_tag_to_resume_research(self) -> None:
+        self.run_cli("init", "--run-tag", self.run_tag, "--settings", str(self.settings_path))
+        path = self.policy_dir() / "snapshot.json"
+        state = json.loads(path.read_text())
+        del state["hypothesis_tree"]
+        path.write_text(json.dumps(state))
+        archived = path.read_bytes()
+
+        self.run_cli("status", "--run-tag", self.run_tag)
+        result = subprocess.run(
+            [sys.executable, str(CLI), "--repo", str(self.repo), "plan", "--run-tag", self.run_tag],
+            text=True, capture_output=True, check=False,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Initialize a new run tag", result.stderr)
+        self.assertEqual(path.read_bytes(), archived)
+
     def test_a_missing_launch_setting_names_the_field(self) -> None:
         broken = fixtures.settings(run_tag=self.run_tag)
         del broken["task_regression_margins"]
@@ -147,19 +164,19 @@ class CliAdapterTest(unittest.TestCase):
 
         # A draft derives its root design from the bound method proposal.
         proposal = self.repo / "idea.json"
-        proposal.write_text(json.dumps({
-            **science.idea(ticket['lineage_id']),
-            "method_name": "latent-diffusion-bo",
-            "method_thesis": "steer a latent diffusion proposal loop with a calibrated surrogate",
-            "method_tags": {"paradigm": "bayesian-optimization", "representation": "selfies",
-                            "proposal_mechanism": "latent-diffusion"},
-            "differentiation": "differs from the graph-edit lineage by sampling a latent prior",
-            "first_improvement_direction": "calibrate the surrogate variance before acquisition",
-        }))
+        from tests.test_agent_outputs import example
+        idea = example('idea')
+        claim_id = 'h-' + ticket['lineage_id']
+        idea['initial_hypothesis']['id'] = claim_id
+        proposal.write_text(json.dumps(idea))
         self.run_cli("bind-idea", "--run-tag", self.run_tag, "--ticket", ticket["ticket_id"],
                      "--input", str(proposal))
         intent_path = self.repo / "intent.json"
-        intent_path.write_text(json.dumps({**fixtures.intent(), **science.design(['h-' + ticket['lineage_id']])}))
+        design = example('draft')
+        design['binding']['hypothesis_ids'] = [claim_id]
+        design['test']['score_effect']['minimum_mean_effect'] = .01
+        design['test']['observables'] = fixtures.intent()['activation_observables']
+        intent_path.write_text(json.dumps(design))
         self.run_cli("bind-intent", "--run-tag", self.run_tag, "--ticket", ticket["ticket_id"],
                      "--input", str(intent_path))
 
@@ -177,7 +194,12 @@ class CliAdapterTest(unittest.TestCase):
         node_id = evidence.node_id_for(
             evidence.compute_code_hash(b"import optimizer\nrun()\n", b"numpy==1.26.4\n")
         )
-        (staging / "analysis.json").write_text(json.dumps({**fixtures.analysis(node_id), 'evidence_interpretation': science.layered_evidence(node_id), **science.implications(['h-' + ticket['lineage_id']])}))
+        report = example('analyze')
+        report['verdict'].update(node_id=node_id, mechanism_result='confirmed')
+        report['evidence'].update(observables=fixtures.analysis(node_id)['observable_measurements'],
+                                  evidence_interpretation=science.layered_evidence(node_id))
+        report['interpretation']['hypotheses'] = science.implications([claim_id])['hypothesis_implications']
+        (staging / "analysis.json").write_text(json.dumps(report))
 
         assembled = self.run_cli("assemble", "--run-tag", self.run_tag, "--slot", "0")
         self.assertEqual(assembled["seeds"], ticket["seeds"])
@@ -192,6 +214,13 @@ class CliAdapterTest(unittest.TestCase):
                                 ticket["ticket_id"], "--input", str(staging / "result.json"))
         self.assertEqual(recorded["node_id"], node_id)
         self.assertEqual(recorded["seeds"], ticket["seeds"])
+        from src.dashboard import server
+        dashboard = server.collect_snapshot(self.repo, self.run_tag)
+        row = next(n for n in dashboard['nodes'] if n['id'] == node_id)
+        self.assertEqual(row['finding_summary']['headline'], report['verdict']['headline'])
+        self.assertEqual(row['approach']['novelty'], design['design']['new_capability'])
+        self.assertEqual(row['method_thesis'], idea['method']['principle'])
+
 
     def test_assemble_refuses_a_missing_replica(self) -> None:
         self.run_cli("init", "--run-tag", self.run_tag, "--settings", str(self.settings_path))

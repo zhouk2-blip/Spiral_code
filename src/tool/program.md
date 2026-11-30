@@ -81,7 +81,7 @@ the `performed` steps, and the outer work:
 
 | `status` | What you do |
 | --- | --- |
-| `work` | Do every item in `work`, then call advance again |
+| `work` | Dispatch each ready item once. Call advance as soon as any response or slot result arrives, while other work continues. |
 | `waiting` | Work is underway outside advance (a seed run, a setup); wait, then call again |
 | `human` | The campaign waits at a human gate; apply a decision with `human` |
 | `complete` | The campaign is locked; `confirmation` names its report |
@@ -89,8 +89,9 @@ the `performed` steps, and the outer work:
 | `busy` | Another advance holds this campaign; call again later |
 | `step_limit` | The step bound was reached; call again |
 
-Each work item has a stable `id`; an item you already started comes back with
-the same id until it is done, so never dispatch an id twice.
+Track in-flight work by its stable `id`. While its worker is running, repeated
+polls can list that item again. When a finished worker’s response is refused,
+send the rejection and current task spec back to the role under the same id.
 
 Before accepting a role response that cites evidence files, require
 **Audit artifacts and pre-publication checks** in
@@ -247,6 +248,14 @@ seed evidence and comparison completeness, relevant mechanisms, and paths to the
 Parent's accepted summaries, logs and trajectories. Validation rechecks task
 identity and current parallel intents; it does not assume a mutable slot alias
 still describes the original task.
+
+New hypothesis rounds on Idea-root campaigns bind Discovery ideas in ticket order. Once Idea A binds,
+Draft A and Idea B can run concurrently. Improve planning uses the same order across Improve and
+ablation tickets in the round: after A's intent binds, apply A can overlap plan B. Slot setup, Draft
+plans, implementation and evaluation can proceed independently. An unanswered or rejected design
+holds the later planning requests until it binds or its ticket terminates. Each newly released request
+contains the already bound designs, including earlier peers that finished. Plans already open at
+upgrade time use their recorded dispatch contract.
 
 Omit `--role` and it resolves from the ticket kind. A `draft` ticket starts
 with `--role idea`. `bind-idea` returns the draft plan request in

@@ -312,7 +312,7 @@ function renderApproach(node) {
   }
 
   const mechanism = String(node.hypothesis || "");
-  elements.candidateHypothesisWrap.hidden = !mechanism;
+  elements.candidateHypothesisWrap.hidden = !mechanism || mechanism.trim() === approach?.novelty?.trim();
   elements.candidateHypothesis.textContent = mechanism;
 }
 

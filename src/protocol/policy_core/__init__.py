@@ -167,6 +167,18 @@ def payload_kinds() -> list[str]:
     return sorted(_schema_document()["$defs"])
 
 
+def output_example(kind: str, context: Mapping[str, Any] | None = None) -> dict:
+    """Purpose: Supply the template for the one decision a Search Policy request asks for.
+    Input: The selected schema and the request’s current method-account revision.
+    Output: Its example from the same version of the protocol schema.
+    """
+    examples = _schema_document()["$defs"][kind]["examples"]
+    tree = (context or {}).get("hypotheses") or {}
+    if kind == "method_research" and tree.get("account_revision") and not tree.get("review_due"):
+        return {**examples[1], "reuse_revision": tree["account_revision"]}
+    return examples[0]
+
+
 def validate_payload(kind: str, payload: Any, *, label: str | None = None) -> Any:
     """Validate one payload against ``$defs/<kind>`` and return it unchanged.
 
@@ -214,10 +226,16 @@ def _check(
 ) -> None:
     reference = schema.get("$ref")
     if reference:
-        name = str(reference).rsplit("/", 1)[-1]
-        if name not in definitions:
+        prefix = "#/$defs/"
+        if not reference.startswith(prefix):
             raise ProtocolError(f"unresolvable schema reference {reference}")
-        _check(value, definitions[name], definitions, path, errors)
+        target = definitions
+        for part in reference[len(prefix):].split("/"):
+            key = part.replace("~1", "/").replace("~0", "~")
+            if key not in target:
+                raise ProtocolError(f"unresolvable schema reference {reference}")
+            target = target[key]
+        _check(value, target, definitions, path, errors)
         return
 
     options = schema.get("oneOf")

@@ -3,7 +3,8 @@ import copy
 import unittest
 from unittest import mock
 
-from src.protocol.policy_core import ProtocolError, agents, campaign, catalog, read_json, reviews, write_json
+from src.protocol.policy_core import ProtocolError, agents, campaign, catalog, read_json, write_json
+from src.protocol.policy_core.catalog import reviews
 from tests import test_research_catalog as fixtures
 
 STALE = 'interpretations predate changed evidence'

@@ -15,7 +15,27 @@ def idea(lineage):
                         'url': 'https://example.org/fixture/sampler/' + lineage}],
         'source_evidence': 'The synthetic reference updates proposal weights after each draw.',
         'transfer_rationale': 'Our test supplies the feedback needed to perform that update.',
-        'first_design': 'Track repeat neighborhoods and condition proposal selection on feedback.'}
+        'first_design': {
+            'L02': 'Keep the sampler fixed and use novelty to break ties in the final ranking.',
+            'L03': 'Partition the candidates by predicted outcome, then draw once per occupied bin.',
+            'L04': 'Use a held-out observation to decide whether the surrogate should be refit.',
+        }.get(lineage, 'Track repeat neighborhoods and condition proposal selection on feedback.')}
+
+
+def contrast(context):
+    """A concrete same-input counterexample for fixture requests that have a comparable peer."""
+    if not context.get('serial_designs'):
+        return {}
+    if context['role'] == 'idea':
+        refs = [m['lineage_id'] for m in context['bound_methods']]
+    else:
+        refs = [p['design_ref'] for p in context['round_designs']
+                if p['parent_node_id'] == context['comparison_parent_id']]
+    if not refs:
+        return {}
+    return {'decision_contrast': {'against': refs[-1],
+            'shared_input': 'A repeats a sampled neighborhood; B opens an unobserved one.',
+            'prior_output': 'A', 'proposed_output': 'B'}}
 
 
 def design(ids):

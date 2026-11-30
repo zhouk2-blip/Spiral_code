@@ -8,10 +8,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from src.protocol.policy_core import ProtocolError, catalog_query, contexts, read_json, write_json
-from src.protocol.policy_core import knowledge_campaign as kc
+from src.protocol.policy_core import ProtocolError, contexts, read_json, write_json
+from src.protocol.policy_core.catalog import query as catalog_query
 from src.protocol.policy_core.catalog import CatalogStore
-from tests.test_knowledge_tree import SCENARIO
 
 REPO = Path(__file__).resolve().parents[1]
 ROOT, CHILD, OTHER, LATE = ('n-' + letter * 12 for letter in 'abcd')
@@ -71,26 +70,6 @@ class CatalogQueryTest(unittest.TestCase):
             (seed_dir / 'run.log').write_text('evaluating deco_hop\n')
             (seed_dir / 'trajectories' / 'deco_hop.jsonl').write_text('{}\n')
 
-    def join_tree(self):
-        """Join the campaign to a tree whose one mechanism holds CHILD, by an accepted node curation."""
-        write_json(self.policy / 'knowledge/settings.json', {'tree': 'knowledge/shared', 'scenario_id': 'mol-denovo-300',
-                                                            'read_foreign': True, 'write': True})
-        tree = kc.tree(self.policy)
-        tree.register_scenario(SCENARIO)
-        tree.append({'base_seq': 0, 'reason': 'Seed the tree.', 'author': {'role': 'migration', 'campaign': 'TEST'},
-                     'ops': [{'op': 'node.create', 'node': {'id': 'f-allocation', 'parent': None, 'name': 'Allocation',
-                                                            'principle': 'Spend evaluations well.'}},
-                             {'op': 'node.create', 'node': {'id': 'm-batches', 'parent': 'f-allocation',
-                                                            'name': 'Diverse batches', 'principle': 'Pick batches jointly.'}}]})
-        patch = tree.append({'base_seq': 1, 'reason': 'Record the batch insight.',
-                             'author': {'role': 'curate', 'campaign': 'TEST'}, 'ops': [{'op': 'insight.add', 'insight': {
-                                 'id': 'i-batches-novelty', 'node': 'm-batches', 'statement': 'Diverse batches kept novelty.',
-                                 'polarity': 'supports', 'situation': 'Late proposals collapse onto few scaffolds.',
-                                 'scenario': 'mol-denovo-300',
-                                 'support': {'campaign': 'TEST', 'round': 3, 'node_ids': [CHILD]}}}]})
-        write_json(self.policy / 'knowledge/curate/r0003-00-improve-L01.json',
-                   {'status': 'accepted', 'node_id': CHILD, 'seq': patch['seq'], 'patch_id': patch['patch_id']})
-        return tree
 
     def ids(self, **filters):
         return [row['node_id'] for row in catalog_query.query(self.policy, **filters)['rows']]
@@ -129,7 +108,7 @@ class CatalogQueryTest(unittest.TestCase):
         self.assertEqual(catalog_query.query(self.policy, limit=1)['matched'], 4)
         with self.assertRaisesRegex(ProtocolError, 'range'):
             self.ids(rounds='three')
-        with self.assertRaisesRegex(ProtocolError, 'knowledge tree'):
+        with self.assertRaisesRegex(ProtocolError, 'hypothesis tree'):
             self.ids(not_in_tree=True)
 
     def test_a_round_pins_the_version_it_queries(self):
@@ -139,62 +118,31 @@ class CatalogQueryTest(unittest.TestCase):
         self.assertEqual(len(self.ids(version=self.version)), 4, 'the pinned version does not see later experiments')
         self.assertNotEqual(newer, self.version)
 
-    def test_the_tree_says_which_experiments_it_holds(self):
-        self.join_tree()
-        rows = {row['node_id']: row for row in catalog_query.query(self.policy)['rows']}
-        self.assertEqual(rows[CHILD]['knowledge_nodes'], ['m-batches'])
-        self.assertEqual(rows[CHILD]['insights'], ['i-batches-novelty'], 'the insight that cites it as support')
-        self.assertTrue(rows[CHILD]['in_tree'])
-        self.assertFalse(rows[LATE]['in_tree'])
-        self.assertEqual((rows[LATE]['knowledge_nodes'], rows[LATE]['insights']), ([], []))
-        self.assertEqual(self.ids(not_in_tree=True), [LATE, OTHER, ROOT])
-        self.assertEqual(self.ids(tree_node='m-batches'), [CHILD])
-        self.assertEqual(self.ids(tree_node='f-allocation'), [CHILD], 'a family holds what its mechanisms hold')
-        self.assertEqual(self.ids(mechanism='m-batches'), [CHILD], 'a tree node is a mechanism reference too')
-        with self.assertRaisesRegex(ProtocolError, 'not a node of this knowledge tree'):
-            self.ids(tree_node='m-absent')
 
-    def test_in_a_tree_campaign_a_tree_node_is_the_mechanism_reference(self):
-        from src.protocol.policy_core import catalog_maintenance
-        self.join_tree()
-        tree = kc.tree(self.policy)
-        tree.append({'base_seq': 2, 'reason': 'A node Curate created.', 'author': {'role': 'curate', 'campaign': 'TEST'},
-                     'ops': [{'op': 'node.create', 'node': {'id': 'k-replay', 'parent': 'f-allocation', 'name': 'Replay',
-                                                            'principle': 'Reuse accepted scaffolds.'}}]})
-        release = self.store.current()
-        known = kc.live_nodes(self.policy)
-        self.assertEqual(known, {'f-allocation', 'm-batches', 'k-replay'})
-        resolve = lambda refs, **kw: catalog_maintenance.resolve_mechanisms(
-            release, refs, ambiguous='ambiguous', unknown='unknown reference', **kw)
-        self.assertEqual(resolve(['k-replay', 'm-batches'], known=known), ['k-replay', 'm-batches'])
-        with self.assertRaisesRegex(ProtocolError, 'unknown reference'):
-            resolve(['k-replay'])
-        with self.assertRaisesRegex(ProtocolError, 'unknown reference'):
-            resolve(['k-retired'], known=known)
-        # The catalog then files the experiment under that tree node and finds it there.
-        self.node('n-' + 'e' * 12, LATE, .63, 'Scaffold replay', 'add', round_number=6)
-        record = read_json(self.policy / 'nodes' / ('n-' + 'e' * 12 + '.json'))
-        record['research_intent']['mechanism_ids'] = ['k-replay']
-        write_json(self.policy / 'nodes' / ('n-' + 'e' * 12 + '.json'), record)
+    def test_a_hypothesis_query_follows_descendants_in_the_pinned_release(self):
+        from src.protocol.policy_core import hypotheses
+        tree = hypotheses.initialize('What explains the outcome?')
+        tree['nodes']['h-ranking'] = hypotheses.node('root', 'L01', 'Does ranking change?')
+        tree['nodes']['h-ranking']['experiments']['rank'] = {
+            'attempts': {'run': {'node_id': CHILD}}}
+        self.snapshot['hypothesis_tree'] = tree
+        write_json(self.policy / 'snapshot.json', self.snapshot)
         self.store.publish(self.store.stage(self.store.build()))
-        self.assertEqual(self.ids(mechanism='k-replay'), ['n-' + 'e' * 12])
-        self.assertEqual(self.ids(tree_node='k-replay'), ['n-' + 'e' * 12])
-        # It sits under that node, but no insight cites it yet: the tree does not hold it.
-        row = catalog_query.query(self.policy, nodes=['n-' + 'e' * 12])['rows'][0]
-        self.assertEqual((row['knowledge_nodes'], row['insights'], row['in_tree']), (['k-replay'], [], False))
-        self.assertIn('n-' + 'e' * 12, self.ids(not_in_tree=True))
-        (self.policy / 'knowledge/settings.json').unlink()
-        self.assertEqual(kc.live_nodes(self.policy), set())
+        self.assertEqual(self.ids(tree_node='root'), [CHILD])
+        self.assertEqual(self.ids(tree_node='h-ranking'), [CHILD])
+        self.assertNotIn(CHILD, self.ids(not_in_tree=True))
+        self.assertEqual(self.ids(version=self.version, tree_node='h-ranking'), [])
+        with self.assertRaisesRegex(ProtocolError, 'unknown hypothesis'):
+            self.ids(tree_node='h-foreign')
 
     # -- locate -----------------------------------------------------------------
 
     def test_locate_traces_a_support_to_the_experiment_its_code_and_its_reports(self):
-        self.join_tree()
         found = catalog_query.locate(self.policy, CHILD)
         self.assertEqual((found['campaign'], found['parent_id']), ('TEST', ROOT))
         self.assertIn('Determinantal', found['intent']['mechanism'])
         paths = found['paths']
-        for key in ('record', 'observation', 'curation', 'analysis', 'source', 'candidate_directory'):
+        for key in ('record', 'observation', 'analysis', 'source', 'candidate_directory'):
             self.assertTrue(Path(paths[key]).exists(), key)
         self.assertEqual(Path(paths['source']).read_text(), '# Determinantal batch selection keeps late novelty\n')
         self.assertEqual([seed['seed'] for seed in found['seeds']], [0, 1, 2], 'confirmation evidence is never located')
@@ -250,89 +198,6 @@ class CatalogQueryTest(unittest.TestCase):
         self.assertTrue(context['evidence_index']['catalog_path'])
         self.assertNotIn('knowledge', context)
 
-    def test_a_tree_campaign_reads_the_tree_first_and_asks_the_catalog_on_demand(self):
-        self.join_tree()
-        ticket = {'parent_node_id': ROOT, 'round': 6, 'knowledge_basis': {'node_ids': ['m-batches']}}
-        for role, reads in (('search_policy', 'outline'), ('improve', 'cards')):
-            context = self.request(role, ticket if role == 'improve' else None)
-            knowledge = context['knowledge']
-            self.assertIn(reads, knowledge)
-            self.assertIn('Read the tree first', knowledge['order'])
-            self.assertIn('research_catalog.py --run-tag CAMPAIGN locate NODE_ID', knowledge['trace'])
-            catalog = context['catalog']
-            self.assertEqual(set(catalog), {'version', 'role', 'when_to_query', 'query', 'locate', 'locate_note'})
-            self.assertEqual(catalog['version'], self.version)
-            self.assertIn(f'--run-tag TEST query --version {self.version}', catalog['query'])
-            self.assertNotIn('--view', catalog['query'], 'a design role reads what the campaign lets it read')
-            self.assertIsNone(context['evidence_index']['catalog_path'], 'no handle on the whole catalog')
-            # Nothing was pulled in from the catalog: only what the task itself names.
-            self.assertNotIn(OTHER, context['evidence_view']['nodes'])
-        planning = self.request('search_policy')['knowledge']
-        self.assertEqual(planning['tried_here'], {'m-batches': [CHILD]})
-        support = "support TEST round 3: " + CHILD
-        self.assertIn(support, self.request('improve', ticket)['knowledge']['cards']['m-batches'])
-        # Analyze reads real names and does not read the tree, but asks the same index.
-        analyze = self.request('analyze', {'parent_node_id': ROOT})
-        self.assertNotIn('knowledge', analyze)
-        self.assertIn('--view real', analyze['catalog']['locate'])
-        smaller = len(json.dumps(self.request('search_policy')['catalog']))
-        (self.policy / 'knowledge/settings.json').unlink()
-        self.assertLess(smaller, len(json.dumps(self.request('search_policy')['catalog'])))
-
-    def test_a_task_that_names_no_tree_node_starts_from_the_outline(self):
-        self.join_tree()
-        knowledge = self.request('improve', {'parent_node_id': ROOT, 'round': 6})['knowledge']
-        self.assertEqual(knowledge['cards'], {})
-        self.assertIn('`m-batches` Diverse batches', knowledge['outline'])
-        self.assertIn('search|show|outline', knowledge['read'])
-        targeted = self.request('improve', {'parent_node_id': ROOT, 'round': 6,
-                                            'knowledge_basis': {'node_ids': ['m-batches']}})['knowledge']
-        self.assertNotIn('outline', targeted, 'the cards the task targets are enough to start from')
-
-    def test_an_anonymized_campaign_traces_with_labels_whichever_campaign_it_enters(self):
-        self.join_tree()
-        write_json(self.policy / 'catalog/settings.json', {'anonymize_objectives': True})
-        context = self.request('search_policy')
-        self.assertIn('locate NODE_ID --view labelled', context['knowledge']['trace'])
-        self.assertIn('--view labelled', context['catalog']['locate'])
-        self.assertIn('--view labelled', context['catalog']['query'])
-        # Analyze reads real names under the same setting, as before.
-        self.assertIn('--view real', self.request('analyze', {'parent_node_id': ROOT})['catalog']['query'])
-
-    def test_a_knowledge_basis_records_everything_that_was_adopted(self):
-        from src.protocol.policy_core import validate_payload
-        tree = self.join_tree()
-        foreign = 'n-' + '9' * 12
-        tree.append({'base_seq': 2, 'reason': 'Another campaign wrote.', 'author': {'role': 'curate', 'campaign': 'OTHER'},
-                     'ops': [{'op': 'insight.add', 'insight': {
-                         'id': 'i-batches-foreign', 'node': 'm-batches', 'statement': 'Joint picks failed with tiny pools.',
-                         'polarity': 'refutes', 'situation': 'The proposal pool is smaller than the batch.',
-                         'scenario': 'mol-denovo-300',
-                         'support': {'campaign': 'OTHER', 'round': 2, 'node_ids': [foreign]}}}]})
-        basis = {'node_ids': ['m-batches'], 'insight_ids': ['i-batches-novelty', 'i-batches-foreign'],
-                 # OTHER was not in the tree and came from a catalog query; the foreign one from a traced support.
-                 'experiment_node_ids': [CHILD, OTHER, foreign],
-                 'literature': [{'title': 'Determinantal point processes for batch selection',
-                                 'url': 'https://example.org/dpp-batches',
-                                 'finding': 'Joint selection keeps batches diverse at equal cost.',
-                                 'applicability': 'Applies when the proposal pool exceeds the batch size.'}],
-                 'how_used': 'Reuses joint batch selection, with the pool-size condition the counterexample showed.'}
-        validate_payload('knowledge_basis', basis, label='knowledge basis')
-        kc.check_basis(self.policy, basis)
-        with self.assertRaisesRegex(ProtocolError, 'did not record and no live insight cites'):
-            kc.check_basis(self.policy, {**basis, 'experiment_node_ids': ['n-' + '8' * 12]})
-        with self.assertRaisesRegex(ProtocolError, 'at least one knowledge node or insight'):
-            kc.check_basis(self.policy, {'experiment_node_ids': [CHILD], 'how_used': basis['how_used']})
-
-    def test_node_mode_curate_asks_the_catalog_with_labels(self):
-        self.join_tree()
-        ticket = {'ticket_id': 'r0005-00-improve-L01', 'round': 5, 'kind': 'improve', 'status': 'completed',
-                  'node_id': LATE, 'parent_node_id': CHILD, 'objective': 'Replay accepted scaffolds.'}
-        view = {'nodes': {p.stem: read_json(p) for p in (self.policy / 'nodes').glob('*.json')}}
-        request = kc.context(self.policy, self.snapshot, view, ticket)
-        self.assertIn('--view labelled', request['catalog']['query'])
-        self.assertIn('--not-in-tree', request['catalog']['query'])
-        self.assertNotIn('deco_hop', json.dumps(request))
 
     # -- the command line --------------------------------------------------------
 

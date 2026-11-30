@@ -44,26 +44,37 @@ python3 src/protocol/graph_policy.py task-input --run-tag RUN_TAG --ref REF /con
 
 # Output — STRICT
 
-One JSON object, the `curate_report`, written to `response_path` and nothing else:
+Write one JSON object to `response_path`. Use `curate_report`.
 
 ```json
 {
   "saturation": {"status": "open | narrowing | saturated", "reason": "..."},
   "hypothesis_summaries": [
-    {"hypothesis_id": "h-...", "assessment": "unknown | supports | challenges | mixed", "conclusion": "...", "conditions": ["..."], "uncertainty": "...", "next_test": "...", "source_node_ids": ["n-..."]}
+    {
+      "hypothesis_id": "h-...",
+      "assessment": "unknown | supports | challenges | mixed",
+      "conclusion": "...",
+      "conditions": ["..."],
+      "uncertainty": "...",
+      "next_test": "...",
+      "source_node_ids": ["n-..."]
+    }
   ],
   "findings": [
-    {"kind": "lesson | open_question | removable_mechanism", "content": "...", "source_node_ids": ["n-..."], "conditions": ["..."], "status": "open"}
+    {
+      "kind": "lesson | open_question | removable_mechanism",
+      "content": "...",
+      "source_node_ids": ["n-..."],
+      "conditions": ["..."],
+      "status": "open"
+    }
   ]
 }
 ```
 
-Write one summary for every ID in the scope. Each cites all of that ID's
-experiments, and only experiments in `/context/evidence_index/known_node_ids`.
-`next_test` is the follow-up for that hypothesis; `findings` are lessons that
-hold across experiments. Add `method_review_reason` when a contradiction or a
-persistent obstacle calls for a new method account. A refused report comes back
-with the reason; correct it at the same path.
+Give one summary per hypothesis and ancestor in scope, with all assigned experiments and its own next test. Reserve findings for conclusions that apply across experiments. Cite known nodes. Add `method_review_reason` when the method account needs revision.
+
+If a response is refused, correct it at the same path.
 
 # Never
 

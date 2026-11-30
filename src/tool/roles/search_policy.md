@@ -1,9 +1,6 @@
 # search_policy: field rules
 
-Reference for `.claude/agents/search_policy.md`. The prompt says what Search
-Policy is for and what it hands over; this file states, once each, the rules its
-two answers are checked against. Part A is the portfolio (`search_policy`), Part
-B the Anchor selection (`anchor_decision`). Read the part your request asks for.
+Use the section for the mode in your request and its `output_example` for the response fields.
 `docs/exploration-windows.md` has the exact window fields, counting and boundary
 handshakes.
 
@@ -22,7 +19,7 @@ file and the response path. Its `context` holds:
 | Field | What it gives you |
 | --- | --- |
 | `global_objective` | what the campaign is for and how a node is ranked; with the lineage's evidence it is your direction |
-| `selected_lineage` | the lineage a human opened; every `parent_node_id` must belong to it |
+| `selected_lineage` | the lineage a human opened; every portfolio Parent must belong to it |
 | `current_anchor` | the node this round builds on |
 | `exploration_window` | window identity, positions `used`, positions `outstanding` for active break-in follow-ups, `remaining`, registered nodes, pending work and any suggested contribution probe (`ablation_required`, `ablation_satisfied`) |
 | `evidence_view.nodes` | relevant compact nodes, each with every registered observable and what Analyze measured against the Parent; all legal source IDs and full artifact paths are in `evidence_index` |
@@ -44,7 +41,7 @@ placeholder human guidance.
 ## A2. The portfolio and round capacity
 
 Each position names a `kind` (`improve`, `ablation`, `replication`, `recovery`), a
-`parent_node_id` inside the selected lineage, and an `objective`. The kind says
+`parent` inside the selected lineage, and a `scope`. The kind says
 what the experiment is. A legacy `role` label is accepted and ignored.
 
 - **Round capacity** (`src/tool/program.md`, section 9): each ordinary round fills
@@ -57,10 +54,9 @@ what the experiment is. A legacy `role` label is accepted and ignored.
   refused, not truncated.
 - Positions in one round take different directions. Deliberate overlap on one
   Parent and mechanism needs `parallel_rationale`.
-- `allocation_rationale` explains each position's evidence and any permitted
-  exception to filling the slots.
+- `round.allocation` explains the tradeoffs across positions and any permitted exception to filling the slots.
 - Each position also carries `goal_id`, `approach_id`, `question`,
-  `mechanism_ids`, `source_node_ids`, `conditions`, `rationale` and the frozen
+  `mechanism_ids`, `source_node_ids`, `conditions`, `why` and the frozen
   `catalog_version`. They are preserved through intent binding. Cite the account revision and the hypotheses whose uncertainty this experiment addresses.
 - Previously registered joint experiments use `combination`. It names multiple `source_node_ids`, `compatibility`,
   `known_interactions`, `predicted_behavior` and `validation`, and keeps one code
@@ -158,7 +154,7 @@ Suspend or block a route that is waiting instead of ending it.
 
 ## A6. Ablation and validation probes
 
-An ablation, or a position with `intervention_direction: validate`, answers a
+An ablation, or a position with `direction: validate`, answers a
 stated question: separating competing explanations, verifying a retained
 component's contribution, or attributing an interaction. It carries
 `ablation_basis`: the `question`, the `evidence_gap` (why existing evidence does
@@ -202,7 +198,7 @@ you plan.
 ### External break-in
 
 When a position first introduces an external literature method or pretrained
-model, record `external_introduction` on its approach in `research_updates`:
+model, record `external_introduction` on its approach in `updates.research_updates`:
 `source_urls` and/or `asset_sha256` (its stable identity), `basis`,
 `adaptation_issues`, `current_capability`, `discriminating_questions`,
 `observables`, `stop_conditions`, `reserved_followups` (2 or 3) and
@@ -227,7 +223,7 @@ model, record `external_introduction` on its approach in `research_updates`:
 
 ## A8. Scientific references
 
-Cite `method_account_revision` on the plan. Each position gives its `hypothesis_ids`, explains `parent_capabilities` and spells out `outcome_decisions`. A novel idea may cite primary sources and task assumptions without prior local support. Separate research ancestry from the code Parent.
+Cite `round.method_account_revision`. Each position gives its `hypothesis_ids`, explains its Parent’s `capabilities` and spells out the decision for each of its possible `outcomes`. A novel idea may cite primary sources and task assumptions without prior local support. Separate research ancestry from the code Parent.
 
 ## A9. Literature and the bottleneck review
 
@@ -258,10 +254,10 @@ evidence. Literature origin is not permission to continue: there is no
 literature-specific follow-up count, and iteration uses the structured
 continuation and the shared window.
 
-## A10. Persistent research management: `research_updates`
+## A10. Persistent research management: `updates.research_updates`
 
 Read `context.research_state` and `context.handoff` before writing the portfolio.
-`research_updates` maintains goals and approaches across rounds.
+`updates.research_updates` maintains goals and approaches across rounds.
 
 **Goals.** A goal is a scientific question or a performance target, with sources,
 `global_relation`, scope, explicit criteria, understanding and obstacles. Round
@@ -308,7 +304,7 @@ lifetime ceilings; the `research_state.account` counters are reports. Progress i
 sourced learning (a counterexample, condition, measurement or control), counted
 from new evidence or revised observations with receipt and claim provenance.
 Rephrasing or regrouping counted findings adds none. At a point in `research_state.review_due`,
-return a reasoned `research_updates.review`: `continue`, `validate`,
+return a reasoned `updates.research_updates.review`: `continue`, `validate`,
 `alternative`, `prerequisite`, `combine`, `suspend`, `redirect` or `blocked`. A
 recommendation to continue does not authorize window admission.
 
@@ -321,7 +317,7 @@ tests are separate evidence.
 ## A11. Curate findings, plan obstacles, Round Injection
 
 - **Curate findings.** Cite the findings you used by ID in
-  `curate_findings_used`, and list the ones a goal or approach answers in its
+  `round.finding_ids`, and list the ones a goal or approach answers in its
   `finding_ids`. A finding is evidence, not an instruction; you still choose the
   goals and priorities.
 - **Plan obstacles.** Each ticket in `plan_obstacles` was cancelled before
@@ -330,7 +326,7 @@ tests are separate evidence.
   `retry_with_evidence`) and `reason`. A direction (a Parent with its approach,
   or an objective) stopped by two obstacles in a window must be revised or
   dropped.
-- **Round Injection.** Record `injection_disposition` with a reason. An injection
+- **Round Injection.** Record `updates.injection_disposition` with a reason. An injection
   is advisory for one round and never reserves a position.
 
 ## A12. Oracle feedback frequency
@@ -361,7 +357,7 @@ the request to `runs/RUN_TAG/policy/requests/search_policy-<hash>.json` with
 | `current_anchor` | the Anchor this wave or window started from |
 | `eligible_shortlist` | candidates in identity order, whether the current Anchor is selectable, and exclusions with their reasons |
 | `evidence_view.nodes` | one compact record per candidate: aggregate score, per-task evidence, activation evidence, retained mechanisms, source complexity; full records via `evidence_index` |
-| `evidence_view.clusters` | the Mechanism Clusters, which `curate_findings_used` cites |
+| `evidence_view.clusters` | the Mechanism Clusters, which `evidence.finding_ids` cites |
 | `current_curate_report` | this round's Curate findings and sourced handoffs, before selection |
 | `global_objective` | what the campaign is for and how a node is ranked |
 | `active_layer` | the active Layer and its research questions in Finetune, null otherwise |
@@ -412,7 +408,7 @@ inputs: no exploration window budget, slot count or oracle batch choice.
   improvement in Discovery, the active goals and approaches in Research in Depth,
   or the next Layer in Finetune?
 - **Headroom.** What concrete follow-up questions does it enable? Name them in
-  `enabled_next_questions`.
+  `next.questions`.
 - **Mechanism potential.** Does its mechanism give the method a route it lacked?
   A new mechanism that activated as predicted, changed the search behavior or the
   generated molecules the intended way, or addresses a recurring "Structural
@@ -436,7 +432,7 @@ inputs: no exploration window budget, slot count or oracle batch choice.
   it would be tested; and complexity, robustness and compute cost. No dimension
   needs to dominate and no future gain is quantified.
 
-Return `selection_evidence` with `observed_facts`, `unverified_hypotheses` and
+Return `evidence.selection_evidence` with `observed_facts`, `unverified_hypotheses` and
 known `evidence_node_ids`. Keep observed facts and untested hypotheses apart.
 
 A node below the formal Anchor or below the highest-scoring candidate also needs

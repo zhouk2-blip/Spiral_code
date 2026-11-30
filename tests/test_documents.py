@@ -26,14 +26,9 @@ PROMPT_SECTIONS = ("# Role", "# Read first", "# Input", "# Do", "# Output", "# N
 PROMPT_LINE_LIMIT = 160
 #: The payload each JSON skeleton in a prompt's Output section shows, in order.
 OUTPUT_SKELETONS = {
-    "idea": ("method_proposal",),
-    "draft": ("research_intent", "implementation_record"),
-    "improve": ("research_intent", "implementation_record"),
-    "debug": ("recovery_repair", "implementation_record"),
-    "analyze": ("analysis_report",),
-    "blueprint": ("layer_blueprint",),
-    "curate": ("curate_report",),
-    "search_policy": ("search_policy", "anchor_decision"),
+    "idea": ("idea_output",), "draft": ("draft_output",), "improve": ("improve_output",),
+    "debug": ("debug_output",), "analyze": ("analyze_output",), "blueprint": ("blueprint_output",),
+    "curate": ("curate_report",), "search_policy": (),
 }
 REFERENCE = re.compile(r"`([A-Za-z0-9_./-]+\.(?:md|py|json))`")
 
@@ -48,7 +43,7 @@ def filled(value, key=None):
         return value
     if key in {"node_id", "parent_node_id", "selected_anchor"} or value == "n-...":
         return "n-000000000001"
-    if key in {"intent_hash", "method_account_revision"}:
+    if key in {"intent_hash", "method_account_revision", "reuse_revision"}:
         return "a" * 64
     if key in {"lineage_id", "layer_id"}:
         return {"lineage_id": "L01", "layer_id": "layer_id"}[key]
@@ -208,7 +203,7 @@ class AgentPromptTest(unittest.TestCase):
                           self.section(text, "# Input"),
                           f"{path.name} does not say how to read its request")
             output = self.section(text, "# Output")
-            self.assertIn("```json", output, f"{path.name} does not show the JSON it returns")
+            self.assertIn("/output_example" if path.stem == "search_policy" else "```json", output, f"{path.name} does not show the JSON it returns")
             self.assertIn("`response_path`", output, f"{path.name} does not say where its answer goes")
             self.assertIn("correct it at the same path", output,
                           f"{path.name} does not say what to do with a refused answer")
@@ -225,6 +220,15 @@ class AgentPromptTest(unittest.TestCase):
             for kind, block in zip(kinds, blocks):
                 validate_payload(kind, filled(json.loads(block)), label=f"{path.name} {kind}")
 
+    def test_shared_receipt_and_dispatched_mode_examples(self):
+        from src.protocol.policy_core import output_example, validate_payload
+        receipt_doc = (REPO_ROOT / "docs/candidate-bundles.md").read_text(encoding="utf-8")
+        section = receipt_doc.split("## Implementation receipt")[1]
+        example = json.loads(re.search(r"\x60\x60\x60json\n(.*?)\x60\x60\x60", section, re.S).group(1))
+        validate_payload("implementation_record", filled(example))
+        for kind in ("method_research", "portfolio_output", "anchor_output"):
+            validate_payload(kind, filled(output_example(kind)))
+
     def test_every_design_role_forbids_undoing_objective_labels(self) -> None:
         """A design role's prompt is the only place its reader learns what not to open."""
         for role in DESIGN_ROLES:
@@ -239,10 +243,9 @@ class AgentPromptTest(unittest.TestCase):
             self.assertIn("pseudocode", self.section(text, "# Do"),
                           f"{role}.md does not ask for the design as pseudocode")
         output = self.section((AGENT_DIR / "improve.md").read_text(encoding="utf-8"), "# Output")
-        design = json.loads(re.findall(r"```json\n(.*?)```", output, re.S)[0])["design_comparison"]
+        design = json.loads(re.findall(r"```json\n(.*?)```", output, re.S)[0])["change"]
         self.assertLessEqual(
-            {"source_computation", "candidate_computation", "alternative_design",
-             "numerical_basis", "new_capability"}, design.keys(),
+            {"baseline", "candidate", "choice", "new_capability"}, design.keys(),
             "improve.md does not show the Parent and the new design side by side")
 
     def test_root_implements_the_architecture_and_each_improve_tests_one_mechanism(self) -> None:

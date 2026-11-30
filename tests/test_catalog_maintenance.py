@@ -4,7 +4,8 @@ import unittest
 from unittest import mock
 
 from src.protocol.policy_core import ProtocolError, read_json, write_json
-from src.protocol.policy_core import catalog_maintenance as maintenance, reviews, contexts, agents
+from src.protocol.policy_core import contexts, agents
+from src.protocol.policy_core.catalog import maintenance, reviews
 from tests import test_research_catalog as catalog_fixtures
 from tests import test_research_process as research_fixtures
 from tests.test_research_process import goal, approach

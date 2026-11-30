@@ -176,6 +176,33 @@ def ticket_role(ticket):
     return 'blueprint' if ticket['kind'] == 'blueprint' else INTENT_ROLE.get(str(ticket['kind']))
 
 
+def design_wait(snapshot, ticket, role):
+    """Identify the earlier ticket whose design must bind before this role can start."""
+    if not (snapshot.get('active_plan') or {}).get('serial_designs') or role not in {'idea', 'improve'}:
+        return None
+    if role == 'improve' and (ticket['kind'] not in {'improve', 'ablation'} or ticket.get('research_intent')):
+        return None
+    if role == 'idea' and ticket['kind'] != 'draft':
+        return None
+    for tid, peer in sorted(snapshot['tickets'].items()):
+        if tid >= ticket['ticket_id']:
+            break
+        if peer['status'] in TERMINAL_TICKET_STATES:
+            continue
+        if role == 'idea' and peer['kind'] == 'draft':
+            if not snapshot['lineages'][peer['lineage_id']].get('method_proposal'):
+                return tid
+        if role == 'improve' and peer['kind'] in {'improve', 'ablation'} and not peer.get('research_intent'):
+            return tid
+    return None
+
+
+def require_design_turn(snapshot, ticket, role):
+    predecessor = design_wait(snapshot, ticket, role)
+    if predecessor:
+        raise ProtocolError(f"{role} for {ticket['ticket_id']} waits for the design on {predecessor} to bind")
+
+
 def due_role(snapshot, ticket):
     """The role a reserved ticket awaits before evaluation, or None."""
     if ticket['kind'] == 'blueprint':
@@ -306,3 +333,63 @@ class BindingJournal:
         self.record = {**self.record, 'outcome': outcome, 'completed_at': utc_now()}
         write_json(self.path, self.record)
         return self.record
+
+
+KINDS = ('lesson', 'open_question', 'removable_mechanism')
+#: Legacy report fields and the finding kind each one holds.
+LEGACY_FIELDS = {'lessons': 'lesson', 'open_questions': 'open_question', 'removable_mechanisms': 'removable_mechanism'}
+
+
+def legacy_id(field, item):
+    """The ID a finding reported in a legacy list has always had."""
+    identity = ({k: v for k, v in item.items() if k not in {'status', 'reason', 'handoff_id'}}
+                if isinstance(item, dict) else item)
+    return (item.get('handoff_id') if isinstance(item, dict) else None) or \
+        'h-' + canonical_hash({'kind': field, 'item': identity})[:16]
+
+
+def finding_id(finding):
+    if finding.get('finding_id'):
+        return finding['finding_id']
+    return 'h-' + canonical_hash({'kind': finding['kind'], 'content': finding['content'],
+                                  'source_node_ids': sorted(finding.get('source_node_ids', []))})[:16]
+
+
+def findings_from_report(report):
+    """Every finding in a Curate report, in the one record shape, keyed by stable ID.
+
+    Legacy lessons, open questions and removable mechanisms are converted here,
+    at the boundary, and keep the IDs they had before.
+    """
+    findings = {}
+    for field, kind in LEGACY_FIELDS.items():
+        for item in report.get(field, []):
+            record = item if isinstance(item, dict) else {}
+            findings[legacy_id(field, item)] = {
+                'kind': kind, 'content': record.get('statement', item if isinstance(item, str) else None),
+                'source_node_ids': list(record.get('source_node_ids') or record.get('node_ids') or []),
+                'conditions': list(record.get('conditions', [])), 'status': record.get('status', 'open'),
+                'mechanism_ids': list(record.get('mechanism_ids', [])), 'reason': record.get('reason')}
+    for item in report.get('findings', []):
+        findings[finding_id(item)] = {key: copy.deepcopy(item.get(key)) for key in
+                                      ('kind', 'content', 'source_node_ids', 'conditions', 'status',
+                                       'mechanism_ids', 'reason')} | {
+            'source_node_ids': list(item.get('source_node_ids', [])),
+            'conditions': list(item.get('conditions', [])), 'mechanism_ids': list(item.get('mechanism_ids', []))}
+    for identifier, finding in findings.items():
+        finding['finding_id'] = identifier
+    return findings
+
+
+def as_finding(identifier, stored):
+    """Read a stored record, current or legacy, as one finding."""
+    kind = stored.get('kind')
+    content = stored.get('content')
+    if kind in LEGACY_FIELDS:
+        kind = LEGACY_FIELDS[kind]
+        content = content.get('statement', content) if isinstance(content, dict) else content
+    record = stored.get('content') if isinstance(stored.get('content'), dict) else {}
+    return {'finding_id': identifier, 'kind': kind if kind in KINDS else 'legacy_record', 'content': content,
+            'source_node_ids': list(stored.get('source_node_ids', [])),
+            'conditions': list(stored.get('conditions', record.get('conditions', []))),
+            'status': stored.get('status', 'open'), 'source': stored.get('source')}

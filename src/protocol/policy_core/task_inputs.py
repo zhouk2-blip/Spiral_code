@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from . import ProtocolError, read_json
+from . import ProtocolError, agent_outputs, output_example, read_json
 
 
 def task_spec(policy: Path, path: Path, request: dict) -> dict:
@@ -19,7 +19,7 @@ def task_spec(policy: Path, path: Path, request: dict) -> dict:
     spec = {
         'role': request['role'], 'run_tag': policy.parent.name,
         'ref': path.relative_to(policy).as_posix(), 'response_path': request['response_path'],
-        'payload_kind': request['payload_kind'], 'phase': request.get('phase'), 'mode': context.get('mode'),
+        'output_schema': request.get('output_schema'), 'payload_kind': request['payload_kind'], 'phase': request.get('phase'), 'mode': context.get('mode'),
         'ticket_id': ticket.get('ticket_id'), 'round': ticket.get('round', context.get('round')),
         'lineage_id': focus.get('lineage_id') or context.get('selected_lineage'),
         'parent_node_id': ticket.get('parent_node_id'), 'node_id': context.get('node_id'),
@@ -66,6 +66,9 @@ def lookup(policy: Path, ref: str, fields: list[str], *, keys: bool = False):
     request = read_json(path)
     if not isinstance(request, dict) or not {'role', 'context', 'response_path', 'payload_kind'} <= request.keys():
         raise ProtocolError(f'no role request at {ref}')
+    if request['role'] == 'search_policy' and 'output_example' not in request:
+        schema = agent_outputs.schema_name('search_policy', request['payload_kind'])
+        request = {**request, 'output_schema': schema, 'output_example': output_example(schema, request["context"])}
     if not fields:
         return sorted(request)
     result = {}

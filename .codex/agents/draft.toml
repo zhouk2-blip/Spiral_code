@@ -42,7 +42,7 @@ python3 src/protocol/graph_policy.py task-input --run-tag RUN_TAG --ref REF /foc
 2. Write Idea's core loop as pseudocode and work it through one small
    numerical case under this benchmark's budget and batches. Label invented
    values as illustrative.
-3. In `design_comparison`, contrast the base paper's decisions with the complete
+3. In `design`, contrast the base paper's decisions with the complete
    proposed architecture. Distinguish Idea's scientific changes from adaptations
    needed to meet the benchmark budget, batching and de novo generation contract.
 4. Register which decisions should change, the quantities that would show the
@@ -66,57 +66,37 @@ python3 src/protocol/graph_policy.py task-input --run-tag RUN_TAG --ref REF /foc
 
 # Output — STRICT
 
-One JSON object written to `response_path` and nothing else.
-
-`plan` → a `research_intent`:
+Write one JSON object to `response_path`. For `plan` use `draft_output`.
 
 ```json
 {
-  "hypothesis_ids": ["h-..."],
-  "design_comparison": {
-    "source_computation": "the paper's core loop, as pseudocode",
-    "candidate_computation": "the complete proposed architecture under this benchmark's budget and batches",
-    "alternative_design": "an adaptation you rejected",
-    "decision_rationale": "why the proposed decisions test Idea's principle",
-    "new_capability": "the decision the redesign can make that the base method could not"
+  "design": {
+    "problem": "the benchmark difficulty this method addresses",
+    "baseline": {"summary": "how the method works, for a reader who never saw the paper", "loop": "the paper's core loop, as pseudocode"},
+    "candidate": "the complete proposed architecture under this benchmark's budget and batches",
+    "choice": {"alternative": "an adaptation you rejected", "reason": "why the proposed decisions test Idea's principle"},
+    "new_capability": "describe the new decision in plain language, readable on the dashboard"
   },
-  "observed_bottleneck": "the benchmark difficulty this method addresses",
-  "approach": {"method_basis": "how the method works, for a reader who never saw the paper", "novelty": "what you had to decide to run it here that the paper leaves open"},
-  "mechanism": "what the method does that its paradigm requires",
-  "mechanism_signature": "a short stable name for it",
-  "implementation_change": "how the mechanism enters the code",
-  "activation_observables": [{"name": "...", "expected_direction": "increase | decrease | change | unchanged", "measurement": "how it is measured"}],
-  "expected_score_effect": {"direction": "increase | non_inferior | decrease", "minimum_mean_effect": 0.0},
-  "falsifier": "an observation that would challenge the proposed principle",
-  "applicability_conditions": ["..."],
-  "used_evidence_node_ids": [],
-  "oracle_suggestion_batch_size": 10
+  "mechanism": {
+    "id": "a short stable name for it",
+    "claim": "what the method does that its paradigm requires",
+    "implementation": "how the mechanism enters the code"
+  },
+  "test": {
+    "observables": [{"name": "...", "expected_direction": "increase | decrease | change | unchanged", "measurement": "how it is measured"}],
+    "score_effect": {"direction": "increase | non_inferior | decrease", "minimum_mean_effect": 0.0},
+    "falsifier": "an observation that would challenge the proposed principle",
+    "conditions": ["..."]
+  },
+  "binding": {"hypothesis_ids": ["h-..."], "evidence_node_ids": [], "batch_size": 10}
 }
 ```
 
-`hypothesis_ids` is Idea's claim, `/ticket/hypothesis_ids`. `minimum_mean_effect`
-is at least `/context/minimum_mean_effect`, and `oracle_suggestion_batch_size`
-equals `/stage_profile/suggestion_batch_size`. `approach` is what a person reads
-first on the dashboard: plain words, no hashes or file paths.
+Copy the ticket hypothesis IDs and stage batch size. Respect the minimum mean effect. Write the baseline summary and new capability for a dashboard reader; put pseudocode in the loop and candidate fields.
 
-`apply` → an `implementation_record`:
+For `apply`, use the shared implementation receipt in `docs/candidate-bundles.md` (Implementation receipt).
 
-```json
-{
-  "ticket_id": "...",
-  "intent_hash": "/intent_hash of the apply request",
-  "status": "implemented | incomplete | blocked",
-  "changes": [{"path": "optimize.py", "locator": "text found in that file", "summary": "..."}],
-  "observable_sources": [{"observable": "a registered name", "path": "optimize.py", "locator": "..."}],
-  "deviations": [],
-  "missing": []
-}
-```
-
-Trusted code checks the record against the files: every locator must appear
-where you say, and every registered observable needs a source. A `blocked`
-record names its `obstacle`. A refused answer comes back with the reason;
-correct it at the same path.
+If a response is refused, correct it at the same path.
 
 # Never
 

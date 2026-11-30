@@ -74,8 +74,6 @@ class Port(Protocol):
     def brief(self, slot: int, role: str) -> Mapping[str, Any]: ...
     def check_report(self, snapshot: Mapping[str, Any], ticket: Mapping[str, Any], role: str,
                      report: Mapping[str, Any]) -> Any: ...
-    def curations(self, snapshot: Mapping[str, Any]) -> list[dict[str, Any]]: ...
-    def curate(self, ticket_id: str) -> Any: ...
 
 
 @contextlib.contextmanager
@@ -177,13 +175,6 @@ def _next_step(port: Port, snapshot, refused):
         gate = _boundary(port, snapshot)
         if gate is not None:
             return gate
-    if not closed and not snapshot.get('pending_anchor_selection') and campaign.round_complete(snapshot):
-        # A knowledge-tree round closes only after each recorded research node was curated.
-        owed = _curation_step(port, snapshot, refused)
-        if isinstance(owed, tuple):
-            return owed
-        if owed:
-            return outcome(snapshot, 'work', work=owed)
     if snapshot.get('pending_anchor_selection') or (not closed and campaign.round_complete(snapshot)):
         return ('close_round', f"round-{snapshot['active_plan']['round']}",
                 lambda: port.publish_site(port.close_round()), None)
@@ -290,11 +281,7 @@ def _round_step(port: Port, snapshot, refused):
     pool = execution.SlotPool(paths.slots, snapshot['settings']['assigned_gpu_ids'])
     reserved = {int(slot): ticket_id for slot, ticket_id in snapshot['slot_reservations'].items()}
     pending = any(ticket.get('status') == 'pending' for ticket in snapshot['tickets'].values())
-    # A recorded node is curated while the other slots still run.
-    owed = _curation_step(port, snapshot, refused)
-    if isinstance(owed, tuple):
-        return owed
-    work, waiting = list(owed), []
+    work, waiting = [], []
     for slot in range(pool.count):
         marker = read_json(paths.slot_file(slot, 'finalized.json')) or {}
         if marker.get('run_tag') == paths.run_tag:
@@ -318,31 +305,6 @@ def _round_step(port: Port, snapshot, refused):
     if not work and all(item.get('blocked') for item in waiting):
         return outcome(snapshot, 'blocked', waiting=waiting, reason='; '.join(item['reason'] for item in waiting))
     return outcome(snapshot, 'work' if work else 'waiting', work=work, waiting=waiting)
-
-
-def _curation_step(port: Port, snapshot, refused):
-    """Accept an answered node curation, or list the curations still owed as agent work."""
-    owed = []
-    for item in port.curations(snapshot):
-        target = f"{item['ticket_id']}:curate:node"
-        if target in refused:
-            owed.append(refused[target])
-        elif item['answered']:
-            return ('curate_node', target, lambda item=item: port.curate(item['ticket_id']),
-                    lambda exc, item=item: _curation_work(port.paths.root, item, exc))
-        else:
-            owed.append(_curation_work(port.paths.root, item))
-    return owed
-
-
-def _curation_work(policy, item, exc=None):
-    """One node-mode Curate request; a refusal names the attempt to answer, which a conflict renews."""
-    path = Path(getattr(exc, 'request_path', None) or item['request_path'])
-    return {'id': f"{item['ticket_id']}:curate:node", 'kind': 'agent', 'step': 'knowledge', 'role': 'curate',
-            'mode': 'node', 'ticket_id': item['ticket_id'],
-            'task_spec': task_inputs.task_spec(policy, path, read_json(path)), 'request_path': str(path),
-            'response_path': str(getattr(exc, 'response_path', None) or item['response_path']),
-            'rejection': str(exc) if exc is not None else None, 'note': item.get('note')}
 
 
 def _slot_unavailable(paths, pool, slot):
@@ -380,6 +342,10 @@ def _ticket_step(port: Port, snapshot, ticket, refused):
                 'hint': 'if slot_setup.sh is not running, remove the slot worktree and run it again'}
     role = handoffs.due_role(snapshot, ticket)
     if role and not handoffs.formal_evaluation_started(paths, ticket):
+        predecessor = handoffs.design_wait(snapshot, ticket, role)
+        if predecessor:
+            return {'id': f'{ticket_id}:design_turn', 'kind': 'wait', 'slot': slot, 'ticket_id': ticket_id,
+                    'reason': f'{role} is waiting for the design on {predecessor} to bind'}
         return _role_step(port, ticket, role, refused)
     progress, detail = evaluation(paths, ticket, seed_concurrency(snapshot))
     if progress == 'smoke':

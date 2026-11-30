@@ -18,8 +18,14 @@ them out.
   `requires_scope_change` plan obstacle so Search Policy can schedule it.
 - A previously frozen `combination` ticket retains its recorded scope. New Improve
   tickets keep independently testable mechanisms fixed around one intervention.
-- Read `context.pending_intents` before registering; give `parallel_rationale`
-  for deliberate overlap.
+- Read the round’s bound Improve plans in `context.round_designs`, including those already evaluated.
+  For the closest peer on your actual Parent, include `change.contrast`: copy its `design_ref`
+  to `against`, supply one concrete `shared_input`, then give `prior_output` and `proposed_output`.
+  Use two different candidate/state labels from that input or two numbers for the same updated state.
+  A monotone rescaling of scores that selects the same candidates gives the same decision. Find a
+  distinct intervention when both rules behave identically. With no same-Parent peer, compare to the
+  Parent in `change` and omit `change.contrast`. Historical requests use `pending_intents`.
+  Give `parallel_rationale` for any additional deliberate overlap on a live ticket.
 
 With a `continuation`:
 
@@ -81,7 +87,7 @@ An optional `method_change` names `scope` (`component` or `method_replacement`),
 
 - One mechanism inside `focus.active_layer`. No method replacement and no new
   external model; inherited external models stay usable.
-- Every `activation_observables` name belongs to the active Layer
+- Every `test.observables` name belongs to the active Layer
   (`focus.active_layer.activation_observables`). An observable owned by another
   Layer means the change spans Layers, which needs a Blueprint revision or the
   Integration Layer instead.
@@ -92,7 +98,7 @@ An optional `method_change` names `scope` (`component` or `method_replacement`),
 
 ## 5. Hypothesis and design
 
-Draft implements Idea's full architecture at the root. Improve begins from the actual Parent selected by the stage. Study the Parent source and registered evidence. Compare plausible changes to the Parent's decision and identify an observation that would distinguish them. Bind `hypothesis_ids` and `design_comparison` at plan time. The frozen question scopes the design. If it must change, return a scope-change obstacle.
+Draft implements Idea's full architecture at the root. Improve begins from the actual Parent selected by the stage. Study the Parent source and registered evidence. Compare plausible changes to the Parent's decision and identify an observation that would distinguish them. Bind `test.hypothesis_ids` and `change` at plan time. The frozen question scopes the design. If it must change, return a scope-change obstacle.
 
 ## 6. Literature review
 

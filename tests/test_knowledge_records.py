@@ -3,8 +3,8 @@ import copy
 import unittest
 
 from src.protocol import graph_policy as gp
-from src.protocol.policy_core import ProtocolError, agents, canonical_hash, contexts, knowledge, read_json
-from src.protocol.policy_core.catalog import CatalogStore
+from src.protocol.policy_core import ProtocolError, agents, canonical_hash, contexts, handoffs, read_json
+from src.protocol.policy_core.catalog import CatalogStore, maintenance
 from src.protocol.policy_core.research import ResearchStore
 from tests import test_research_campaign_integration as managed_fixture
 from tests.test_research_process import approach, goal
@@ -64,7 +64,7 @@ class KnowledgeRecordTest(unittest.TestCase):
 
     def test_a_finding_keeps_one_id_through_handoff_and_research_goal(self):
         nodes = self.round()
-        identifier = knowledge.finding_id(dict(QUESTION, source_node_ids=nodes))
+        identifier = handoffs.finding_id(dict(QUESTION, source_node_ids=nodes))
         release = self.store.current()
         stored = release['handoffs'][identifier]
         self.assertEqual((stored['kind'], stored['content']), ('open_question', QUESTION['content']))
@@ -120,10 +120,10 @@ class CurateContractTest(unittest.TestCase):
         lesson = {'statement': 'A matched control remains necessary.', 'source_node_ids': ['n-000000000001'],
                   'conditions': ['fixed profile'], 'status': 'open'}
         expected = 'h-' + canonical_hash({'kind': 'lessons', 'item': {k: v for k, v in lesson.items() if k != 'status'}})[:16]
-        findings = knowledge.findings_from_report({'lessons': [lesson], 'open_questions': ['Is the residual needed here?']})
+        findings = handoffs.findings_from_report({'lessons': [lesson], 'open_questions': ['Is the residual needed here?']})
         self.assertIn(expected, findings)
         self.assertEqual((findings[expected]['kind'], findings[expected]['content']), ('lesson', lesson['statement']))
-        legacy = knowledge.as_finding(expected, {'kind': 'lessons', 'content': lesson, 'status': 'open',
+        legacy = handoffs.as_finding(expected, {'kind': 'lessons', 'content': lesson, 'status': 'open',
                                                  'source_node_ids': ['n-000000000001']})
         self.assertEqual((legacy['kind'], legacy['content'], legacy['conditions']), ('lesson', lesson['statement'], ['fixed profile']))
 
@@ -132,10 +132,10 @@ class CurateContractTest(unittest.TestCase):
         revision = {'node_id': 'n-000000000001', 'layer': 'score', 'previous_status': 'undetermined',
                     'revised': {'status': 'mixed', 'reason': 'r'}, 'evidence': ['b'], 'reason': 'A stale view.', 'conditions': []}
         with self.assertRaisesRegex(ProtocolError, 'current claim is supported'):
-            knowledge.apply_revisions(entries, {'revisions': [revision]}, 'h1')
+            maintenance.apply_revisions(entries, {'revisions': [revision]}, 'h1')
         revision['previous_status'] = 'supported'
-        knowledge.apply_revisions(entries, {'revisions': [revision]}, 'h1')
-        knowledge.apply_revisions(entries, {'revisions': [revision]}, 'h1')
+        maintenance.apply_revisions(entries, {'revisions': [revision]}, 'h1')
+        maintenance.apply_revisions(entries, {'revisions': [revision]}, 'h1')
         self.assertEqual(len(entries['n-000000000001']['revisions']), 1)
         self.assertEqual(entries['n-000000000001']['claims']['score']['sources'], ['b'])
 

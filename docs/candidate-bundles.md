@@ -363,3 +363,21 @@ This remains the cooperative-Candidate trust model described in `src/tool/contra
 Queries and citations are recorded rather than independently re-executed by the
 protocol. Unresolved model provenance must not be presented as verified absence
 of contamination. Each Objective still restarts in a new process with clean state.
+
+## Implementation receipt
+
+Draft, Improve and Debug report the same `implementation_record` after implementing the bound design.
+
+```json
+{
+  "ticket_id": "...",
+  "intent_hash": "/intent_hash of the apply request",
+  "status": "implemented | incomplete | blocked",
+  "changes": [{"path": "optimize.py", "locator": "text found in that file", "summary": "..."}],
+  "observable_sources": [{"observable": "a registered name", "path": "optimize.py", "locator": "..."}],
+  "deviations": [],
+  "missing": []
+}
+```
+
+Copy the ticket and intent hash from the apply request. List the actual file changes and a verifiable source for each registered observable. Report outstanding deviations and missing items. For blocked status include the obstacle. Improve changes are checked against the actual Parent.

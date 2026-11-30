@@ -6,7 +6,8 @@ from pathlib import Path
 from unittest import mock
 
 from src.protocol.policy_core import agents, canonical_hash, read_json, write_json
-from src.protocol.policy_core import contexts, reviews
+from src.protocol.policy_core import contexts
+from src.protocol.policy_core.catalog import reviews
 from src.protocol.policy_core import file_sha256
 from tests import test_research_catalog as fixtures
 from tests import fixtures as agent_fixtures

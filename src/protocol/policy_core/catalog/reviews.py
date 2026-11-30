@@ -5,11 +5,10 @@ import copy
 from pathlib import Path
 from typing import Any, Mapping
 
-from . import ProtocolError, canonical_hash, read_json, utc_now, write_json
-from . import agents, campaign, contexts, knowledge, knowledge_campaign, catalog_maintenance as maintenance
-from .catalog import CatalogStore, LedgerChanged, settings
-from .research import SCIENTIFIC_LAYERS
-
+from .. import ProtocolError, canonical_hash, read_json, utc_now, write_json
+from .. import agents, campaign, contexts, handoffs
+from ..research import SCIENTIFIC_LAYERS
+from . import CatalogStore, LedgerChanged, maintenance, settings
 
 
 def _reviews(policy) -> Path:
@@ -164,10 +163,6 @@ def request_review(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str,
     if 'hypothesis_tree' in snapshot:
         return ({'status': 'experiment_index', 'research_view': 'graph_policy.py hypotheses'}
                 if manual else None)
-    if not manual and knowledge_campaign.enabled(policy):
-        # The knowledge tree is the curated record; the catalog is an internal
-        # index Curate no longer classifies, so nothing triggers a review of it.
-        return None
     pending_path = _reviews(policy) / 'PENDING.json'
     pending = read_json(pending_path)
     reasons, scope = review_due(policy, snapshot, manual=manual)
@@ -273,7 +268,7 @@ def finish_round(policy: Path, snapshot: Mapping[str, Any], view: Mapping[str, A
     findings = {identifier: {**finding, 'source': {'round': snapshot['round'], 'curate_hash': canonical_hash(report),
                                                    'path': 'policy/catalog/curate/' + canonical_hash(report) + '.json'},
                              'when_to_read': 'Use in next planning and progress review; preserve applicability conditions.'}
-                for identifier, finding in knowledge.findings_from_report(report).items()}
+                for identifier, finding in handoffs.findings_from_report(report).items()}
     review.setdefault('handoffs', {}).update(findings)
     # A retry after semantic review must not reapply the older incremental
     # interpretation over the reviewer's newer conclusion.

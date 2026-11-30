@@ -8,7 +8,8 @@ from pathlib import Path
 from unittest import mock
 
 from src.protocol import graph_policy as gp
-from src.protocol.policy_core import read_json, reviews, write_json
+from src.protocol.policy_core import read_json, write_json
+from src.protocol.policy_core.catalog import reviews
 from src.protocol.policy_core.catalog import CatalogStore
 from src.protocol.policy_core.research import ResearchStore
 from tests import fixtures
