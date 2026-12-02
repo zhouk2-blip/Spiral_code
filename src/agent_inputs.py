@@ -24,12 +24,16 @@ def _label(text):
     return text
 
 
-def _public_files(directory, files, scope=""):
-    """Publish an immutable, content-addressed view of selected files inside this campaign."""
+def _view_hash(files, scope):
     digest = hashlib.sha256(scope.encode())
     for name, data in sorted(files.items()):
         digest.update(name.encode() + b"\0" + hashlib.sha256(data).digest())
-    view = directory / "agent_views" / digest.hexdigest()
+    return digest.hexdigest()
+
+
+def _public_files(directory, files, scope=""):
+    """Publish an immutable, content-addressed view of selected files inside this campaign."""
+    view = directory / "agent_views" / _view_hash(files, scope)
     for name, data in files.items():
         path = view / name
         if not path.is_file():
@@ -56,12 +60,38 @@ def _seed_view(directory, result, seed):
     view = _public_files(directory, files, scope=f"evaluation-{seed}")
     # A failed smoke can run with the same numeric seed as Search without counting as a replica.
     execution_seed = seed if seed is not None else json.loads(files.get("summary.json", b"{}")).get("seed")
-    return {"kind": "search" if seed is not None else "smoke", "execution_seed": execution_seed,
+    return {"seed": seed, "execution_seed": execution_seed, "view": view.name, "files": sorted(files)}
+
+
+def panel_evidence(directory, node, search_seeds):
+    """Freeze a portable list of public files from each available Search or failed smoke run."""
+    node_id = node["id"]
+    archive = directory / "nodes" / node_id
+    seeds = {}
+    for seed in search_seeds:
+        path = archive / "search" / f"seed-{seed}"
+        if path.is_dir():
+            seeds[path.resolve()] = seed
+    failure = node.get("failure_evidence")
+    if failure:
+        path = (directory / failure).resolve()
+        if not (path.is_relative_to(archive) or path.is_relative_to(directory / "work" / node_id)):
+            raise WorkflowError("Failure evidence must be this node's Search or smoke result")
+        seeds.setdefault(path, None)
+    return [entry for path, seed in seeds.items() if (entry := _seed_view(directory, path, seed)) is not None]
+
+
+def _evaluation_files(directory, entry):
+    view = directory / "agent_views" / entry["view"]
+    files = entry["files"]
+    seed = entry["seed"]
+    if _view_hash({name: (view / name).read_bytes() for name in files}, f"evaluation-{seed}") != entry["view"]:
+        raise WorkflowError(f"Published agent evidence changed: {view}")
+    return {"kind": "search" if seed is not None else "smoke", "execution_seed": entry["execution_seed"],
             "seed": seed, "directory": str(view), **{
-        name: str(view / filename) for name, filename in
-        (("summary", "summary.json"), ("run", "run.log"), ("prepare_log", "candidate_prepare.log"))
-        if filename in files},
-        **{kind: [str(view / f) for f in sorted(files) if f.startswith(kind + "/")]
+        key: str(view / name) for key, name in
+        (("summary", "summary.json"), ("run", "run.log"), ("prepare_log", "candidate_prepare.log")) if name in files},
+        **{kind: [str(view / name) for name in files if name.startswith(kind + "/")]
            for kind in ("trajectories", "decisions", "logs")}}
 
 
@@ -75,20 +105,10 @@ def _artifacts(campaign, state, node_id):
         view = _public_files(directory, {"optimize.py": _label(data.decode("utf-8-sig")).encode()
                                          if any(task.encode() in data for task in OBJECTIVES) else data})
         source = str(view / "optimize.py")
-    archive = directory / "nodes" / node_id
-    seeds = {}
-    for seed in state["settings"]["search_seeds"]:
-        path = archive / "search" / f"seed-{seed}"
-        if path.is_dir():
-            seeds[path.resolve()] = seed
-    failure = node.get("failure_evidence")
-    if failure:
-        path = (directory / failure).resolve()
-        if not (path.is_relative_to(archive) or path.is_relative_to(directory / "work" / node_id)):
-            raise WorkflowError("Failure evidence must be this node's Search or smoke result")
-        seeds.setdefault(path, None)
-    return {"source": source, "evaluations": [entry for path, seed in seeds.items()
-            if (entry := _seed_view(directory, path, seed)) is not None]}
+    evidence = node.get("evaluation_evidence")
+    if evidence is None:  # Open experiments and older archives have no sealed file list.
+        evidence = panel_evidence(directory, node, state["settings"]["search_seeds"])
+    return {"source": source, "evaluations": [_evaluation_files(directory, entry) for entry in evidence]}
 
 
 def _analysis_sources(directory, *views, diff=None):
@@ -222,7 +242,7 @@ def _comparison(node, parent, seeds):
 
 def build_request(campaign, role, phase, node, round_number, run_tag):
     """Build exactly the active role request from the frozen design, previous bindings and Search evidence."""
-    from src.agent_outputs import claim_scope, idea_lineage, next_roles, round_nodes
+    from src.agent_outputs import ablation_basis, claim_scope, idea_lineage, next_roles, round_nodes
 
     directory = campaign.directory.resolve()
     state = campaign.read()
@@ -242,7 +262,7 @@ def build_request(campaign, role, phase, node, round_number, run_tag):
     scope = claim_scope(state, scope_nodes) if scope_nodes else {}
     if role == "curate":
         targets = sorted(scope)
-    elif role == "search_policy":
+    elif role == "searcher":
         targets = [key for key in state["claims"] if key != "root"]
     methods = [{**r["method_proposal"], "lineage_id": r["lineage"]} for r in nodes.values()
                if r.get("method_proposal") and not r.get("parent")]
@@ -258,8 +278,10 @@ def build_request(campaign, role, phase, node, round_number, run_tag):
     if role == "improve":
         selection = current["selection"]
         ticket.update({key: selection[key] for key in ("strategy", "rationale", "source_node_ids")})
-    if "intervention_direction" in job:
-        ticket.update(intervention_direction=job["intervention_direction"], ablation_basis=job["ablation_basis"])
+        if "intervention_direction" in job:
+            ticket["intervention_direction"] = job["intervention_direction"]
+            if job["intervention_direction"] in ("remove", "validate"):
+                ticket["ablation_basis"] = n.get("ablation_basis") or ablation_basis(n["question"], p, selection)
     cmd = f"python spiral.py {shlex.quote(run_tag)}"
     if directory.parent != Path("runs").resolve():
         cmd += f" --runs-dir {shlex.quote(directory.parent.as_posix())}"
@@ -274,20 +296,19 @@ def build_request(campaign, role, phase, node, round_number, run_tag):
            "output_schema_ref": f"schemas/research_protocol.schema.json#/$defs/{job['output_schema']}"}
     if role == "idea":
         ctx["bound_methods"] = methods
-    elif role == "search_policy":
+    elif role == "searcher":
         parents = _frontier(state)
         recent = [{**r["selection"], "round": r["number"], "move": r["move"],
                    "lineage_id": nodes[r["parent"]]["lineage"], "ticket_ids": r["children"]}
                   for r in state["rounds"][-4:]]
         ctx.update(mode="parent_selection", parents=parents, recent_selections=recent,
                    execution_slot_count=settings["slots"], max_parent_rounds=settings["max_parent_rounds"],
-                   global_objective=focus["global_objective"],
-                   probe_questions="A position may begin its question with 'Remove:' or 'Validate:' to schedule that probe explicitly.")
+                   global_objective=focus["global_objective"])
         sample = next((k for k, c in parents.items() if c["rounds_remaining"] > 0), None)
         if sample:
             req["output_example"] = {"parent_node_id": sample, "strategy": "explore", "rationale": "Explain the choice here.",
                 "source_node_ids": [sample], "positions": [{"question": f"State distinct question {i+1} here.",
-                "hypothesis_ids": parents[sample]["hypothesis_ids"]} for i in range(settings["slots"])]}
+                "intervention_direction": "modify", "hypothesis_ids": parents[sample]["hypothesis_ids"]} for i in range(settings["slots"])]}
     elif role == "curate":
         ctx.update(mode="round", new_observations=[{**_node_card(nodes[k]),
                    "analysis_report": nodes[k].get("analysis_report"), "research_intent": nodes[k].get("research_intent")}

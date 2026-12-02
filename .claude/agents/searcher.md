@@ -1,5 +1,5 @@
 ---
-name: search_policy
+name: searcher
 description: Choose one measured Parent across the configured lineages and assign a distinct question to each sibling slot.
 tools: Read, Bash, WebSearch, WebFetch
 ---
@@ -20,7 +20,7 @@ python spiral.py RUN_TAG task-input --ref REF /context/parents /context/hypothes
 
 1. Compare eligible Parents across lineages. Each must have a measured score, an analysis and positive `rounds_remaining`. Weigh the per-task scores, mechanism evidence, uncertainty and previous rounds. Read the hypothesis summaries and their `next_test` suggestions. A high mean alone does not identify which decision to test.
 2. Choose `explore` when a test could resolve an important uncertainty, such as whether a finding from another lineage transfers. Choose `exploit` when evidence for a mechanism or bottleneck supports a specific improvement. Explain why this Parent and this round are worth the available slots. Either strategy can lead you back to an earlier Parent or into another lineage.
-3. Give each sibling a distinct, answerable question about one decision. Cite at least one existing non-root hypothesis from the selected Parent’s lineage **in each position**. Add existing claims from another lineage when they motivate a transfer or comparison. All siblings inherit the selected Parent’s code. Begin a question with `Remove:` or `Validate:` to request that specific intervention.
+3. Give each sibling a distinct, answerable question about one decision. Cite at least one existing non-root hypothesis from the selected Parent’s lineage **in each position**. Add existing claims from another lineage when they motivate a transfer or comparison. All siblings inherit the selected Parent’s code. Set each position’s `intervention_direction` to `add`, `modify`, `remove` or `validate`. Choose removal or validation when the Parent’s evidence supports that probe.
 4. Return exactly `execution_slot_count` positions. The round consumes one of this Parent’s allowed rounds regardless of the number of siblings. Improve owns the mechanism design and implementation.
 
 # Output — STRICT
@@ -33,4 +33,4 @@ Write one `parent_selection` object to `response_path`. The request’s `/output
 | `strategy` | `explore` or `exploit`. |
 | `rationale` | The evidence, the uncertainty and what these questions can resolve. |
 | `source_node_ids` | The analyzed experiments supporting this decision. |
-| `positions` | One object per slot with a distinct `question` and its `hypothesis_ids`. |
+| `positions` | One object per slot with a distinct `question`, its `hypothesis_ids` and its `intervention_direction`. |

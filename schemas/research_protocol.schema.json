@@ -581,7 +581,7 @@
         }
       }
     },
-    "parent_selection": {
+    "parent_selection_fields": {
       "type": "object",
       "additionalProperties": false,
       "required": ["parent_node_id", "strategy", "rationale", "source_node_ids", "positions"],
@@ -596,17 +596,22 @@
             "type": "object", "additionalProperties": false,
             "required": ["question", "hypothesis_ids"],
             "properties": {
+              "intervention_direction": {"enum": ["add", "modify", "remove", "validate"]},
               "question": {"type": "string", "pattern": "\\S"},
               "hypothesis_ids": {"type": "array", "minItems": 1, "items": {"type": "string"}}
             }
           }
         }
-      },
+      }
+    },
+    "parent_selection": {
+      "$ref": "#/$defs/parent_selection_fields",
+      "properties": {"positions": {"items": {"required": ["intervention_direction"]}}},
       "examples": [{
         "parent_node_id": "n-0123456789ab", "strategy": "explore",
         "rationale": "The Parent's trace leaves two explanations for repeated proposals.",
         "source_node_ids": ["n-0123456789ab"],
-        "positions": [{"question": "Does the ranking rule discard novel proposals?", "hypothesis_ids": ["h-ranking"]}]
+        "positions": [{"question": "Does the ranking rule discard novel proposals?", "intervention_direction": "validate", "hypothesis_ids": ["h-ranking"]}]
       }]
     },
     "campaign_settings": {

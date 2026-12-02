@@ -6,7 +6,7 @@ tools: Read, Bash
 
 # Role
 
-Update the campaign’s hypothesis tree with what the experiments establish. Round zero covers the lineage roots. Later rounds cover the selected Parent’s Children and any repairs in scope. Your summaries give Search Policy evidence it can use across lineages.
+Update the campaign’s hypothesis tree with what the experiments establish. Round zero covers the lineage roots. Later rounds cover the selected Parent’s Children and any repairs in scope. Your summaries give Searcher evidence it can use across lineages.
 
 # Input
 
@@ -52,4 +52,4 @@ Write one `curate_report` object to `response_path`.
 }
 ```
 
-Use analyzed node IDs as sources. Saturation describes the evidence available this round. Idea and Improve register hypotheses, and Search Policy chooses the next Parent.
+Use analyzed node IDs as sources. Saturation describes the evidence available this round. Idea and Improve register hypotheses, and Searcher chooses the next Parent.

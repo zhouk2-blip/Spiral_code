@@ -18,7 +18,7 @@ FORMATS = {
     ("debug", "plan"): ("debug_output", "recovery_repair"),
     **{(role, "apply"): ("implementation_record", "implementation_record")
        for role in ("draft", "improve", "debug")},
-    ("search_policy", "parent_selection"): ("parent_selection", "parent_selection"),
+    ("searcher", "parent_selection"): ("parent_selection", "parent_selection"),
     ("analyze", "analyze"): ("analyze_output", "analysis_report"),
     ("curate", "round"): ("curate_report", "curate_report"),
 }
@@ -56,18 +56,6 @@ def idea_lineage(state, node):
     raise WorkflowError(f"Unknown Idea slot: {node}")
 
 
-def enable_agents(campaign):
-    """Opt an empty campaign into the original role contracts, once."""
-    if campaign.read().get("agent_workflow"):
-        return
-    with campaign._edit() as state:
-        if state.get("agent_workflow"):
-            return
-        require(not state["nodes"] and not state["rounds"] and not state["confirmation"],
-                "Start agent handoffs on a pristine campaign")
-        state.update(agent_workflow=True, agent_run_tag=campaign.directory.name, agent_responses={})
-
-
 def round_nodes(state, round_number):
     return [n["id"] for n in state["nodes"].values() if n.get("round_number") == round_number]
 
@@ -90,21 +78,10 @@ def response_key(role, phase, node, round_number):
     return f"{round_number}/{node or 'round'}/{role}/{phase}"
 
 
-def probe_scope(state, node):
-    """Read an explicitly requested probe from the Policy's frozen position question."""
-    question = node["question"].strip()
-    # parent_selection has no direction field. Preserve its original JSON and recognize
-    # explicit actions only; mentioning removal as a possible outcome never schedules it.
-    start = re.match(r"^(?:(?:does|would|can|could|will)\s+)?(remov(?:e|ing)|ablat(?:e|ing)|validat(?:e|ing))\b", question, re.I)
-    if not start:
-        return {}
-    direction = "validate" if start[1].lower().startswith("validat") else "remove"
-    selection = state["rounds"][node["round_number"] - 1]["selection"]
-    parent = state["nodes"][node["parent"]]
-    summary = parent["analysis_report"]["finding_summary"]
-    return {"intervention_direction": direction, "ablation_basis": {
-        "question": question, "evidence_gap": summary["insights"],
-        "decision_effect": selection["rationale"], "evidence_node_ids": selection["source_node_ids"]}}
+def ablation_basis(question, parent, selection):
+    """Identify the Parent evidence and selection decision behind a removal or validation."""
+    return {"question": question, "evidence_gap": parent["analysis_report"]["finding_summary"]["insights"],
+            "decision_effect": selection["rationale"], "evidence_node_ids": selection["source_node_ids"]}
 
 
 def _job(role, phase, node, number):
@@ -112,6 +89,16 @@ def _job(role, phase, node, number):
     node_id = node["id"] if node else None
     work = {"role": role, "phase": phase, "round_number": number, "node": node_id,
             "ticket_id": node_id or f"round-{number}", "output_schema": schema, "payload_kind": kind}
+    if role == "improve":
+        if "intervention_direction" in node:
+            work["intervention_direction"] = node["intervention_direction"]
+        elif phase == "apply":
+            # Older plans froze probes in the accepted intent before the node carried a direction.
+            direction = node["research_intent"].get("intervention_direction")
+            if direction in ("remove", "validate"):
+                work["intervention_direction"] = direction
+        if "ablation_basis" in node:
+            work["ablation_basis"] = node["ablation_basis"]
     if phase == "apply":
         work["intent_hash"] = digest(node.get("recovery_repair") or node["research_intent"])
     return work
@@ -149,9 +136,6 @@ def _ready(state):
         else:
             work.append(_job("evaluator", "evaluate", n, number))
     if work:
-        for item in work:
-            if item["role"] == "improve":
-                item.update(probe_scope(state, state["nodes"][item["node"]]))
         return work
     if current or "root_curation" not in state:
         return [_job("curate", "round", None, number)]
@@ -159,14 +143,13 @@ def _ready(state):
     if not eligible:
         return []
     next_round = len(state["rounds"]) + 1
-    work = [_job("search_policy", "parent_selection", None, next_round)] if any(
+    work = [_job("searcher", "parent_selection", None, next_round)] if any(
         remaining(state, n["id"]) for n in eligible) else []
     return [*work, _job("human", "nominate", None, next_round)]
 
 
 def next_roles(campaign):
     state = campaign.read()
-    require(state.get("agent_workflow"), "Enable agent handoffs before dispatch")
     return _ready(state)
 
 
@@ -216,7 +199,7 @@ def _idea(campaign, state, node_id, raw):
     (campaign.directory / "work" / node_id).mkdir(parents=True, exist_ok=True)
 
 
-def _select(state, number, raw):
+def _select(state, number, raw, legacy=False):
     nodes = state["nodes"]
     p = nodes.get(raw["parent_node_id"])
     require(p and "mean" in p and "analysis_report" in p and remaining(state, p["id"]) > 0,
@@ -237,6 +220,16 @@ def _select(state, number, raw):
         children.append(child)
         nodes[child] = {"id": child, "parent": p["id"], "comparison_parent": p["id"], "lineage": p["lineage"],
                         "round_number": number, "question": pos["question"], "hypothesis_ids": claims, "search": {}}
+        direction = pos.get("intervention_direction")
+        if legacy and direction is None:
+            # These literal tags were documented in previously issued Search Policy tickets.
+            tag, separator, _ = pos["question"].partition(":")
+            if separator and tag.strip().casefold() in ("remove", "validate"):
+                direction = tag.strip().casefold()
+        if direction:
+            nodes[child]["intervention_direction"] = direction
+        if direction in ("remove", "validate"):
+            nodes[child]["ablation_basis"] = ablation_basis(pos["question"], p, raw)
     last = state["rounds"][-1]["parent"] if state["rounds"] else None
     move = ("open" if not last else "switch_lineage" if nodes[last]["lineage"] != p["lineage"]
             else "deepen" if p["parent"] == last else "revisit")
@@ -295,7 +288,7 @@ def _plan(campaign, state, n, role, raw):
                 "A design uses optimize.py and the installed campaign libraries")
         require(len({o["name"] for o in test["observables"]}) == len(test["observables"]),
                 "Registered observable names must be distinct")
-        frozen = probe_scope(state, n).get("intervention_direction") if role == "improve" else None
+        frozen = n.get("intervention_direction")
         if role == "improve":
             directions = {raw[key] for key in ("direction", "intervention_direction") if key in raw}
             allowed = {frozen} if frozen else {"add", "modify", "unknown"}
@@ -312,7 +305,7 @@ def _plan(campaign, state, n, role, raw):
             _contrast(design.get("contrast"), peers)
             compare["numerical_basis"] = raw["evidence"]["measurements"]
         extra = {k: v for k, v in raw.items() if k not in ("design", "mechanism", "test", "binding", "evidence", "change")}
-        if frozen:
+        if role == "improve" and frozen:
             extra["intervention_direction"] = frozen
         intent = {**extra, "approach": {"method_basis": design["baseline"]["summary"], "novelty": design["new_capability"]},
                   "design_comparison": compare, "hypothesis_ids": ids, "used_evidence_node_ids": evidence,
@@ -508,12 +501,17 @@ def _curate(state, number, raw):
         state["rounds"][number - 1]["curation"] = raw
 
 
-def apply_response(campaign, role, phase, node, round_number, response, *, context=None):
+def apply_response(campaign, role, phase, node, round_number, response, *, issued_request=None):
     """Check, archive and apply one original response under the campaign write lock."""
-    key = response_key(role, phase, node, round_number)
+    issued = issued_request or {}
+    legacy_selection = role == "searcher" and issued.get("role") == "search_policy"
+    key = response_key("search_policy" if legacy_selection else role, phase, node, round_number)
     with campaign._edit() as state:
-        require(state.get("agent_workflow"), "Enable agent handoffs first")
         responses = state["agent_responses"]
+        if role == "searcher":
+            old_key = response_key("search_policy", phase, node, round_number)
+            if old_key in responses:
+                key = old_key
         if key in responses:
             require(responses[key] == response, "This request already has a different accepted response")
             return
@@ -521,7 +519,8 @@ def apply_response(campaign, role, phase, node, round_number, response, *, conte
                     (role, phase, node, round_number)), None)
         require(job and (role, phase) in FORMATS, "This handoff is not pending")
         obstacle = phase == "plan" and isinstance(response, dict) and "obstacle" in response
-        validate("plan_obstacle" if obstacle else job["output_schema"], response)
+        schema = "parent_selection_fields" if legacy_selection else job["output_schema"]
+        validate("plan_obstacle" if obstacle else schema, response)
         n = state["nodes"].get(node)
         if obstacle:
             require(set(response["evidence_node_ids"]) <= state["nodes"].keys(), "Unknown obstacle evidence")
@@ -529,14 +528,18 @@ def apply_response(campaign, role, phase, node, round_number, response, *, conte
             n["failure"] = response["explanation"]
         elif role == "idea":
             _idea(campaign, state, node, response)
-        elif role == "search_policy":
-            _select(state, round_number, response)
+        elif role == "searcher":
+            _select(state, round_number, response, legacy=legacy_selection)
         elif phase == "plan":
+            if role == "improve" and "intervention_direction" not in n:
+                # Carry a previously pinned Improve scope through plan and apply.
+                ticket = issued.get("ticket", {})
+                n.update({k: ticket[k] for k in ("intervention_direction", "ablation_basis") if k in ticket})
             _plan(campaign, state, n, role, response)
         elif phase == "apply":
             _implement(campaign, state, n, job, response)
         elif role == "analyze":
-            _analyze(campaign, state, n, response, context)
+            _analyze(campaign, state, n, response, issued.get("context"))
         else:
             _curate(state, round_number, response)
         responses[key] = response

@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from src.evaluator.evaluation_contract import (
-    BENCHMARK_OBJECTIVES, STANDARD_BENCHMARK_SUITE, validate_candidate_evaluation_payload,
+    STANDARD_BENCHMARK_SUITE, validate_candidate_evaluation_payload,
 )
 from src.evaluator.prepare import GUACAMOL_TRAIN_MD5, file_digest, outputs_are_current
 from src.workflow import Campaign, WorkflowError, file_lock, write_json
@@ -43,18 +43,6 @@ def parser():
     check = commands.add_parser("check-analysis", help="check an Analyze response before publishing it")
     check.add_argument("--ref", required=True)
     check.add_argument("input", type=Path)
-    for name, help_text in (
-        ("ideas", "register the root designs for all lineages"),
-        ("select", "select the Parent and register sibling questions for a round"),
-        ("intent", "register one Child's hypothesis and predicted decision"),
-        ("analyze", "interpret the measured mechanism against its Parent"),
-        ("curate", "close a round with evidence and the next test"),
-    ):
-        command = commands.add_parser(name, help=help_text)
-        command.add_argument("input", type=Path, help="role response as a JSON object")
-    submit = commands.add_parser("submit", help="freeze one optimizer for evaluation")
-    submit.add_argument("node")
-    submit.add_argument("--source", type=Path, help="defaults to work/NODE/optimize.py in the campaign")
     evaluate = commands.add_parser("evaluate", help="run outstanding seeds and record the results")
     evaluate.add_argument("node")
     mode = evaluate.add_mutually_exclusive_group()
@@ -104,23 +92,10 @@ def main(argv=None):
         if args.command == "init":
             settings = json.loads(args.settings.read_text(encoding="utf-8-sig"))
             campaign.init(settings)
-        elif args.command == "submit":
-            if campaign.read().get("agent_workflow"):
-                raise WorkflowError("Use the apply phase and its implementation receipt to submit this source.")
-            campaign.submit(args.node, args.source or directory / "work" / args.node / "optimize.py")
         elif args.command == "nominate":
             campaign.nominate(args.node)
         elif args.command == "evaluate":
             return evaluate(campaign, directory, args)
-        elif args.command != "status":
-            if campaign.read().get("agent_workflow"):
-                raise WorkflowError("Use advance to bind the response from the original role.")
-            actions = {"ideas": campaign.ideas, "select": campaign.select, "intent": campaign.intent,
-                       "analyze": campaign.analyze, "curate": campaign.curate}
-            response = json.loads(args.input.read_text(encoding="utf-8-sig"))
-            if not isinstance(response, dict):
-                raise WorkflowError("a role response must be a JSON object")
-            actions[args.command](**response)
         print_json(campaign.status())
         return 0
     except (WorkflowError, OSError, TypeError, ValueError) as exc:
@@ -180,9 +155,22 @@ def dispatch(campaign, task):
     if "intervention_direction" in task:
         identity["intervention_direction"] = task["intervention_direction"]
     uid = role + "-" + request_hash(identity)
-    response = directory / "work" / "responses" / (uid + ".json")
     requests = directory / "requests"
     existing = next(requests.glob(uid + "-*.json"), None)
+    if existing is None:
+        # Recover outstanding pre-rename tickets at their original response path.
+        previous = []
+        if role == "searcher":
+            previous.append({**identity, "role": "search_policy"})
+        elif role == "improve" and "intervention_direction" not in task:
+            previous.extend({**identity, "intervention_direction": d} for d in ("remove", "validate"))
+        for old in previous:
+            old_uid = old["role"] + "-" + request_hash(old)
+            existing = next(requests.glob(old_uid + "-*.json"), None)
+            if existing:
+                uid = old_uid
+                break
+    response = directory / "work" / "responses" / (uid + ".json")
     if existing is None:
         request = build_request(campaign, role, task["phase"], task.get("node"),
                                 task["round_number"], directory.name)
@@ -208,7 +196,7 @@ def dispatch(campaign, task):
         spec["parent_node_id"] = request["ticket"]["parent_node_id"]
     if role == "analyze":
         spec["validate_command"] = shell_command([*cli, "check-analysis", "--ref", ref, "PATH_TO_DRAFT_JSON"])
-    if role == "search_policy":
+    if role == "searcher":
         spec["mode"] = task["phase"]
     if role == "idea" or role in authors:
         # Pending requests keep the profile name they were issued with.
@@ -222,8 +210,7 @@ def dispatch(campaign, task):
 
 def advance(campaign):
     """Apply ready responses, preserving each original JSON, until new work is required."""
-    from src.agent_outputs import apply_response, enable_agents, next_roles
-    enable_agents(campaign)
+    from src.agent_outputs import apply_response, next_roles
     performed = []
     directory = campaign.directory
     (directory / "work" / "responses").mkdir(parents=True, exist_ok=True)
@@ -248,9 +235,9 @@ def advance(campaign):
                 if response.is_file():
                     try:
                         payload = json.loads(response.read_text(encoding="utf-8-sig"))
-                        context = (task_input(directory, item["task_spec"]["ref"], ["/context"])["/context"]
-                                   if role == "analyze" else None)
-                        apply_response(campaign, role, phase, node, task["round_number"], payload, context=context)
+                        issued = _pinned_request(directory, item["task_spec"]["ref"])
+                        apply_response(campaign, role, phase, node, task["round_number"], payload,
+                                       issued_request=issued)
                     except (WorkflowError, ValueError) as exc:
                         item["rejection"] = str(exc)
                     else:
@@ -316,21 +303,6 @@ def check_environment(directory, python, data):
             write_json(path, runtime)
 
 
-def publish_evidence(result_dir, evidence_dir):
-    """Give Analyze each search task's decisions, feedback and diagnostic log under its anonymous label."""
-    for offset, task in enumerate(BENCHMARK_OBJECTIVES):
-        destination = evidence_dir / f"objective-{chr(65 + offset)}"
-        destination.mkdir(parents=True, exist_ok=True)
-        for name in ("decisions", "trajectories"):
-            shutil.copyfile(result_dir / name / f"{task}.jsonl", destination / f"{name}.jsonl")
-        log = result_dir / "logs" / f"{task}.log"
-        if log.is_file():
-            content = log.read_text(encoding="utf-8", errors="replace")
-            for index, slug in enumerate(BENCHMARK_OBJECTIVES):
-                content = content.replace(slug, f"objective-{chr(65 + index)}")
-            (destination / "optimizer.log").write_text(content, encoding="utf-8")
-
-
 def run_seed(source, digest, python, data, output, seed, settings, smoke):
     """Publish a complete result directory once. Interrupted and retryable runs retain their logs."""
     if not output.exists():
@@ -377,12 +349,11 @@ def evaluate(campaign, directory, args):
     settings = state["settings"]
     if args.node not in state["nodes"]:
         raise WorkflowError(f"Unknown node: {args.node}")
-    if state.get("agent_workflow"):
-        node = state["nodes"][args.node]
-        if not node.get("code_hash"):
-            raise WorkflowError("Bind the implementation receipt before evaluating the optimizer")
-        if not args.smoke and not node.get("smoke_passed"):
-            raise WorkflowError("Complete smoke with this frozen optimizer before the seed panel")
+    node = state["nodes"][args.node]
+    if not node.get("code_hash"):
+        raise WorkflowError("Bind the implementation receipt before evaluating the optimizer")
+    if not args.smoke and not node.get("smoke_passed"):
+        raise WorkflowError("Complete smoke with this frozen optimizer before the seed panel")
     data = args.data_dir.absolute()
     default_python = ROOT / ".optimizer-venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     if args.smoke and not default_python.is_file():
@@ -410,21 +381,8 @@ def evaluate(campaign, directory, args):
             command.append("--confirm")
         return subprocess.run(command, cwd=ROOT).returncode
     with file_lock(directory / "private" / f"{args.node}.lock", blocking=False):
-        if args.smoke:
-            node = state["nodes"].get(args.node, {})
-            if "hypothesis" not in node or state["confirmation"]:
-                raise WorkflowError("Smoke needs an open research node with a registered design or intent")
-            if "code_hash" in node:
-                panel = campaign.evaluation(args.node)
-            else:
-                source = directory / "work" / args.node / "optimize.py"
-                panel = {"source": source, "code_hash": file_digest(source, "sha256"),
-                         "seeds": settings["search_seeds"], "completed": []}
-        else:
-            panel = campaign.evaluation(args.node, confirmation=args.confirm)
-        seeds = [s for s in panel["seeds"] if s not in panel["completed"]]
-        if args.smoke:
-            seeds = panel["seeds"][:1]
+        panel = campaign.evaluation(args.node, confirmation=args.confirm)
+        seeds = panel["seeds"][:1] if args.smoke else [s for s in panel["seeds"] if s not in panel["completed"]]
         if not seeds:
             print("This panel is complete.")
             return 0
@@ -445,24 +403,34 @@ def evaluate(campaign, directory, args):
                 output = node_dir / "search" / f"seed-{seed}"
             summary = run_seed(panel["source"], panel["code_hash"], python, data, output,
                                seed, settings, args.smoke)
-            if summary["status"] == "ok" and not (args.smoke or args.confirm or state.get("agent_workflow")):
-                publish_evidence(output, node_dir / "evidence" / f"seed-{seed}")
-            return seed, summary, output
+            return summary, output
 
-        # Each child has one GPU. Its seeds can share that allocation.
+        # Join the whole panel before Analyze or Debug can freeze its evidence.
         with ThreadPoolExecutor(max_workers=min(len(seeds), settings["slot_seed_concurrency"])) as workers:
-            for seed, summary, output in workers.map(one_seed, seeds):
-                print(f"{args.node} {summary['status']} ({summary['total_oracle_evaluations']} calls) {output}")
-                if summary["status"] != "ok":
-                    if state.get("agent_workflow") or not args.smoke:
-                        campaign.fail(args.node, "Optimizer failed the evaluation protocol",
-                                      confirmation=args.confirm, evidence_dir=output)
-                    return 2
-                if args.smoke and state.get("agent_workflow"):
-                    campaign.pass_smoke(args.node, panel["code_hash"])
-                if not args.smoke:
-                    scores = [task["final_top1"] for task in summary["tasks"]]
-                    campaign.record(args.node, seed, panel["code_hash"], scores, confirmation=args.confirm)
+            jobs = {seed: workers.submit(one_seed, seed) for seed in seeds}
+        failed = []
+        retry = []
+        for seed, job in jobs.items():
+            try:
+                summary, output = job.result()
+            except (OSError, ValueError) as exc:
+                retry.append(str(exc))
+                continue
+            print(f"{args.node} {summary['status']} ({summary['total_oracle_evaluations']} calls) {output}")
+            if summary["status"] != "ok":
+                failed.append(output)
+            elif args.smoke:
+                campaign.pass_smoke(args.node, panel["code_hash"])
+            else:
+                scores = [task["final_top1"] for task in summary["tasks"]]
+                campaign.record(args.node, seed, panel["code_hash"], scores, confirmation=args.confirm)
+        # Retry unfinished infrastructure work first. Settled results are reused on retry.
+        if retry:
+            raise WorkflowError("\n".join(retry))
+        if failed:
+            campaign.fail(args.node, "Optimizer failed the evaluation protocol",
+                          confirmation=args.confirm, evidence_dir=failed[0])
+            return 2
     return 0
 
 

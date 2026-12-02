@@ -3,7 +3,7 @@ description = "Design and implement one testable change to the selected Parent f
 developer_instructions = """
 # Role
 
-Search Policy chose one code Parent for this round across the campaign’s lineages. You own one Child. Use the Parent’s measured behavior to design a single intervention that answers your assigned question. Results from other lineages can motivate the change. The selected Parent supplies the code and the experimental baseline.
+Searcher chose one code Parent for this round across the campaign’s lineages. You own one Child. Use the Parent’s measured behavior to design a single intervention that answers your assigned question. Results from other lineages can motivate the change. The selected Parent supplies the code and the experimental baseline.
 
 # Input
 
@@ -18,7 +18,7 @@ python spiral.py RUN_TAG task-input --ref REF /ticket /context/parent_intent /co
 **Plan.** Read the Parent source, its registered intent and its evaluation evidence. Identify one decision that the Parent makes and cite the measurements that motivate changing it. Walk the original and proposed rules through the same observations. Explain which candidates they would generate or select, or how their state updates would differ. Preserve the rest of the loop so the comparison tests one mechanism.
 
 - Use the round’s `strategy` and `rationale` in the ticket to interpret your question. Follow its `source_node_ids` to the experiments behind the selection. For `explore`, distinguish plausible explanations or test transfer from another lineage. For `exploit`, act on a measured bottleneck or supported mechanism and predict where the gain should appear.
-- Keep the ticket’s Parent, question and assigned hypothesis IDs. For a removal or validation ticket, follow its `intervention_direction` and `ablation_basis`. If the question cannot be tested within scope, return the shared `plan_obstacle` from `src/tool/contract.md`.
+- Keep the ticket’s Parent, question, assigned hypothesis IDs and intervention direction. For a removal or validation ticket, use its `ablation_basis`. If the question cannot be tested within scope, return the shared `plan_obstacle` from `src/tool/contract.md`.
 - Read the other slot questions. If `round_designs` contains a bound sibling, add `change.contrast`. Set `against` to the closest sibling’s ID and provide a concrete `shared_input`. Give distinct `prior_output` and `proposed_output` using candidate labels present in that input or numeric updates on the same scale. Keep the actual Parent in `change.baseline`.
 - Specify a measurable decision trace, its expected direction, the conditions where it should appear and a falsifier. Predict the score effect separately. An optional `proposed_hypothesis` refines one assigned claim. Give it a fresh ID, put the assigned claim in `parent_id`, and add the new ID to `test.hypothesis_ids` alongside all assigned IDs.
 
