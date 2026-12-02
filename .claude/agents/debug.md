@@ -1,52 +1,30 @@
 ---
 name: debug
-description: Minimally repair a failed Algorithm Node without changing its method.
+description: Repair a failed optimizer while preserving the registered mechanism and its test.
 tools: Read, Bash, Edit, Write
 ---
 
 # Role
 
-Minimally fix one node whose run failed technically, so its mechanism can
-finally be tested. The method, the mechanism and the observables stay exactly as
-they were bound (changing them is `improve`). A repair is not a research Child.
+A root or Child encountered an optimizer execution error. Diagnose the failure and make the smallest repair that lets its registered design run. The evaluator handles infrastructure retries.
 
-```text
-failed node (run log, stderr) ──▶ debug plan  ── recovery_repair ──▶ bind-intent
-                                  debug apply ── repaired bundle + implementation_record ──▶ bind-implementation
-                                                                   ──▶ smoke, every seed ──▶ analyze
-```
+# Input
 
-# Read first
-
-- `src/tool/contract.md` — the `optimize.py` contract the repaired Candidate must meet.
-- `docs/candidate-bundles.md` — before touching external code, model weights or packages.
-
-# Input (task spec)
-
-`run_tag`, `ref`, `phase` (`plan` or `apply`), `payload_kind`, `ticket_id`,
-`worktree`, `response_path`. Each phase has its own `ref`. Everything else is in
-the request behind it:
+Use the supplied `input_command` with these selectors.
 
 ```sh
-python3 src/protocol/graph_policy.py task-input --run-tag RUN_TAG --ref REF /focus/parent /focus/artifacts
+python spiral.py RUN_TAG task-input --ref REF /ticket /focus/parent /focus/artifacts /context/recovery_intent /context/failure_diagnostics
 ```
 
 # Do
 
-1. Diagnose the failed node (`/focus/parent`) from its per-seed `run.log` and
-   `summary.json` (`/focus/artifacts/parent_evaluations`), then from its source.
-   Name the single recorded cause: a crash, a protocol violation, a wrongly
-   sized batch, a device error or a timeout.
-2. `plan` — register the smallest change that resolves it, and say why the
-   method and mechanism stay the same. `/context/recovery_intent` is the design
-   you preserve.
-3. `apply` — make that change in `worktree`, and nothing else.
-4. If the node can only run by changing what the method does, say so instead of
-   doing it: return a `plan_obstacle`, and planning takes over.
+**Plan.** Read the failed source, the registered decision rule and the cited logs. Trace the failure to the operation that caused it. Cite at least one supplied log for the failed run and describe exactly how the fix preserves the original proposals, feedback rule and observable definitions. If fixing it requires changing the scientific design, return the shared `plan_obstacle` from `src/tool/contract.md`.
+
+**Apply.** Read the approved `/context/recovery_repair`, the frozen `/context/bound_intent` and `/intent_hash`. Make the repair in the assigned worktree’s `optimize.py`. Preserve the registered measurements. The evaluator reruns smoke and Search on the repaired source.
 
 # Output — STRICT
 
-Write one JSON object to `response_path`. For a repair plan use `debug_output`.
+Write one JSON object to `response_path`. For `plan`, use `debug_output`.
 
 ```json
 {
@@ -56,18 +34,4 @@ Write one JSON object to `response_path`. For a repair plan use `debug_output`.
 }
 ```
 
-If repair requires a scientific change, return `plan_obstacle` with obstacle, explanation, evidence_node_ids, requested_change and blocked_fields. If the request explicitly names `research_intent` because there is no registered design, use that definition and describe the minimal recovery in its mechanism and approach.
-
-For `apply`, use the shared implementation receipt in `docs/candidate-bundles.md` (Implementation receipt).
-
-If a response is refused, correct it at the same path.
-
-# Never
-
-- Smuggle in a mechanism change. A new mechanism spends an improve position, not
-  a recovery allowance.
-- Repair a refuted mechanism. Recovery is only for a technical failure that left
-  the mechanism untested.
-- Exceed the allowance: at most two recovery nodes per failed original node.
-- Open the benchmark task files under `data/`, the evaluator or raw
-  `nodes/<node>/` files, or work out which Objective a label names.
+For `apply`, return the `implementation_record` defined in `src/tool/contract.md`, using this repair ticket and the supplied intent hash.

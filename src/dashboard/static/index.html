@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="Read-only live observatory for HACO molecular-design campaigns."
+      content="Browse optimizer lineages, experiments and findings from SPIRAL campaigns."
     />
-    <title>HACO Molecular Observatory</title>
+    <title>SPIRAL Research Record</title>
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%23080b0b' stroke='%23b8ef5b' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2369d7d0'/%3E%3C/svg%3E"
@@ -23,7 +23,7 @@
       <header class="masthead">
         <div class="identity">
           <span id="masthead-eyebrow" class="eyebrow">Molecular design / research telemetry</span>
-          <h1 id="masthead-title">HACO <span>Molecular Observatory</span></h1>
+          <h1 id="masthead-title">SPIRAL <span>Research Record</span></h1>
         </div>
         <div class="live-controls">
           <label class="run-picker">
@@ -56,11 +56,6 @@
           <strong id="metric-nodes">0</strong>
           <small id="metric-running">0 currently running</small>
         </article>
-        <article class="metric metric-ops">
-          <span class="metric-label">Execution leases</span>
-          <strong id="metric-leases">0</strong>
-          <small id="metric-capacity">0 total capacity</small>
-        </article>
         <article class="metric metric-alert metric-ops">
           <span class="metric-label">Integrity findings</span>
           <strong id="metric-issues">0</strong>
@@ -73,7 +68,7 @@
           <div class="panel-heading">
             <div>
               <span class="section-index">01</span>
-              <h2>Discovery tree</h2>
+              <h2>Code lineages</h2>
             </div>
             <div class="tree-toolbar">
               <div class="node-search" role="search">
@@ -137,8 +132,7 @@
             </svg>
             <div id="tree-empty" class="empty-state">
               <span class="empty-orbit" aria-hidden="true"></span>
-              <strong>Waiting for a research DAG</strong>
-              <p>The graph will appear when candidate branches are available.</p>
+              <strong>Waiting for the first optimizer</strong>
             </div>
             <div id="tree-tooltip" class="tree-tooltip" role="tooltip"></div>
             <div class="tree-help">Drag to pan · wheel to zoom · click to inspect · double-click to fold</div>
@@ -268,22 +262,23 @@
               <summary>Run log tail</summary>
               <pre id="candidate-log">Select a finalized node to load logs.</pre>
             </details>
+            <details id="optimizer-source" class="log-section" hidden>
+              <summary>Evaluated optimize.py</summary>
+              <pre></pre>
+            </details>
           </div>
         </aside>
       </section>
 
+      <section id="research-record" class="panel" hidden>
+        <div class="panel-heading"><h2 id="research-question">Shared research record</h2></div>
+        <div class="record-columns">
+          <div><h3>Experiment rounds</h3><div id="research-rounds"></div></div>
+          <div><h3>Hypotheses and evidence</h3><div id="research-claims"></div></div>
+        </div>
+        <p id="confirmation-result" hidden></p>
+      </section>
       <section class="lower-grid section-ops">
-        <article class="panel slots-panel">
-          <div class="panel-heading">
-            <div>
-              <span class="section-index">03</span>
-              <h2>Build slots & resource pools</h2>
-            </div>
-          </div>
-          <div id="resource-pools" class="resource-pools"></div>
-          <div id="slot-grid" class="slot-grid"></div>
-        </article>
-
         <article class="panel findings-panel">
           <div class="panel-heading">
             <div>
@@ -307,7 +302,7 @@
       </section>
 
       <footer>
-        <span id="footer-role">Read-only observability plane</span>
+        <span id="footer-role">SPIRAL</span>
         <span id="repo-path">Repository not connected</span>
       </footer>
     </main>

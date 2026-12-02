@@ -3,20 +3,17 @@
 from __future__ import annotations
 
 import argparse
-import dataclasses
 import hashlib
 import json
 import math
 import os
-import platform
 import sys
+import tempfile
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Any, Sequence
 
-import numpy as np
-import poli
-from rdkit import Chem
 
 # Run as a script, this file sees only its own directory; the evaluator modules
 # are imported as the ``src.evaluator`` package from the repository root.
@@ -24,35 +21,13 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from src.evaluator.candidate_execution import (  # noqa: E402
-    CandidateExecutionError,
-    CandidatePolicyViolation,
-    CandidateProgram,
-    LocalSubprocessAdapter,
-    ObjectiveSessionRequest,
-    PrepareRequest,
-    preparation_plan,
-    validate_candidate_program,
-)
-from src.evaluator.prepared_artifact import (
-    PreparedArtifact,
-    PreparedArtifactError,
-    PreparedArtifactPolicyViolation,
-    PreparedArtifactSpec,
-    PreparedArtifactStore,
-    controlled_record,
-)
+from src.evaluator.optimizer_process import Optimizer, OptimizerError, check_interpreter, copy_optimizer
 from src.evaluator.evaluation_contract import (
     CandidateEvaluationResult,
     ObjectiveResult,
-    suite_objectives,
+    STANDARD_BENCHMARK_SUITE,
+    BENCHMARK_OBJECTIVES,
 )
-
-
-
-
-class CandidateError(RuntimeError):
-    """The optimizer crashed, stalled, or violated the JSONL protocol."""
 
 
 class OracleError(RuntimeError):
@@ -71,10 +46,11 @@ def write_json(path: Path, payload: Any) -> None:
 
 def load_config(path: Path) -> dict[str, Any]:
     config = json.loads(path.read_text(encoding="utf-8"))
+    if config["suite"] != STANDARD_BENCHMARK_SUITE:
+        raise ValueError("search and confirmation both use the five benchmark tasks")
     slugs = tuple(task["slug"] for task in config["tasks"])
-    expected = suite_objectives(config["suite"])
-    if slugs != expected:
-        raise ValueError(f"suite {config['suite']!r} tasks must be exactly {expected}")
+    if slugs != BENCHMARK_OBJECTIVES:
+        raise ValueError(f"suite {config['suite']!r} tasks must be exactly {BENCHMARK_OBJECTIVES}")
     if int(config["initial_evaluations"]) != 10:
         raise ValueError("the benchmark requires exactly 10 initial molecules")
     if int(config["suggestion_batch_size"]) < 1:
@@ -83,6 +59,8 @@ def load_config(path: Path) -> dict[str, Any]:
 
 
 def canonicalize(smiles: str) -> str | None:
+    from rdkit import Chem
+
     molecule = Chem.MolFromSmiles(smiles)
     if molecule is None:
         return None
@@ -92,6 +70,8 @@ def canonicalize(smiles: str) -> str | None:
 def create_oracle(task: str, seed: int, budget: int):
     """Use POLI's public unified factory; no task-specific wrapper is needed."""
     try:
+        import poli
+
         problem = poli.create(
             task,
             seed=seed,
@@ -114,6 +94,8 @@ def score_smiles(oracle, task: str, smiles: Sequence[str], backend: str) -> list
             values.append(int.from_bytes(raw[:8], "big") / float(2**64 - 1))
         return values
     try:
+        import numpy as np
+
         values = np.asarray(oracle(np.asarray(smiles, dtype=str)), dtype=float).reshape(-1)
     except Exception as exc:
         raise OracleError(f"POLI task {task} failed: {exc}") from exc
@@ -125,199 +107,107 @@ def score_smiles(oracle, task: str, smiles: Sequence[str], backend: str) -> list
     return scores
 
 
-def evaluate_task(
-    task: str,
-    seed: int,
-    budget: int,
-    initial_smiles: Sequence[str],
-    execution: LocalSubprocessAdapter,
-    program: CandidateProgram,
-    artifact_dir: Path,
-    corpus: Path,
-    output_dir: Path,
-    device: str,
-    backend: str,
-    config: dict[str, Any],
-) -> ObjectiveResult:
-    started = time.monotonic()
-    trajectory_path = output_dir / "trajectories" / f"{task}.jsonl"
-    stderr_path = output_dir / "logs" / f"{task}.log"
-    trajectory_path.parent.mkdir(parents=True, exist_ok=True)
-    stderr_path.parent.mkdir(parents=True, exist_ok=True)
+def select_batch(message, batch_size, seen, remaining):
+    """Return billable canonical molecules and the reason for every rejected proposal."""
+    if message.get("type") != "suggest":
+        raise OptimizerError("expected a suggest message")
+    suggestions = message.get("smiles")
+    if not isinstance(suggestions, list) or len(suggestions) != batch_size:
+        raise OptimizerError(f"suggest.smiles must contain exactly {batch_size} entries")
+    accepted = {}
+    rejected = []
+    for raw in suggestions:
+        if not isinstance(raw, str):
+            raise OptimizerError("every suggestion must be a SMILES string")
+        canonical = canonicalize(raw)
+        if canonical is None:
+            reason = "invalid"
+        elif canonical in seen or canonical in accepted:
+            reason = "duplicate"
+        elif len(accepted) >= remaining:
+            reason = "budget_full"
+        else:
+            accepted[canonical] = raw
+            continue
+        rejected.append({"smiles": raw, "reason": reason})
+    return accepted, rejected
 
-    canonical_initial = [canonicalize(smiles) for smiles in initial_smiles]
-    if any(smiles is None for smiles in canonical_initial):
-        raise ValueError("initial_smiles.json contains an invalid SMILES")
-    canonical_initial = [str(smiles) for smiles in canonical_initial]
-    if len(set(canonical_initial)) != len(canonical_initial):
-        raise ValueError("initial_smiles.json contains duplicates")
+
+def evaluate_task(task, seed, budget, initial_smiles, optimizer: Optimizer, artifact_dir,
+                  corpus, output_dir: Path, device, backend, config) -> ObjectiveResult:
+    """Run one anonymous optimizer process and retain its decisions and billed scores."""
+    started = time.monotonic()
+    deadline = started + config["task_timeout_seconds"]
+    trajectory_path = output_dir / "trajectories" / f"{task}.jsonl"
+    trace_path = output_dir / "decisions" / f"{task}.jsonl"
+    stderr_path = output_dir / "logs" / f"{task}.log"
+    for path in (trajectory_path, trace_path, stderr_path):
+        path.parent.mkdir(exist_ok=True, parents=True)
 
     oracle = None if backend == "fake" else create_oracle(task, seed, budget)
-    oracle_seconds = time.monotonic()
-    initial_scores = score_smiles(oracle, task, canonical_initial, backend)
-    oracle_seconds = time.monotonic() - oracle_seconds
+    before_oracle = time.monotonic()
+    initial_scores = score_smiles(oracle, task, initial_smiles, backend)
+    oracle_seconds = time.monotonic() - before_oracle
+    seen = dict(zip(initial_smiles, initial_scores))
+    initial_best = best = max(initial_scores)
+    best_curve = [best] * len(seen)  # The optimizer receives all ten starting observations together.
+    attempts = Counter()
+    batch_size = config["suggestion_batch_size"]
 
-    seen = dict(zip(canonical_initial, initial_scores))
-    best = max(initial_scores)
-    initial_best = best
-    best_curve: list[float] = []
-    with trajectory_path.open("w", encoding="utf-8") as trajectory:
-        for smiles, score in zip(canonical_initial, initial_scores):
-            best = max(best, score)
-            best_curve.append(best)
-            trajectory.write(
-                json.dumps(
-                    {
-                        "evaluation": len(best_curve),
-                        "source": "initial",
-                        "smiles": smiles,
-                        "score": score,
-                        "best_so_far": best,
-                    },
-                    separators=(",", ":"),
-                )
-                + "\n"
-            )
+    with (trajectory_path.open("w", encoding="utf-8") as trajectory,
+          trace_path.open("w", encoding="utf-8") as trace):
+        observations = []
+        for index, (smiles, score) in enumerate(seen.items(), start=1):
+            observation = {"smiles": smiles, "score": score}
+            observations.append(observation)
+            row = {**observation, "evaluation": index, "source": "initial", "best_so_far": best}
+            trajectory.write(json.dumps(row) + "\n")
+        trajectory.flush()
 
-        attempts = 0
-        accepted_attempts = 0
-        invalid_attempts = 0
-        duplicate_attempts = 0
-        budget_full_attempts = 0
-        deadline = started + float(config["task_timeout_seconds"])
-        request = ObjectiveSessionRequest(
-            objective=task,
-            program=program,
-            corpus=corpus,
-            artifact_dir=artifact_dir,
-            stderr_path=stderr_path,
-            device=device,
-        )
-        with execution.start_objective(request) as session:
-            session.send(
-                {
-                    "type": "init",
-                    "protocol_version": 1,
-                    "suggestion_batch_size": int(config["suggestion_batch_size"]),
-                    "seed": seed,
-                    "initial_observations": [
-                        {"smiles": smiles, "score": score}
-                        for smiles, score in zip(canonical_initial, initial_scores)
-                    ],
-                    "budget_remaining": budget - len(seen),
-                    "corpus_path": str(session.corpus_path),
-                    "artifact_dir": str(session.artifact_dir),
-                    "device": session.public_device,
-                },
-            )
-
+        with optimizer.objective(artifact_dir, device, stderr_path, deadline) as session:
+            session.send({
+                "type": "init", "protocol_version": 1, "seed": seed,
+                "suggestion_batch_size": batch_size, "initial_observations": observations,
+                "budget_remaining": budget - len(seen), "corpus_path": str(corpus),
+                "artifact_dir": str(artifact_dir), "device": device,
+            })
             while len(seen) < budget:
                 message = session.receive(deadline)
-                if message.get("type") != "suggest":
-                    raise CandidateError("expected a suggest message")
-                suggestions = message.get("smiles")
-                if not isinstance(suggestions, list):
-                    raise CandidateError("suggest.smiles must be a list")
-                expected_batch_size = int(config["suggestion_batch_size"])
-                if len(suggestions) != expected_batch_size:
-                    raise CandidateError(
-                        f"suggest.smiles must contain exactly {expected_batch_size} entries"
-                    )
-                if not all(isinstance(item, str) for item in suggestions):
-                    raise CandidateError("every suggestion must be a SMILES string")
-
-                accepted_raw: list[str] = []
-                accepted_canonical: list[str] = []
-                rejected: list[dict[str, str]] = []
-                batch_seen: set[str] = set()
-                remaining = budget - len(seen)
-                for raw in suggestions:
-                    attempts += 1
-                    if attempts > int(config["proposal_limit"]):
-                        raise CandidateError("proposal limit exceeded")
-                    canonical = canonicalize(raw)
-                    if canonical is None:
-                        invalid_attempts += 1
-                        rejected.append({"smiles": raw, "reason": "invalid"})
-                    elif canonical in seen or canonical in batch_seen:
-                        duplicate_attempts += 1
-                        rejected.append({"smiles": raw, "reason": "duplicate"})
-                    elif len(accepted_canonical) >= remaining:
-                        budget_full_attempts += 1
-                        rejected.append({"smiles": raw, "reason": "budget_full"})
-                    else:
-                        accepted_attempts += 1
-                        accepted_raw.append(raw)
-                        accepted_canonical.append(canonical)
-                        batch_seen.add(canonical)
-
-                new_scores: list[float] = []
-                if accepted_canonical:
-                    before_oracle = time.monotonic()
-                    new_scores = score_smiles(
-                        oracle, task, accepted_canonical, backend
-                    )
-                    oracle_seconds += time.monotonic() - before_oracle
-
+                if sum(attempts.values()) + batch_size > config["proposal_limit"]:
+                    raise OptimizerError("proposal limit exceeded")
+                batch, rejected = select_batch(message, batch_size, seen, budget - len(seen))
+                attempts.update(item["reason"] for item in rejected)
                 accepted = []
-                for raw, canonical, score in zip(
-                    accepted_raw, accepted_canonical, new_scores
-                ):
-                    seen[canonical] = score
-                    best = max(best, score)
-                    best_curve.append(best)
-                    accepted.append(
-                        {"smiles": raw, "canonical_smiles": canonical, "score": score}
-                    )
-                    trajectory.write(
-                        json.dumps(
-                            {
-                                "evaluation": len(seen),
-                                "source": "optimizer",
-                                "smiles": raw,
-                                "canonical_smiles": canonical,
-                                "score": score,
-                                "best_so_far": best,
-                            },
-                            separators=(",", ":"),
-                        )
-                        + "\n"
-                    )
-                trajectory.flush()
-                session.send(
-                    {
-                        "type": "observe",
-                        "accepted": accepted,
-                        "rejected": rejected,
-                        "evaluations_used": len(seen),
-                        "budget_remaining": budget - len(seen),
-                        "best_so_far": best,
-                    },
-                )
-
-            session.send(
-                {
-                    "type": "stop",
-                    "reason": "budget_exhausted",
-                    "evaluations_used": budget,
-                    "final_best": best,
-                },
-            )
-            session.finish_after_stop(float(config["stop_grace_seconds"]))
+                if batch:
+                    before_oracle = time.monotonic()
+                    scores = score_smiles(oracle, task, list(batch), backend)
+                    oracle_seconds += time.monotonic() - before_oracle
+                    for (canonical, raw), score in zip(batch.items(), scores):
+                        seen[canonical] = score
+                        best = max(score, best)
+                        best_curve.append(best)
+                        entry = {"smiles": raw, "canonical_smiles": canonical, "score": score}
+                        accepted.append(entry)
+                        row = {**entry, "evaluation": len(seen), "source": "optimizer", "best_so_far": best}
+                        trajectory.write(json.dumps(row) + "\n")
+                    trajectory.flush()
+                    attempts["accepted"] += len(accepted)
+                feedback = {"type": "observe", "accepted": accepted, "rejected": rejected,
+                            "evaluations_used": len(seen), "budget_remaining": budget - len(seen),
+                            "best_so_far": best}
+                trace.write(json.dumps({"suggestion": message, "feedback": feedback}) + "\n")
+                trace.flush()
+                session.send(feedback)
+            session.send({"type": "stop", "reason": "budget_exhausted",
+                          "evaluations_used": budget, "final_best": best})
+            session.finish_after_stop(config["stop_grace_seconds"])
 
     return ObjectiveResult.success(
-        task=task,
-        seed=seed,
-        oracle_calls=len(seen),
-        initial_top1=initial_best,
-        final_top1=best,
-        auc=sum(best_curve) / len(best_curve),
-        accepted_attempts=accepted_attempts,
-        invalid_attempts=invalid_attempts,
-        duplicate_attempts=duplicate_attempts,
-        budget_full_attempts=budget_full_attempts,
-        oracle_seconds=oracle_seconds,
-        wall_seconds=time.monotonic() - started,
+        task=task, seed=seed, oracle_calls=len(seen), initial_top1=initial_best,
+        final_top1=best, auc=sum(best_curve) / len(best_curve),
+        accepted_attempts=attempts["accepted"], invalid_attempts=attempts["invalid"],
+        duplicate_attempts=attempts["duplicate"], budget_full_attempts=attempts["budget_full"],
+        oracle_seconds=oracle_seconds, wall_seconds=time.monotonic() - started,
         trajectory=trajectory_path.relative_to(output_dir).as_posix(),
     )
 
@@ -329,9 +219,11 @@ def safe_evaluate_task(**kwargs) -> ObjectiveResult:
     status = ""
     error_kind = ""
     error = ""
+    trajectory = kwargs["output_dir"] / "trajectories" / f"{task}.jsonl"
+    trajectory.unlink(missing_ok=True)
     try:
         result = evaluate_task(**kwargs)
-    except (CandidateError, CandidateExecutionError) as exc:
+    except OptimizerError as exc:
         status = "buggy"
         error_kind = "candidate"
         error = str(exc) or type(exc).__name__
@@ -339,7 +231,6 @@ def safe_evaluate_task(**kwargs) -> ObjectiveResult:
         status = "retryable"
         error_kind = "infrastructure"
         error = str(exc) or type(exc).__name__
-    trajectory = kwargs["output_dir"] / "trajectories" / f"{task}.jsonl"
     if status:
         oracle_calls = (
             sum(1 for line in trajectory.read_text(encoding="utf-8").splitlines() if line)
@@ -365,7 +256,7 @@ def safe_evaluate_task(**kwargs) -> ObjectiveResult:
 def run_tasks(common: dict[str, Any], device: str) -> list[ObjectiveResult]:
     """Run the suite's Objectives serially on the node's explicitly selected device."""
     results = []
-    for task in suite_objectives(common["config"]["suite"]):
+    for task in BENCHMARK_OBJECTIVES:
         result = safe_evaluate_task(**common, task=task, device=device)
         results.append(result)
         if result.status == "retryable":
@@ -373,292 +264,82 @@ def run_tasks(common: dict[str, Any], device: str) -> list[ObjectiveResult]:
     return results
 
 
-def write_preflight_failure(
-    output_dir: Path,
-    config: dict[str, Any],
-    status: str,
-    error_kind: str,
-    error: str,
-    seed: int,
-    budget: int,
-    started: float,
-) -> int:
-    summary = CandidateEvaluationResult.preflight_failure(
-        suite=config["suite"],
-        status=status,
-        error_kind=error_kind,
-        error=error,
-        seed=seed,
-        budget_per_task=budget,
-        initial_evaluations=int(config["initial_evaluations"]),
-        suggestion_batch_size=int(config["suggestion_batch_size"]),
-        wall_seconds=time.monotonic() - started,
-    )
-    write_json(output_dir / "summary.json", summary.to_dict())
-    print("---")
-    print(f"status: {status}")
-    print("task_scores: " + " ".join(f"{task}=nan" for task in suite_objectives(config["suite"])))
-    print("oracle_calls: 0")
-    print("val_score: nan")
-    print(f"seed: {seed}")
-    print(f"suggestion_batch_size: {int(config['suggestion_batch_size'])}")
-    return 2
-
-
-def main() -> int:
+def main(argv=None) -> int:
+    """Prepare the optimizer for one seed, run five independent tasks, and save their mean."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--candidate", type=Path, required=True)
-    parser.add_argument("--candidate-python", type=Path)
-    parser.add_argument(
-        "--session-root", type=Path, default=Path(".candidate-sessions")
-    )
-    parser.add_argument("--config", type=Path, default=Path("data/benchmark_tasks.json"))
-    parser.add_argument("--data-dir", type=Path, default=Path("data/guacamol"))
+    parser.add_argument("--optimizer", "--candidate", dest="optimizer", type=Path, required=True,
+                        help="Path to optimize.py.")
+    parser.add_argument("--optimizer-python", "--candidate-python", dest="optimizer_python", type=Path,
+                        help="Interpreter with optimizer libraries.")
+    parser.add_argument("--config", type=Path, default=_REPO_ROOT / "data/benchmark_tasks.json")
+    parser.add_argument("--data-dir", type=Path, default=_REPO_ROOT / "data/guacamol")
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--artifact-cache", type=Path, default=Path(".candidate-cache"))
-    parser.add_argument("--requirements-lock", type=Path)
-    parser.add_argument("--package-manifest", type=Path, action="append", default=[])
-    parser.add_argument("--asset-cache", type=Path, default=Path(".candidate-assets"))
-    parser.add_argument("--allow-external-models", action="store_true",
-                        help="Trusted Research-in-Depth profile permits registered offline model assets.")
-    parser.add_argument("--device", choices=("cpu", "cuda"), required=True)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument(
-        "--budget",
-        type=int,
-        help="Oracle budget per objective, supplied by the frozen campaign stage profile.",
-    )
-    parser.add_argument(
-        "--suggestion-batch-size",
-        type=int,
-        help=(
-            "Frozen oracle feedback batch supplied by the campaign stage profile. "
-            "The campaign owns which values are allowed; the oracle receipt proves "
-            "the run used the one it was given."
-        ),
-    )
-    parser.add_argument(
-        "--task-timeout-seconds",
-        type=int,
-        help="Per-Objective wall-clock allowance supplied by the campaign stage profile.",
-    )
-    parser.add_argument(
-        "--prepare-timeout-seconds",
-        type=int,
-        help="Prepare wall-clock allowance supplied by the campaign settings.",
-    )
-    parser.add_argument(
-        "--smoke",
-        action="store_true",
-        help=(
-            "Validate the CUDA and Candidate-to-Evaluator path with the deterministic "
-            "fake oracle and one suggestion batch per objective. The smoke budget is "
-            "always derived; a supplied --budget is ignored. Never a research score."
-        ),
-    )
-    args = parser.parse_args()
-    # The smoke run checks the Candidate-to-Evaluator path; only it uses the fake oracle.
-    args.oracle_backend = "fake" if args.smoke else "poli"
-
-    started = time.monotonic()
+    parser.add_argument("--device", choices=("cpu", "cuda"), required=True)
+    parser.add_argument("--suggestion-batch-size", type=int)
+    parser.add_argument("--task-timeout-seconds", type=int)
+    parser.add_argument("--prepare-timeout-seconds", type=int)
+    parser.add_argument("--smoke", action="store_true", help="Use a fake oracle for one feedback batch per task.")
+    args = parser.parse_args(argv)
     config = load_config(args.config)
-    for key, override in (
-        ("suggestion_batch_size", args.suggestion_batch_size),
-        ("task_timeout_seconds", args.task_timeout_seconds),
-        ("prepare_timeout_seconds", args.prepare_timeout_seconds),
-    ):
-        if override is not None:
-            config[key] = int(override)
-    suggestion_batch_size = int(config["suggestion_batch_size"])
-    if args.smoke:
-        # One feedback round past the fixed initial observations exercises init,
-        # suggest, observe, and stop. The formal budget never applies to a smoke
-        # run, even when the caller passes the stage profile's --budget.
-        args.budget = int(config["initial_evaluations"]) + suggestion_batch_size
-    budget = args.budget or int(config["evaluation_budget"])
-    if budget <= int(config["initial_evaluations"]):
-        parser.error("budget must be greater than the 10 initial evaluations")
+    for setting in ("suggestion_batch_size", "task_timeout_seconds", "prepare_timeout_seconds"):
+        value = getattr(args, setting)
+        if value is not None:
+            if value < 1:
+                parser.error(f"{setting} must be positive")
+            config[setting] = value
 
-    candidate = args.candidate.resolve()
-    candidate_python = (
-        args.candidate_python.absolute()
-        if args.candidate_python
-        else Path(sys.executable).resolve()
-    )
-    data_dir = args.data_dir.resolve()
-    output_dir = args.output_dir.resolve()
-    output_dir.mkdir(parents=True, exist_ok=True)
-    corpus = data_dir / "guacamol_v1_train.smiles"
-    manifest = data_dir / "manifest.json"
-    initial_payload = json.loads((data_dir / "initial_smiles.json").read_text())
-    initial_smiles = initial_payload["smiles"]
-
-    execution = LocalSubprocessAdapter(args.session_root.resolve())
-    if args.oracle_backend == "poli" and not execution.formal:
-        parser.error(
-            "POLI evaluation must run inside the srun step that bounds one Execution Slot"
-        )
-    program = CandidateProgram(
-        entrypoint=candidate,
-        python_executable=candidate_python,
-        asset_cache=args.asset_cache.resolve(),
-        allow_external_models=args.allow_external_models,
-    )
-    dependency_lock = (
-        args.requirements_lock.resolve() if args.requirements_lock else None
-    )
-    package_manifests = [path.resolve() for path in args.package_manifest]
-
-    def write_audit(**extra: Any) -> dict[str, Any]:
-        audit = {**execution.audit_record(), **extra}
-        write_json(output_dir / "candidate_execution.json", audit)
-        return audit
-
-    def fail(status: str, error_kind: str, exc: Exception) -> int:
-        return write_preflight_failure(output_dir, config, status, error_kind, str(exc),
-                                       args.seed, budget, started)
+    if not args.smoke:
+        if not os.environ.get("SLURM_STEP_ID", "").isdigit():
+            parser.error("formal evaluation must run inside an srun step")
+        if not args.optimizer_python:
+            parser.error("formal evaluation requires a separate --optimizer-python interpreter")
+    initial = config["initial_evaluations"]
+    batch = config["suggestion_batch_size"]
+    budget = initial + batch if args.smoke else config["evaluation_budget"]
+    if config["evaluation_budget"] != 300:
+        parser.error("formal benchmark budget must be 300 per task")
+    fields = dict(suite=config["suite"], seed=args.seed, budget_per_task=budget,
+                  initial_evaluations=initial, suggestion_batch_size=batch)
+    output = args.output_dir.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    data = args.data_dir.resolve()
+    corpus = data / "guacamol_v1_train.smiles"
+    started = time.monotonic()
 
     try:
-        candidate_identity = validate_candidate_program(
-            program, dependency_lock, package_manifests
-        )
-    except CandidatePolicyViolation as exc:
-        write_audit()
-        return fail("buggy", "candidate_policy", exc)
-    try:
-        preparation_audit = preparation_plan(candidate_identity["preparation_inputs"], args.artifact_cache.resolve())
-    except PreparedArtifactError as exc:
-        write_audit(candidate_identity=candidate_identity)
-        return fail("buggy", "preparation_inputs", exc)
-    controlled = preparation_audit["controlled"]
-    upstream = preparation_audit["upstream"]
-    preparation_audit = {**preparation_audit, "upstream": [
-        {key: value for key, value in item.items() if key != "files"} for item in upstream]}
-    program = dataclasses.replace(program, controlled=controlled)
-    identity = {"candidate_identity": candidate_identity, "device": args.device,
-                "preparation": preparation_audit}
-    execution_audit = write_audit(**identity)
-
-    prepare_timeout = float(config["prepare_timeout_seconds"])
-    artifact_store = PreparedArtifactStore(
-        args.artifact_cache.resolve(),
-        lock_timeout_seconds=prepare_timeout + 60.0,
-    )
-    artifact_spec = PreparedArtifactSpec(
-        candidate_source=program.entrypoint,
-        data_manifest=manifest,
-        dependency_lock=dependency_lock,
-        package_manifests=package_manifests,
-        device=args.device,
-        runtime_identity={
-            "candidate_python_abi": candidate_identity["python_abi"],
-            "candidate_execution": {
-                key: execution_audit.get(key)
-                for key in (
-                    "adapter",
-                    "formal",
-                    "adapter_version",
-                    "image_sha256",
-                    "profile",
-                )
-                if key in execution_audit
-            },
-        },
-        seed=args.seed,
-        controlled=controlled,
-    )
-
-    def produce_prepared_artifact(staging: Path) -> dict[str, Any] | None:
-        record = execution.prepare(
-            PrepareRequest(
-                program=program,
-                corpus=corpus,
-                artifact_dir=staging,
-                stderr_path=output_dir / "candidate_prepare.log",
-                device=args.device,
-                timeout_seconds=prepare_timeout,
-                seed=args.seed,
-                upstream=upstream,
-            )
-        )
-        if not controlled:
-            return None
-        return controlled_record(record, upstream, staging, seed=args.seed, device=args.device,
-                                 data_manifest_sha256=hashlib.sha256(manifest.read_bytes()).hexdigest(),
-                                 dependency_lock_sha256=candidate_identity["dependency_lock_sha256"])
-
-    try:
-        prepared_artifact: PreparedArtifact = artifact_store.materialize(
-            artifact_spec, produce_prepared_artifact
-        )
-    except CandidateExecutionError as exc:
-        return fail("buggy", "candidate", exc)
-    except PreparedArtifactPolicyViolation as exc:
-        return fail("buggy", "candidate_artifact_policy", exc)
-    except PreparedArtifactError as exc:
-        return fail("retryable", "prepared_artifact_publication", exc)
-    artifact_dir = prepared_artifact.path
-    write_audit(**identity, prepared_artifact=prepared_artifact.audit_record())
-    common = {
-        "seed": args.seed,
-        "budget": budget,
-        "initial_smiles": initial_smiles,
-        "execution": execution,
-        "program": program,
-        "artifact_dir": artifact_dir,
-        "corpus": corpus,
-        "output_dir": output_dir,
-        "backend": args.oracle_backend,
-        "config": config,
-    }
-    results = run_tasks(common, args.device)
-    evaluation_result = CandidateEvaluationResult.from_objectives(
-        suite=config["suite"],
-        standard=(args.oracle_backend == "poli" and execution.formal),
-        seed=args.seed,
-        budget_per_task=budget,
-        initial_evaluations=int(config["initial_evaluations"]),
-        suggestion_batch_size=suggestion_batch_size,
-        objectives=results,
-        wall_seconds=time.monotonic() - started,
-    )
-    summary = evaluation_result.to_dict()
-    status = evaluation_result.status
-    val_score = evaluation_result.val_score
-    complete = status == "ok"
-    write_json(output_dir / "summary.json", summary)
-    write_audit(**identity, prepared_artifact=prepared_artifact.audit_record())
-    write_json(
-        output_dir / "resource_usage.json",
-        {
-            "platform": platform.platform(),
-            "hostname": platform.node(),
-            "device": args.device,
-            "cpu_cores": int(os.environ.get("HACO_CPU_CORES", "1")),
-            "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES", ""),
-            "task_workers": 1,
-            "wall_seconds": summary["wall_seconds"],
-        },
-    )
-    scores_by_task = {
-        result.task: (
-            f'{float(result.to_dict()["final_top1"]):.12g}'
-            if result.status == "ok"
-            else "nan"
-        )
-        for result in results
-    }
-    print("---")
-    print(f"status: {status}")
-    print(
-        "task_scores: "
-        + " ".join(f"{task}={scores_by_task.get(task, 'nan')}" for task in suite_objectives(config["suite"]))
-    )
-    print(f"oracle_calls: {evaluation_result.total_oracle_evaluations}")
-    print(f"val_score: {val_score if val_score is not None else 'nan'}")
-    print(f"seed: {args.seed}")
-    print(f"suggestion_batch_size: {suggestion_batch_size}")
-    return 0 if complete else 2
+        initial_smiles = json.loads((data / "initial_smiles.json").read_text(encoding="utf-8"))["smiles"]
+        if not corpus.is_file() or not isinstance(initial_smiles, list) or len(initial_smiles) != initial:
+            raise ValueError("prepare the GuacaMol corpus and ten initial molecules before evaluation")
+        with tempfile.TemporaryDirectory(prefix="spiral-") as directory:
+            source = Path(directory) / "optimize.py"
+            copy_optimizer(args.optimizer, source)
+            # Do not resolve a venv interpreter symlink to its base installation.
+            python = (args.optimizer_python or Path(sys.executable)).absolute()
+            if not args.smoke:
+                check_interpreter(python)
+            initial_smiles = [canonicalize(smiles) for smiles in initial_smiles]
+            if None in initial_smiles or len(set(initial_smiles)) != initial:
+                raise ValueError("initial molecules must be valid and unique")
+            optimizer = Optimizer(source, python)
+            prepared = Path(directory) / "prepared"
+            optimizer.prepare(corpus, prepared, args.seed, args.device,
+                              config["prepare_timeout_seconds"], output / "candidate_prepare.log")
+            inputs = dict(seed=args.seed, budget=budget, initial_smiles=initial_smiles,
+                          optimizer=optimizer, artifact_dir=prepared, corpus=corpus, output_dir=output,
+                          backend="fake" if args.smoke else "poli", config=config)
+            results = run_tasks(inputs, args.device)
+        result = CandidateEvaluationResult.from_objectives(
+            **fields, standard=not args.smoke, objectives=results, wall_seconds=time.monotonic() - started)
+    except (OptimizerError, OSError, ValueError, KeyError, ImportError) as exc:
+        candidate_error = isinstance(exc, OptimizerError)
+        result = CandidateEvaluationResult.preflight_failure(
+            **fields, status="buggy" if candidate_error else "retryable",
+            error_kind="candidate" if candidate_error else "infrastructure",
+            error=str(exc), wall_seconds=time.monotonic() - started)
+    write_json(output / "summary.json", result.to_dict())
+    print(f"status: {result.status}\noracle_calls: {result.total_oracle_evaluations}\nval_score: {result.val_score}")
+    return 0 if result.status == "ok" else 2
 
 
 if __name__ == "__main__":

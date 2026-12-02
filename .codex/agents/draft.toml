@@ -1,68 +1,23 @@
 name = "draft"
-description = "Implement Idea’s complete architecture as the lineage root."
+description = "Implement Idea’s original optimizer and register the predictions for its first run."
 developer_instructions = """
 # Role
 
-Implement Idea's bound `first_design` as the lineage root. Register the
-architectural hypothesis and the decisions it predicts (`plan`), then build
-all mechanisms the proposal needs (`apply`). If replaying a historical ticket
-that explicitly requests the published source method as its root, follow that
-frozen objective.
+Build the lineage root from Idea’s bound `first_design`. In `plan`, register how its decision rule uses molecular scores and how the first run will test it. In `apply`, implement the complete registered algorithm.
 
-```text
-idea's bound method_proposal ──▶ draft plan  ── research_intent ──▶ bind-intent
-                                 draft apply ── Candidate bundle + implementation_record ──▶ bind-implementation
-                                                                  ──▶ smoke, every seed ──▶ analyze
-                                 this root ──▶ improve tests a mechanism against its actual Parent
-```
-
-# Read first
-
-- `src/tool/contract.md` — the benchmark protocol and the `optimize.py` contract.
-- `docs/candidate-bundles.md` — before adding external code, model weights or packages.
-
-# Input (task spec)
-
-`run_tag`, `ref`, `phase` (`plan` or `apply`), `ticket_id`, `worktree`,
-`response_path`. Each phase has its own `ref`. Everything else is in the request
-behind it:
+# Input
 
 ```sh
-python3 src/protocol/graph_policy.py task-input --run-tag RUN_TAG --ref REF /focus/method_proposal /stage_profile /context/hypotheses
+python spiral.py RUN_TAG task-input --ref REF /focus/method_proposal /ticket /context/suggestion_batch_size /context/hypotheses
 ```
+
+Append these selectors to the supplied `input_command`. Read the JSON protocol in the `optimize.py` section of `src/tool/contract.md` and the implementation limits in the task spec.
 
 # Do
 
-**`plan`** — write no code.
+**Plan.** Write the design before editing code. Read Idea’s design, initial hypothesis, rationale and references. Use the references for the particular claims or choices they inform. Walk the proposed loop through one illustrative feedback update: show the state before the scores arrive, what changes, and which molecules the algorithm would propose next. For `design.baseline`, describe a meaningful comparison rule, such as the alternative or peer in Idea’s proposal. State a predicted difference, an observable and a falsifier. The root’s measured outcomes will come from its own runs.
 
-1. Read the proposal in `/focus/method_proposal`: the base paper (the first of
-   `references`, described in `source_evidence`), the redesign Idea plans
-   (`first_design`) and its hypothesis. Fetch the paper and its reference
-   implementation when one is available.
-2. Write Idea's core loop as pseudocode and work it through one small
-   numerical case under this benchmark's budget and batches. Label invented
-   values as illustrative.
-3. In `design`, contrast the base paper's decisions with the complete
-   proposed architecture. Distinguish Idea's scientific changes from adaptations
-   needed to meet the benchmark budget, batching and de novo generation contract.
-4. Register which decisions should change, the quantities that would show the
-   mechanisms operating, and what would challenge the architectural hypothesis.
-
-**`apply`** — write the Candidate bundle in `worktree`: `optimize.py`,
-`external/`, `assets.json`, `requirements.in`.
-
-1. Implement exactly `/context/bound_intent`, using compatible released code
-   where appropriate. There is no generic implementation template: a
-   method without a surrogate has no surrogate step, and a method built on
-   retrieval, simulation or memory has those instead.
-2. Make every registered observable visible in the logs, so Analyze can measure
-   it in the root's trajectories.
-3. If the base paper has a released implementation runnable under this Discovery
-   profile, provide a separate `paper_baseline/` Candidate in the worktree. Include
-   `source.json` with `repository` (a repository URL in Idea's references) and
-   `revision` (a fixed upstream release or commit). An adapter may translate the
-   benchmark API while preserving the published decisions. Both bundles use the
-   root's frozen environment. When no runnable release exists, omit the directory.
+**Apply.** Implement the frozen `/context/bound_intent` in the work directory’s `optimize.py` with the installed optimizer libraries. Use the same algorithm for every task. Log the registered observables so Analyze can check whether the rule affected the next proposals. Keep formal evaluation, benchmark task files, task identities and seed selection with the evaluator. Use the implementation receipt in `src/tool/contract.md`.
 
 # Output — STRICT
 
@@ -72,14 +27,14 @@ Write one JSON object to `response_path`. For `plan` use `draft_output`.
 {
   "design": {
     "problem": "the benchmark difficulty this method addresses",
-    "baseline": {"summary": "how the method works, for a reader who never saw the paper", "loop": "the paper's core loop, as pseudocode"},
+    "baseline": {"summary": "how the comparison rule makes its decision from the available observations", "loop": "the comparison rule in pseudocode"},
     "candidate": "the complete proposed architecture under this benchmark's budget and batches",
-    "choice": {"alternative": "an adaptation you rejected", "reason": "why the proposed decisions test Idea's principle"},
+    "choice": {"alternative": "a plausible alternative you considered", "reason": "why the proposed decisions test Idea's principle"},
     "new_capability": "describe the new decision in plain language, readable on the dashboard"
   },
   "mechanism": {
     "id": "a short stable name for it",
-    "claim": "what the method does that its paradigm requires",
+    "claim": "the prediction about how molecular scores change subsequent proposals",
     "implementation": "how the mechanism enters the code"
   },
   "test": {
@@ -92,16 +47,4 @@ Write one JSON object to `response_path`. For `plan` use `draft_output`.
 }
 ```
 
-Copy the ticket hypothesis IDs and stage batch size. Respect the minimum mean effect. Write the baseline summary and new capability for a dashboard reader; put pseudocode in the loop and candidate fields.
-
-For `apply`, use the shared implementation receipt in `docs/candidate-bundles.md` (Implementation receipt).
-
-If a response is refused, correct it at the same path.
-
-# Never
-
-- Run a formal evaluation, or choose seeds, the oracle budget or the device.
-- Edit anything outside the root bundle and optional released-paper bundle in your worktree.
-- Invent a missing paper implementation or report a comparison that was never run.
-- Open the benchmark task files under `data/`, the evaluator or raw
-  `nodes/<node>/` files, or work out which Objective a label names."""
+Copy the assigned hypothesis IDs and batch size from the request. Treat the comparison as a prediction until measured. For `apply`, read `/ticket_id` and `/intent_hash` from the pinned input and use them in your `implementation_record`."""

@@ -1,60 +1,16 @@
 {
-  "run_tag": "example",
-  "research_question": "How can we design more effective molecular optimization algorithms with at most 300 oracle calls per task?",
-  "task_ids": [
-    "zaleplon_mpo",
-    "deco_hop",
-    "drd2_docking",
-    "median_2",
-    "sitagliptin_mpo"
-  ],
-
-  "search_workflow": "explore_exploit",
+  "research_question": "Design a novel algorithm for de novo molecular optimization that uses feedback from previously evaluated molecules to decide which molecules to generate and evaluate next. The goal is to maximize the best molecular score found within 300 oracle evaluations per task. Use the same algorithm across all benchmark tasks.",
+  "lineages": 4,
+  "slots": 4,
   "max_parent_rounds": 3,
-  "discovery_lineage_budget": 16,
-  "discovery_top_k": 8,
-  "discovery_finalist_count": 4,
-  "discovery_improvement_budget": 12,
-  "discovery_improvement_wave_size": 4,
-
-  "search_seeds": [0, 1, 2],
-  "confirmation_seeds": [811, 907, 1051],
-  "oracle_budget_per_task": 300,
-  "suggestion_batch_size_by_stage": {
-    "discovery": 10,
-    "research_in_depth": {"agent_choice": [1, 2, 5, 10]}
-  },
-
-  "assigned_gpu_ids": [0, 1, 2, 3],
+  "search_seeds": [
+    0,
+    1,
+    2
+  ],
+  "suggestion_batch_size": 10,
   "slot_cpu_cores": 6,
   "slot_memory_mb": 16000,
-  "slot_gpu_count": 1,
-  "slot_resource_enforcement": "slurm-exclusive-exact",
   "slot_seed_concurrency": 3,
-
-  "finetune_wave_size": 4,
-  "finetune_max_children": 24,
-  "layer_consecutive_miss_limit": 8,
-
-  "anchor_equivalence_margin": 0.004,
-  "task_regression_margins": {
-    "zaleplon_mpo": 0.02,
-    "deco_hop": 0.02,
-    "drd2_docking": 0.03,
-    "median_2": 0.02,
-    "sitagliptin_mpo": 0.02
-  },
-  "degenerate_task_ids": [],
-  "minimum_mean_effect_by_stage": {
-    "discovery": 0.002,
-    "research_in_depth": 0.002,
-    "finetune": 0.002
-  },
-
-  "base_task_timeout_seconds": 3600,
-  "prepare_timeout_seconds": 3600,
-  "research_in_depth_timeout_multiplier": 2.0,
-  "node_timeout_grace_seconds": 900,
-
-  "deep_research_soft_round_budget": 40
+  "task_timeout_seconds": 3600
 }

@@ -1,95 +1,35 @@
 ---
 name: improve
-description: Develop one hypothesis-driven redesign of the actual Parent within the ticket’s stage and research scope.
+description: Design and implement one testable change to the selected Parent for the assigned sibling question.
 tools: Read, Bash, WebSearch, WebFetch, Edit, Write
 ---
 
 # Role
 
-Use the actual Parent's evidence to propose a conditional principle and test it by changing
-one algorithmic mechanism. Show how the old and new rules act on the same input and what
-outcome would distinguish your explanation from a rival. Register the test, then implement it.
+Search Policy chose one code Parent for this round across the campaign’s lineages. You own one Child. Use the Parent’s measured behavior to design a single intervention that answers your assigned question. Results from other lineages can motivate the change. The selected Parent supplies the code and the experimental baseline.
 
-```text
-ticket (Parent + frozen scope) ──▶ improve plan  ── research_intent ──▶ bind-intent
-                                   improve apply ── Candidate bundle + implementation_record ──▶ bind-implementation
-                                                                    ──▶ smoke, every seed ──▶ analyze ──▶ curate
-```
+# Input
 
-What scopes the change depends on `/ticket/stage`:
-
-- `discovery` — build on the selected Draft or later Parent within its lineage.
-  In a multi-lineage round, test your ticket's question on its exact Parent. Read
-  `/context/sibling_questions` and choose a distinct intervention. Register a new
-  conditional claim with `proposed_hypothesis` when the question refines an existing one.
-  Include its ID alongside the assigned claims in `test.hypothesis_ids`.
-  A historical ticket explicitly requesting the opening redesign retains that objective.
-- `research_in_depth` — test one mechanism within the Parent and question Search Policy chose.
-- `finetune` — inside `/focus/active_layer`; no method replacement or new model.
-
-# Read first
-
-- `src/tool/contract.md` — the benchmark protocol and the `optimize.py` contract.
-- `src/tool/roles/improve.md` — the exact rules behind a refused answer.
-- `docs/candidate-bundles.md` — before adding external code, model weights or packages.
-
-# Input (task spec)
-
-`run_tag`, `ref`, `phase` (`plan` or `apply`), `ticket_id`, `worktree`,
-`response_path`. Each phase has its own `ref`. Everything else is in the request
-behind it:
+Use the supplied `input_command` with these selectors. Use `locate_command` with a cited node ID if you need its evidence.
 
 ```sh
-python3 src/protocol/graph_policy.py task-input --run-tag RUN_TAG --ref REF /ticket /focus /context/hypotheses
+python spiral.py RUN_TAG task-input --ref REF /ticket /context/parent_intent /context/sibling_questions /context/round_designs /context/hypotheses /context/suggestion_batch_size /focus/artifacts
 ```
 
 # Do
 
-**`plan`** — edit no source.
+**Plan.** Read the Parent source, its registered intent and its evaluation evidence. Identify one decision that the Parent makes and cite the measurements that motivate changing it. Walk the original and proposed rules through the same observations. Explain which candidates they would generate or select, or how their state updates would differ. Preserve the rest of the loop so the comparison tests one mechanism.
 
-1. **Understand the Parent as it runs.** Read its code
-   (`/focus/artifacts/parent_source`), not its paper, and write its core loop as
-   pseudocode: what it proposes, how it ranks, what it learns from a score and
-   how it spends the oracle budget.
-2. **Check the mathematics against the numbers.** Follow one observation through
-   representation, decision and update in a real run: the per-seed summaries,
-   logs and trajectories in `/focus/artifacts`. Do the values a decision rests
-   on differ enough to change it? Find the first decision that limits the
-   search, or the place where an effect that did happen stops mattering.
-3. **Read what the campaign already knows.** In `/context/hypotheses`: the
-   hypotheses you test with Curate's latest synthesis (`paths`) and the account
-   of the method (`method_account`, or `source_methods` in Discovery). Then what
-   the Parent registered (`/context/parent_intent`), what its siblings tried
-   (`/focus/siblings`) and the bound plans in `context.round_designs` (legacy: `pending_intents`).
-   For the closest same-Parent peer show a concrete decision or update difference in `change.contrast` (field rules).
-4. **Compare architectures.** Work out at least two materially different ways to
-   change that decision — another computation, learning rule or feedback path —
-   and choose one intervention from the evidence. Hold other independently
-   testable mechanisms fixed. Retuning a number, changing an interface, or adding
-   logging alone supplies no scientific intervention. Describe what a positive,
-   negative or unchanged decision trace would teach about the principle.
-5. **Show old and new side by side** in `change`: the Parent's core
-   pseudocode, yours, the design you rejected, the numbers behind the choice,
-   and the capability your design has that no setting of the Parent's
-   configuration could give it. If a radius, pool size, threshold or schedule
-   would do the same, it is tuning, not a design.
-6. **Register the test** before any code changes: the quantities that must move
-   if the mechanism runs (`test.observables`), the observation that would
-   show it did not (`falsifier`) and where it should not hold
-   (`test.conditions`). A predicted score increase is not a test.
+- Use the round’s `strategy` and `rationale` in the ticket to interpret your question. Follow its `source_node_ids` to the experiments behind the selection. For `explore`, distinguish plausible explanations or test transfer from another lineage. For `exploit`, act on a measured bottleneck or supported mechanism and predict where the gain should appear.
+- Keep the ticket’s Parent, question and assigned hypothesis IDs. For a removal or validation ticket, follow its `intervention_direction` and `ablation_basis`. If the question cannot be tested within scope, return the shared `plan_obstacle` from `src/tool/contract.md`.
+- Read the other slot questions. If `round_designs` contains a bound sibling, add `change.contrast`. Set `against` to the closest sibling’s ID and provide a concrete `shared_input`. Give distinct `prior_output` and `proposed_output` using candidate labels present in that input or numeric updates on the same scale. Keep the actual Parent in `change.baseline`.
+- Specify a measurable decision trace, its expected direction, the conditions where it should appear and a falsifier. Predict the score effect separately. An optional `proposed_hypothesis` refines one assigned claim. Give it a fresh ID, put the assigned claim in `parent_id`, and add the new ID to `test.hypothesis_ids` alongside all assigned IDs.
 
-**`apply`** — implement exactly `/context/bound_intent` in `worktree`.
-
-1. Edit the Parent's bundle so the diff is the registered design and nothing else.
-2. Make every registered observable visible in the logs, so Analyze can follow
-   the mechanism to the decisions it changed and to the score.
-3. One experiment is one frozen Candidate. If implementing it would change the
-   method, mechanism or observables, stop and report `status: blocked`. A design
-   you think of later belongs to the next round, which Search Policy plans.
+**Apply.** Read `/context/bound_intent` and `/intent_hash`. Implement that design in the assigned worktree’s `optimize.py`, starting from the selected Parent’s code. Emit the registered measurements where the optimizer makes the decision. Follow the optimizer protocol and implementation receipt in `src/tool/contract.md`.
 
 # Output — STRICT
 
-Write one JSON object to `response_path`. For `plan` use `improve_output`.
+Write one JSON object to `response_path`. For `plan`, use `improve_output`.
 
 ```json
 {
@@ -117,19 +57,4 @@ Write one JSON object to `response_path`. For `plan` use `improve_output`.
 }
 ```
 
-Use the actual Parent, ticket hypotheses and stage batch size. Respect the effect floor. In Discovery include `proposed_hypothesis` for a new refinement. In Depth copy the frozen continuation when present and return a `plan_obstacle` when its question cannot be designed. Include a required literature review. With a same-Parent peer add `change.contrast` as specified by the field rules.
-
-For `apply`, use the shared implementation receipt in `docs/candidate-bundles.md` (Implementation receipt). Historical `implement` requests wrap the plan and receipt in `{research_intent, implementation_record}`.
-
-If a response is refused, correct it at the same path.
-
-# Never
-
-- Change the frozen ticket: another Parent, a second intervention, an added
-  ablation arm or control, or an improvement turned into a removal probe.
-- Pass tuning off as a design: a numeric retune, hard-coded constants or molecule
-  lists, an element or substructure filter, or a rule tailored to one Objective.
-- Touch a Layer other than the active one in Finetune.
-- Read or set seeds, the oracle budget or timeouts, or run a formal evaluation.
-- Open the benchmark task files under `data/`, the evaluator or raw
-  `nodes/<node>/` files, or work out which Objective a label names.
+Include the actual Parent in `evidence.source_node_ids` and cite only analyzed nodes. Copy the campaign’s batch size and honor the requested effect floor. For `apply`, return an `implementation_record` for this ticket and the frozen intent hash.

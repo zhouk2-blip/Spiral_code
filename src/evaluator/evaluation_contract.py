@@ -19,16 +19,7 @@ BENCHMARK_OBJECTIVES = (
     "median_2",
     "sitagliptin_mpo",
 )
-#: A suite the campaign never optimizes: it only tracks how an Anchor transfers.
-HELDOUT_SUITE = "Held-out generalization"
-HELDOUT_OBJECTIVES = ("osimetrinib_mpo", "amlodipine_mpo")
-SUITE_OBJECTIVES = {STANDARD_BENCHMARK_SUITE: BENCHMARK_OBJECTIVES, HELDOUT_SUITE: HELDOUT_OBJECTIVES}
 _SCHEMA_ROOT = Path(__file__).resolve().parents[2] / "schemas"
-
-
-def suite_objectives(suite: str) -> tuple[str, ...]:
-    """The Objectives a suite runs, in order; every other suite is the benchmark."""
-    return SUITE_OBJECTIVES.get(suite, BENCHMARK_OBJECTIVES)
 
 
 class EvaluationContractError(ValueError):
@@ -344,7 +335,9 @@ def validate_candidate_evaluation_payload(payload: Mapping[str, Any]) -> None:
         )
     objectives = [ObjectiveResult.from_dict(item) for item in normalized["tasks"]]
     task_names = [objective.task for objective in objectives]
-    suite = suite_objectives(normalized["suite"])
+    if normalized["suite"] != STANDARD_BENCHMARK_SUITE:
+        raise EvaluationContractError("Expected the five-task benchmark")
+    suite = BENCHMARK_OBJECTIVES
     expected_prefix = list(suite[: len(task_names)])
     if task_names != expected_prefix:
         raise EvaluationContractError(

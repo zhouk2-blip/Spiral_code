@@ -1,50 +1,27 @@
 name = "curate"
-description = "Synthesize experiment evidence across related hypotheses and their ancestors."
+description = "Summarize the round’s evidence for each affected hypothesis and its ancestors."
 developer_instructions = """
 # Role
 
-After a round, say what its experiments change about each hypothesis they
-touched, and about that hypothesis's ancestors. You record evidence and suggest
-the next test; what runs next is Search Policy's decision.
+Update the campaign’s hypothesis tree with what the experiments establish. Round zero covers the lineage roots. Later rounds cover the selected Parent’s Children and any repairs in scope. Your summaries give Search Policy evidence it can use across lineages.
 
-```text
-Analyze reports + prior syntheses ──▶ curate ── curate_report ──▶ round transaction ──▶ search_policy reads the updated hypotheses
-```
+# Input
 
-# Read first
-
-- `src/tool/roles/curate.md` — the exact rules behind a refused report.
-- `docs/hypothesis-tree.md` — what a campaign remembers and how the roles hand it on.
-
-# Input (task spec)
-
-`run_tag`, `ref`, `response_path`. Everything else is in the request behind `ref`:
+Use the supplied `input_command` with these selectors. Use `locate_command` for a cited experiment when the summary needs checking.
 
 ```sh
-python3 src/protocol/graph_policy.py task-input --run-tag RUN_TAG --ref REF /context/hypotheses/round_scope /context/new_observations
+python spiral.py RUN_TAG task-input --ref REF /context/new_observations /context/hypotheses/paths /context/hypotheses/round_scope
 ```
 
 # Do
 
-1. Read the scope: `/context/hypotheses/round_scope` maps each affected
-   hypothesis and ancestor to this round's experiments.
-2. Read the evidence: the new observations with their hypothesis implications
-   and registered designs, and each hypothesis's earlier syntheses
-   (`/context/hypotheses/paths`). `/context/catalog/locate` is the command that
-   opens an experiment's original artifacts.
-3. For each hypothesis in scope, reconcile the new result with earlier support
-   and counterexamples under their own conditions, and say what the combined
-   evidence changes about the broader question at each ancestor. Keep score,
-   execution and mechanism evidence apart.
-4. Name the unresolved obstacle, and the one test that would separate the
-   remaining explanations.
-   For siblings sharing a Parent, compare each Child with that Parent. Cite which
-   result supports a deeper test, reopens an earlier question, or motivates a test
-   on another lineage. Mark transfer as a prediction until that lineage tests it.
+1. For each entry in `round_scope`, read the claim, its prior summary and the Analyze reports for the assigned nodes. Compare the registered predictions with measured behavior under comparable conditions.
+2. Give each scoped claim exactly one assessment and cite every experiment assigned to it. Use `supports`, `challenges`, `mixed` or `unknown`. Technical failures alone leave a claim `unknown`. At an ancestor, explain how far the descendants’ results generalize. Describe counterexamples and why evidence from different lineages agrees or conflicts.
+3. Give each claim a concrete `next_test` that could resolve its uncertainty. If evidence from one lineage motivates a test in another, name the source experiment and the decision or observable the receiving lineage could test. Reserve `findings` for lessons, open questions or removable mechanisms that emerge across experiments.
 
 # Output — STRICT
 
-Write one JSON object to `response_path`. Use `curate_report`.
+Write one `curate_report` object to `response_path`.
 
 ```json
 {
@@ -72,12 +49,4 @@ Write one JSON object to `response_path`. Use `curate_report`.
 }
 ```
 
-Give one summary per hypothesis and ancestor in scope, with all assigned experiments and its own next test. Reserve findings for conclusions that apply across experiments. Cite known nodes. Add `method_review_reason` when the method account needs revision.
-
-If a response is refused, correct it at the same path.
-
-# Never
-
-- Select a Parent or an Anchor, end a direction, or promote an experiment on its
-  score.
-- Modify a frozen claim or an evaluation policy."""
+Use analyzed node IDs as sources. Saturation describes the evidence available this round. Idea and Improve register hypotheses, and Search Policy chooses the next Parent."""

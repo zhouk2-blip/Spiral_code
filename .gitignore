@@ -3,6 +3,21 @@ __pycache__/
 .pytest_cache/
 .scratch/
 
+# Human documentation, development checks and site-specific jobs stay local.
+/docs/
+/README.md
+/tests/
+/gitpush/
+
+# Per-machine settings and credentials
+/.env
+/.env.*
+/.venv/
+/.vscode/
+/.idea/
+/.claude/settings.local.json
+/.codex/config.local.toml
+
 haco-assets/
 data/guacamol/
 runs/
@@ -11,6 +26,7 @@ catalog_reviews/
 knowledge/
 
 .evaluator-venv/
+.optimizer-venv/
 .candidate-base-venv/
 .worktrees/
 .slots/
@@ -18,5 +34,5 @@ knowledge/
 .candidate-cache/
 .candidate-assets/
 
-# static export of the dashboard (src/dashboard/export_site.py)
+# Static dashboard exports
 site/

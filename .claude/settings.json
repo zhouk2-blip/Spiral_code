@@ -3,51 +3,28 @@
     "defaultMode": "auto",
     "allow": [
       "Read(*)",
-      "Edit(.worktrees/**/optimize.py)",
-      "Write(.worktrees/**/optimize.py)",
-      "Edit(.worktrees/**/external/**)",
-      "Write(.worktrees/**/external/**)",
-      "Edit(.worktrees/**/assets.json)",
-      "Write(.worktrees/**/assets.json)",
-      "Edit(.worktrees/**/requirements.in)",
-      "Write(.worktrees/**/requirements.in)",
-      "Edit(.slots/**)",
-      "Write(.slots/**)",
-      "Bash(git:*)",
-      "Bash(grep:*)",
-      "Bash(tail:*)",
-      "Bash(head:*)",
-      "Bash(awk:*)",
-      "Bash(sed:*)",
-      "Bash(wc:*)",
-      "Bash(cat:*)",
-      "Bash(ls:*)",
-      "Bash(find:*)",
-      "Bash(test:*)",
-      "Bash(pgrep:*)",
-      "Bash(server/*.sh:*)",
-      "Bash(gitpush/*.sh:*)",
-      "Bash(src/candidate/*.sh:*)",
-      "Bash(uv:*)",
-      "Bash(.worktrees/*/runs/staging/.venv/bin/python:*)",
-      "Bash(.evaluator-venv/bin/python:*)",
-      "Bash(nvidia-smi:*)",
+      "Edit(runs/*/work/**)",
+      "Write(runs/*/work/**)",
+      "Write(runs/*/policy/scratch/**)",
+      "Bash(python spiral.py:*)",
+      "Bash(.evaluator-venv/bin/python spiral.py:*)",
       "Agent(*)",
       "WebSearch",
       "WebFetch"
     ],
     "deny": [
-      "Edit(src/evaluator/**)",
-      "Write(src/evaluator/**)",
-      "Edit(requirements-candidate.txt)",
-      "Write(requirements-candidate.txt)",
-      "Edit(requirements-evaluator.txt)",
-      "Write(requirements-evaluator.txt)",
+      "Edit(src/**)",
+      "Write(src/**)",
       "Edit(data/**)",
       "Write(data/**)",
+      "Edit(config/**)",
+      "Write(config/**)",
+      "Edit(runs/*/private/**)",
+      "Write(runs/*/private/**)",
+      "Edit(runs/*/nodes/**)",
+      "Write(runs/*/nodes/**)",
       "Bash(git push:*)"
-    ],
-    "additionalDirectories": []
+    ]
   },
   "hooks": {
     "SessionStart": [
@@ -56,17 +33,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cat \"$CLAUDE_PROJECT_DIR\"/src/tool/program.md"
-          }
-        ]
-      }
-    ],
-    "SubagentStop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "mkdir -p \"$CLAUDE_PROJECT_DIR\"/.slots && printf 'subagent_stop %s\\n' \"$(date +%s)\" >> \"$CLAUDE_PROJECT_DIR\"/.slots/events.log"
+            "command": "cat \"${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}/src/tool/program.md\""
           }
         ]
       }
@@ -77,11 +44,10 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard.py"
+            "command": "python3 \"${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}/.claude/hooks/guard.py\""
           }
         ]
       }
     ]
-  },
-  "_comment": "Launch with --dangerously-skip-permissions. The PreToolUse guard protects benchmark infrastructure; each candidate has an isolated node venv and may extend only that venv before runtime."
+  }
 }

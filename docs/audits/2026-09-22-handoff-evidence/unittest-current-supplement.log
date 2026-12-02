@@ -1,6 +1,0 @@
-test_the_legacy_isolation_probe_is_absent (tests.test_execution.BootstrapSurfaceTest) ... ok
-
-----------------------------------------------------------------------
-Ran 1 test in 0.172s
-
-OK

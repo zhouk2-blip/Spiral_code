@@ -3717,12 +3717,12 @@
         "method_basis": {
           "type": "string",
           "minLength": 40,
-          "description": "The reference this node builds on, and how that reference actually works. For a root, the proposed method and the published work it is anchored in. For a Child, the Parent Algorithm Node: what its algorithm does, including the mechanisms earlier Children already added. Explain it in the terms a researcher outside this lineage would use, not by node id or file layout."
+          "description": "The reference this node builds on, and how that reference actually works. For a root, explain the comparison rule used to motivate the proposed optimizer’s decision. For a Child, the Parent Algorithm Node: what its algorithm does, including the mechanisms earlier Children already added. Explain it in the terms a researcher outside this lineage would use, not by node id or file layout."
         },
         "novelty": {
           "type": "string",
           "minLength": 40,
-          "description": "What this node adds on top of that reference, and why it is new. For a root, what this implementation commits to that the published method leaves open. For a Child, the one mechanism it adds to the Parent and what makes it different from what siblings have already tried."
+          "description": "What this node adds on top of that reference, and why it is new. For a root, explain the original feedback rule and the decision it makes possible. For a Child, the one mechanism it adds to the Parent and what makes it different from what siblings have already tried."
         }
       }
     },

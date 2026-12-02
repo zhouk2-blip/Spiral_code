@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Read-only viewer for one Agent-Directed Research Graph campaign.
-
-The server reads the durable protocol artifacts under ``runs/RUN_TAG/policy/``
-and serves them to the static frontend. It never writes campaign state and never
-interprets research merit; every number here was computed by the protocol.
-"""
+"""Browse a SPIRAL campaign live, or export the same research record for static hosting."""
 from __future__ import annotations
 
 import argparse
+import filecmp
 import hashlib
 import json
+import os
 import re
+import shutil
+import subprocess
+import tempfile
+from datetime import datetime, timezone
 import sys
 from dataclasses import dataclass
 from http import HTTPStatus
@@ -20,16 +21,9 @@ from typing import Any, Mapping
 from urllib.parse import parse_qs, urlparse
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
-
-from src.protocol.policy_core import ProtocolError, read_json, utc_now  # noqa: E402
-from src.protocol.policy_core.evidence import Ledger  # noqa: E402
-from src.protocol.policy_core.execution import iter_summaries  # noqa: E402
-
 STATIC_ROOT = Path(__file__).resolve().parent / "static"
 RUN_TAG_PATTERN = re.compile(r"[A-Za-z0-9._-]+")
-NODE_ID_PATTERN = re.compile(r"n-[0-9a-f]{12}")
+NODE_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 CONTENT_TYPES = {
     ".css": "text/css; charset=utf-8",
     ".html": "text/html; charset=utf-8",
@@ -59,6 +53,16 @@ class Check:
 # --------------------------------------------------------------------------
 
 
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def read_json(path: Path, default=None):
+    if not path.is_file():
+        return default
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def list_run_tags(repo: Path) -> list[str]:
     runs = repo / "runs"
     if not runs.is_dir():
@@ -66,14 +70,15 @@ def list_run_tags(repo: Path) -> list[str]:
     return sorted(
         child.name
         for child in runs.iterdir()
-        if child.is_dir() and (child / "policy" / "snapshot.json").is_file()
+        if child.is_dir() and RUN_TAG_PATTERN.fullmatch(child.name)
+        and ((child / "campaign.json").is_file() or (child / "policy" / "snapshot.json").is_file())
     )
 
 
 def select_run_tag(repo: Path, requested: str | None) -> str | None:
     available = list_run_tags(repo)
-    if requested and RUN_TAG_PATTERN.fullmatch(requested) and requested in available:
-        return requested
+    if requested:
+        return requested if requested in available else None
     return available[-1] if available else None
 
 
@@ -298,7 +303,7 @@ def project_node(
         "source_complexity": record.get("source_complexity"),
         "oracle_calls": record.get("oracle_usage"),
         "checks": [check.as_dict() for check in node_checks(record)],
-        "artifact_dir": str(root.parent / "nodes" / node_id),
+        "artifact_dir": f"nodes/{node_id}",
     }
 
 
@@ -339,7 +344,15 @@ def node_task_table(
     kinds = dict(seed_kinds or {})
     artifact_root = repo / "runs" / run_tag / "nodes" / node_id
     by_task: dict[str, list[dict[str, Any]]] = {}
-    for seed, summary in iter_summaries(artifact_root):
+    directory = artifact_root / "search" if (artifact_root / "search").is_dir() else artifact_root
+    for path in sorted(directory.glob("seed-*/summary.json")):
+        try:
+            seed = int(path.parent.name.removeprefix("seed-"))
+        except ValueError:
+            continue
+        summary = read_json(path)
+        if not isinstance(summary, dict):
+            continue
         for entry in summary.get("tasks") or []:
             if not isinstance(entry, Mapping):
                 continue
@@ -405,50 +418,6 @@ def read_log_tail(path: Path) -> str:
     return "\n".join(lines)
 
 
-def layout(nodes: list[dict[str, Any]]) -> None:
-    """Assign depth, children, and grid coordinates for the graph view."""
-    by_id = {node["id"]: node for node in nodes}
-    children: dict[str, list[str]] = {node["id"]: [] for node in nodes}
-    for node in nodes:
-        parent = node.get("parent")
-        if parent in children:
-            children[parent].append(node["id"])
-
-    known: dict[str, int] = {}
-
-    def depth_of(node_id: str) -> int:
-        """Edges to the root, walked iteratively: a Research-in-Depth chain can be
-        thousands of nodes deep. A walk that ends at a root caches every depth on
-        it; a (malformed) cycle stops the walk where it repeats, uncached."""
-        chain: list[str] = []
-        walked: set[str] = set()
-        current = node_id
-        while current not in known:
-            chain.append(current)
-            parent = by_id[current].get("parent")
-            if not parent or parent not in by_id:
-                base = 0
-                break
-            if parent in walked:
-                return len(chain) - 1
-            walked.add(current)
-            current = parent
-        else:
-            base = known[current] + 1
-        for offset, identity in enumerate(reversed(chain)):
-            known[identity] = base + offset
-        return known[node_id]
-
-    rows: dict[int, int] = {}
-    for node in sorted(nodes, key=lambda item: item["id"]):
-        node["children"] = sorted(children[node["id"]])
-        node["depth"] = depth_of(node["id"])
-        column = rows.get(node["depth"], 0)
-        rows[node["depth"]] = column + 1
-        node["x"] = node["depth"]
-        node["y"] = column
-
-
 def anchor_path(snapshot: Mapping[str, Any], nodes: Mapping[str, Any]) -> set[str]:
     """The inheritance chain behind each lineage's formal Anchor."""
     path: set[str] = set()
@@ -465,16 +434,6 @@ def anchor_path(snapshot: Mapping[str, Any], nodes: Mapping[str, Any]) -> set[st
 # --------------------------------------------------------------------------
 
 
-def _load_clusters(root: Path) -> dict[str, Any]:
-    """The Curate ledger, so a reader can see why a mechanism family was dropped."""
-    clusters: dict[str, Any] = {}
-    for path in sorted((root / "curate" / "clusters").glob("c-*.json")):
-        record = read_json(path)
-        if isinstance(record, dict):
-            clusters[str(record["cluster_id"])] = record
-    return clusters
-
-
 def read_events(root: Path, count: int = 60) -> list[dict[str, Any]]:
     path = root / "events.jsonl"
     if not path.is_file():
@@ -489,52 +448,97 @@ def read_events(root: Path, count: int = 60) -> list[dict[str, Any]]:
     return list(reversed(events))
 
 
-def resource_pools(
-    snapshot: Mapping[str, Any], slots: list[dict[str, Any]]
-) -> dict[str, dict[str, Any]]:
-    """Capacity keyed by device, which is how the viewer reads a pool."""
-    settings = snapshot.get("settings") or {}
-    capacity = len(slots)
-    used = sum(1 for slot in slots if slot["state"] == "busy")
+def optimizer_node(record, campaign, rounds_by_child, roots):
+    """Project one optimizer's decision, measured search score and analysis for the inspector."""
+    identity = record["id"]
+    lineage = record["lineage"]
+    root = roots[lineage]
+    idea = root["idea"]
+    analysis = record.get("analysis") or {}
+    score = record.get("mean")
+    status = "pending"
+    if record.get("failure"):
+        status = "failed"
+    elif score is not None:
+        status = "ok"
+    elif record.get("search"):
+        status = "partial"
+    elif record.get("code_hash"):
+        status = "submitted"
+    finding = analysis.get("finding") or record.get("failure") or ""
+    panel = [float(value) for value in analysis.get("task_deltas", [])]
+    insights = " · ".join(f"{delta:+.4f}" for delta in panel)
+    sources = root.get("method_proposal", {}).get("references") or idea.get("sources") or []
+    references = [{"title": s, "url": s, "supports": idea["name"]} if isinstance(s, str)
+                  else {**s, "title": s.get("title") or s.get("citation", "")}
+                  for s in sources if isinstance(s, (str, dict))]
+    nominated = (campaign.get("confirmation") or {}).get("node") == identity
     return {
-        "cuda": {
-            "capacity": capacity,
-            "used": used,
-            "available": max(0, capacity - used),
-            "profile": {
-                "cpu_cores": settings.get("slot_cpu_cores"),
-                "gpu_count": settings.get("slot_gpu_count"),
-                "memory_mb": settings.get("slot_memory_mb"),
-                "enforcement": settings.get("slot_resource_enforcement"),
-            },
-        }
+        "id": identity, "short_id": identity, "parent": record.get("parent"),
+        "lineage_id": lineage, "branches": [lineage], "round": record.get("round_number", rounds_by_child.get(identity, 0)),
+        "operator": "Debug" if record.get("failed_node") else ("Improve" if record.get("parent") else "Draft"),
+        "code_hash": record.get("code_hash"), "artifact_dir": f"nodes/{identity}",
+        "method_name": idea["name"], "method_references": references,
+        "hypothesis": record.get("hypothesis"), "research_trust": "Nominated" if nominated else "Search",
+        "approach": {"method_basis": idea.get("design") or idea["name"], "novelty": record.get("prediction")},
+        "score": score, "status": status.upper(), "status_key": status,
+        "finding": finding, "finding_summary": (record.get("analysis_report") or {}).get("finding_summary") or ({
+            "headline": analysis.get("activation") or status.upper(), "results": finding,
+            "insights": f"Five task deltas against Parent: {insights}" if panel else "",
+        } if finding else None),
     }
 
 
-def read_slots(repo: Path, snapshot: Mapping[str, Any]) -> list[dict[str, Any]]:
-    slots = []
-    for index in range(len(snapshot["settings"].get("assigned_gpu_ids") or [])):
-        record = read_json(repo / ".slots" / f"slot-{index}.json", {}) or {}
-        ticket_id = record.get("ticket_id")
-        ticket = (snapshot.get("tickets") or {}).get(str(ticket_id or ""), {})
-        slots.append(
-            {
-                "slot": index,
-                "state": record.get("state", "unknown"),
-                "device": f"cuda:{record.get('gpu_id', index)}",
-                "lease": {
-                    "resource_id": f"cuda-{record.get('gpu_id', index)}",
-                    "gpu_id": record.get("gpu_id", index),
-                    "state": record.get("state", "unknown"),
-                },
-                "node_id": ticket.get("node_id"),
-                "ticket_id": ticket_id,
-                "seed": record.get("seed"),
-                "pair": ticket.get("kind"),
-                "hypothesis": ticket.get("objective") or "",
-            }
-        )
-    return slots
+def workflow_snapshot(directory, repo):
+    """Load the shared research record, exposing only public confirmation fields."""
+    campaign = read_json(directory / "campaign.json")
+    rounds = campaign["rounds"]
+    rounds_by_child = {child: r["number"] for r in rounds for child in r["children"]}
+    roots = {n["lineage"]: n for n in campaign["nodes"].values() if not n["parent"]}
+    nodes = [optimizer_node(n, campaign, rounds_by_child, roots) for n in campaign["nodes"].values()]
+    measured = [n for n in nodes if n["score"] is not None]
+    best = max(measured, key=lambda n: n["score"], default={})
+    confirmation = campaign.get("confirmation") or {}
+    return {
+        "repo": str(repo), "run_tag": directory.name, "run_tags": list_run_tags(repo),
+        "generated_at": utc_now(), "workflow": "explore_exploit", "nodes": nodes,
+        "question": campaign["settings"]["research_question"], "rounds": rounds,
+        "claims": campaign["claims"], "confirmation": {
+            key: confirmation[key] for key in ("node", "status", "mean") if key in confirmation
+        },
+        "best_node_id": best.get("id"),
+        "overview": {"nodes": len(nodes), "measured": len(measured), "best_score": best.get("score")},
+    }
+
+
+def optimizer_detail(directory, node_id, context):
+    """Read per-seed measurements and the evaluated source for one registered optimizer."""
+    campaign = context[0] if context else read_json(directory / "campaign.json")
+    record = campaign["nodes"].get(node_id)
+    if record is None:
+        return None
+    search = record.get("search") or {}
+    seeds = {int(seed) for seed in search}
+    source = directory / "nodes" / node_id / "optimize.py"
+    verified_source = None
+    if record.get("code_hash") and source.is_file():
+        content = source.read_bytes()
+        if hashlib.sha256(content).hexdigest() == record["code_hash"]:
+            verified_source = content.decode("utf-8-sig", errors="replace")
+    rows = node_task_table(directory.parent.parent, directory.name, node_id, [], seeds)
+    if not rows:
+        for index, score in enumerate(record.get("scores") or []):
+            rows.append({"task": f"Objective {chr(65 + index)}", "status": "ok", "final_top1": score,
+                         "seeds_scored": len(seeds), "seeds_recorded": len(seeds)})
+    return {
+        **optimizer_node(record, campaign, {child: r["number"] for r in campaign["rounds"] for child in r["children"]},
+                         {n["lineage"]: n for n in campaign["nodes"].values() if not n["parent"]}),
+        "tasks": rows, "replicas": [
+            {"seed": int(seed), "seed_kind": "search", "status": "ok", "macro_score": _mean(scores)}
+            for seed, scores in search.items()
+        ],
+        "source": verified_source,
+    }
 
 
 def collect_snapshot(repo: Path, requested: str | None) -> dict[str, Any]:
@@ -561,9 +565,9 @@ def collect_snapshot(repo: Path, requested: str | None) -> dict[str, Any]:
         }
 
     root = policy_root(repo, run_tag)
+    if (root.parent / "campaign.json").is_file():
+        return workflow_snapshot(root.parent, repo)
     snapshot = read_json(root / "snapshot.json", {}) or {}
-    ledger = Ledger(root)
-    blueprints, blueprint_history = ledger.load_blueprints()
     records = load_nodes(root)
     anchors = {
         lineage_id: lineage["anchor"]
@@ -573,14 +577,12 @@ def collect_snapshot(repo: Path, requested: str | None) -> dict[str, Any]:
     lineages = snapshot.get("lineages") or {}
     provenance = node_provenance(root, snapshot)
     nodes = [project_node(record, root, anchors, lineages, provenance) for record in records.values()]
-    layout(nodes)
     on_path = anchor_path(snapshot, {node["id"]: node for node in nodes})
     for node in nodes:
         node["on_best_path"] = node["id"] in on_path
 
     ranked = [node for node in nodes if isinstance(node["score"], (int, float))]
     best = max(ranked, key=lambda node: node["score"], default=None)
-    slots = read_slots(repo, snapshot) if snapshot.get("settings") else []
     issues = [
         {
             "severity": check["severity"],
@@ -606,23 +608,14 @@ def collect_snapshot(repo: Path, requested: str | None) -> dict[str, Any]:
         "saturation_notice": snapshot.get("saturation_notice"),
         "lineages": lineages,
         "anchors": anchors,
-        "blueprints": blueprints,
-        "blueprint_versions": {
-            lineage_id: [item["blueprint_version"] for item in versions]
-            for lineage_id, versions in blueprint_history.items()
-        },
-        "clusters": _load_clusters(root),
         "nodes": nodes,
-        "slots": slots,
-        "resources": resource_pools(snapshot, slots),
+        "archive": True,
         "events": read_events(root),
         "issues": issues,
         "best_node_id": best["id"] if best else None,
         "overview": {
             "nodes": len(nodes),
             "replicas": sum(len(node["seeds"]) for node in nodes),
-            "running_nodes": sum(1 for slot in slots if slot["state"] == "busy"),
-            "active_leases": sum(1 for slot in slots if slot["lease"]["state"] == "busy"),
             "best_score": best["score"] if best else None,
             "issues": len(issues),
             "stage": snapshot.get("stage"),
@@ -638,6 +631,8 @@ def campaign_context(repo: Path, run_tag: str) -> tuple[dict[str, Any], dict[str
     this once and passes it to each ``collect_node_detail`` call.
     """
     root = policy_root(repo, run_tag)
+    if (root.parent / "campaign.json").is_file():
+        return read_json(root.parent / "campaign.json"), {}
     snapshot = read_json(root / "snapshot.json", {}) or {}
     return snapshot, node_provenance(root, snapshot)
 
@@ -648,10 +643,11 @@ def collect_node_detail(repo: Path, run_tag: str, node_id: str,
     if not NODE_ID_PATTERN.fullmatch(node_id):
         return None
     root = policy_root(repo, run_tag)
-    try:
-        record = read_json(root / "nodes" / f"{node_id}.json")
-    except ProtocolError:
+    if run_tag not in list_run_tags(repo):
         return None
+    if (root.parent / "campaign.json").is_file():
+        return optimizer_detail(root.parent, node_id, context)
+    record = read_json(root / "nodes" / f"{node_id}.json")
     if not isinstance(record, dict) or "node_id" not in record:
         return None
     snapshot, provenance = context or campaign_context(repo, run_tag)
@@ -676,9 +672,6 @@ def collect_node_detail(repo: Path, run_tag: str, node_id: str,
         counted_seeds,
         {int(replica["seed"]): str(replica.get("seed_kind") or "search") for replica in replicas},
     )
-    detail["research_intent"] = record.get("research_intent")
-    detail["activation_evidence"] = record.get("activation_evidence")
-    detail["observation"] = read_json(root / "curate" / "observations" / f"{node_id}.json")
     detail["replicas"] = [
         {
             "seed": replica["seed"],
@@ -790,27 +783,338 @@ class DashboardHTTPServer(ThreadingHTTPServer):
         self.run_tag = run_tag
 
 
-def parse_args() -> argparse.Namespace:
+STATIC_FILES = ("index.html", "app.js", "node_search.js", "styles.css")
+LINKED_ASSETS = ("app.js", "node_search.js", "styles.css")
+CONFIG_MARKER = "<!-- site-config -->"
+DATA_DIR = "data"
+OPERATIONAL_SNAPSHOT_KEYS = {
+    "slots": [],
+    "resources": {},
+    "events": [],
+    "issues": [],
+}
+OPERATIONAL_OVERVIEW_KEYS = {"active_leases": 0, "issues": 0}
+OPERATIONAL_DETAIL_KEYS = {
+    "logs": {"run": [], "tail": []},
+    "implementation_receipt": None,
+    "checks": [],
+}
+# Read only by the inspector, so they travel in the node's own file.
+INSPECTOR_NODE_KEYS = (
+    "implementation_receipt",
+    "finding_summary",
+    "observed_bottleneck",
+    "literature_review",
+    "method_change",
+    "approach",
+    "method_references",
+    "method_thesis",
+    "method_tags",
+    "retained_mechanisms",
+    "per_task",
+    "seed_scores",
+)
+# Raw protocol records the page never reads; the server archive keeps them.
+RAW_DETAIL_KEYS = ("source",)
+
+
+def sanitize_snapshot(snapshot: dict[str, Any], run_tags: list[str]) -> dict[str, Any]:
+    """Drop the operations plane; keep every research projection untouched."""
+    published = dict(snapshot)
+    published["repo"] = ""
+    published["run_tags"] = list(run_tags)
+    published.update(OPERATIONAL_SNAPSHOT_KEYS)
+    overview = dict(published.get("overview") or {})
+    overview.update(OPERATIONAL_OVERVIEW_KEYS)
+    published["overview"] = overview
+    published["nodes"] = [
+        {key: value for key, value in node.items() if key not in INSPECTOR_NODE_KEYS}
+        | ({"checks": []} if "checks" in node else {})
+        if isinstance(node, dict) else node
+        for node in published.get("nodes") or []
+    ]
+    return published
+
+
+def sanitize_detail(detail: dict[str, Any], *, keep_logs: bool = False) -> dict[str, Any]:
+    published = {key: value for key, value in detail.items() if key not in RAW_DETAIL_KEYS}
+    for key, blank in OPERATIONAL_DETAIL_KEYS.items():
+        if key == "logs" and keep_logs:
+            continue
+        if key in published:
+            published[key] = blank
+    return published
+
+
+def _write_json(path: Path, payload: Any) -> int:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    path.write_text(encoded, encoding="utf-8")
+    return len(encoded.encode("utf-8"))
+
+
+def _write_js_global(path: Path, name: str, payload: Any) -> int:
+    # "</script" cannot appear inside an inline script; JSON allows the escape.
+    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace(
+        "</", "<\\/"
+    )
+    text = f"window.{name} = {encoded};\n"
+    path.write_text(text, encoding="utf-8")
+    return len(text.encode("utf-8"))
+
+
+def collect_campaign(
+    repo: Path, run_tag: str, run_tags: list[str], *, keep_logs: bool
+) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    snapshot = sanitize_snapshot(collect_snapshot(repo, run_tag), run_tags)
+    details: dict[str, dict[str, Any]] = {}
+    context = campaign_context(repo, run_tag)
+    for node in snapshot.get("nodes") or []:
+        node_id = str(node.get("id") or "")
+        detail = collect_node_detail(repo, run_tag, node_id, context) if node_id else None
+        if detail is not None:
+            details[node_id] = sanitize_detail(detail, keep_logs=keep_logs)
+    return snapshot, details
+
+
+def _asset_version(out: Path, names: tuple[str, ...]) -> str:
+    """Short digest over every asset index.html links to.
+
+    Pinning the links to it stops a browser pairing a cached index.html with
+    assets from a different export, which is how a stale site-config.js once
+    survived alongside an index.html that no longer loaded site-data.js.
+    """
+    digest = hashlib.sha256()
+    for name in sorted(names):
+        digest.update((out / name).read_bytes())
+    return digest.hexdigest()[:12]
+
+
+def export_site(
+    repo: Path,
+    out: Path,
+    *,
+    run_tags: list[str] | None = None,
+    default_run: str | None = None,
+    inline: bool = False,
+    keep_logs: bool = False,
+    title: str | None = None,
+    eyebrow: str | None = None,
+) -> dict[str, Any]:
+    """Write the static site under ``out`` and return a small manifest."""
+    available = list_run_tags(repo)
+    selected = list(run_tags) if run_tags else available
+    missing = [tag for tag in selected if tag not in available]
+    if missing:
+        raise SystemExit(f"export_site: unknown run tag(s): {', '.join(missing)}")
+    if not selected:
+        raise SystemExit(f"export_site: no campaign snapshot found under {repo / 'runs'}")
+    if default_run is None:
+        default_run = selected[-1]
+    if default_run not in selected:
+        raise SystemExit(f"export_site: default run {default_run!r} is not being exported")
+
+    out = out.resolve()
+    repo = repo.resolve()
+    data_root = out / DATA_DIR
+    if out == repo or repo / "runs" in (out, *out.parents):
+        raise ValueError("Choose an export directory outside the campaign records.")
+    if data_root.exists() and not (out / "site-config.js").is_file():
+        raise ValueError(f"Refusing to replace an existing data directory: {data_root}")
+    if data_root.resolve() != out.resolve() / DATA_DIR:
+        raise ValueError(f"Refusing to replace a linked directory: {data_root}")
+    if data_root.exists():
+        shutil.rmtree(data_root)
+    out.mkdir(parents=True, exist_ok=True)
+    inline_data: dict[str, Any] = {"runs": {}}
+    manifest: dict[str, Any] = {"runs": {}, "bytes": 0}
+
+    for run_tag in selected:
+        snapshot, details = collect_campaign(repo, run_tag, selected, keep_logs=keep_logs)
+        if inline:
+            inline_data["runs"][run_tag] = {"state": snapshot, "nodes": details}
+            written = len(json.dumps(inline_data["runs"][run_tag], ensure_ascii=False).encode())
+        else:
+            run_dir = data_root / run_tag
+            written = _write_json(run_dir / "state.json", snapshot)
+            for node_id, detail in details.items():
+                written += _write_json(run_dir / "nodes" / f"{node_id}.json", detail)
+        manifest["runs"][run_tag] = {"nodes": len(details), "bytes": written}
+        if not inline:
+            manifest["bytes"] += written
+
+    for name in STATIC_FILES:
+        shutil.copyfile(STATIC_ROOT / name, out / name)
+    (out / ".nojekyll").write_text("", encoding="utf-8")
+
+    config: dict[str, Any] = {
+        "run_tags": selected,
+        "default_run": default_run,
+        "data_root": DATA_DIR,
+        "inline": inline,
+        "generated_at": utc_now(),
+    }
+    if title:
+        config["title"] = title
+    if eyebrow:
+        config["eyebrow"] = eyebrow
+    manifest["bytes"] += _write_js_global(out / "site-config.js", "HACO_STATIC", config)
+    if inline:
+        manifest["bytes"] += _write_js_global(
+            out / "site-data.js", "HACO_STATIC_DATA", inline_data
+        )
+    else:
+        # A leftover site-data.js from an earlier --inline export is dead weight
+        # and misleads anyone reading the output directory.
+        (out / "site-data.js").unlink(missing_ok=True)
+
+    index = (out / "index.html").read_text(encoding="utf-8")
+    if CONFIG_MARKER not in index:
+        raise SystemExit("export_site: index.html has no site-config marker")
+    generated = ("site-config.js", "site-data.js") if inline else ("site-config.js",)
+    version = _asset_version(out, LINKED_ASSETS + generated)
+    tags = [f'<script src="{name}?v={version}"></script>' for name in generated]
+    index = index.replace(CONFIG_MARKER, "\n    ".join(tags))
+    for name in LINKED_ASSETS:
+        index = index.replace(f'"{name}"', f'"{name}?v={version}"')
+    (out / "index.html").write_text(index, "utf-8")
+    manifest["out"] = str(out)
+    return manifest
+
+
+def same_published_content(before: Path, after: Path) -> bool:
+    """Ignore the export clock and its HTML cache key when deciding if a commit is useful."""
+    if not before.is_file() or not after.is_file():
+        return False
+    if filecmp.cmp(before, after, shallow=False):
+        return True
+    if after.name == "index.html":
+        pattern = rb'\?v=[0-9a-f]{12}(?=")'
+    elif after.name in {"state.json", "site-config.js"}:
+        pattern = rb'"generated_at":"[^"]+"'
+    else:
+        return False
+    count = 0 if after.name == "index.html" else 1
+    return (re.sub(pattern, b"", before.read_bytes(), count=count)
+            == re.sub(pattern, b"", after.read_bytes(), count=count))
+
+
+def publish_site(repo: Path, checkout: Path, *, remote=None, branch="main", dry_run=False, **options):
+    """Preview or publish exported research records using a separate fast-forward-only Git checkout."""
+    # This module is also an executable script. Import the campaign lock only for publication.
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
+    from src.workflow import file_lock
+
+    repo, checkout = repo.resolve(), checkout.resolve()
+    if checkout == repo or repo.is_relative_to(checkout) or checkout.is_relative_to(repo / "runs"):
+        raise ValueError("Use a separate Pages checkout outside the campaign archive.")
+
+    def git(*args, directory=checkout):
+        result = subprocess.run(["git", "-C", str(directory), *args], text=True, capture_output=True,
+                                encoding="utf-8", errors="replace")
+        if result.returncode:
+            raise ValueError(result.stderr.strip() or result.stdout.strip() or f"git {args[0]} failed")
+        return result.stdout.rstrip("\n")
+
+    with file_lock(checkout.parent / ".scratch" / f"{checkout.name}-publish.lock"), tempfile.TemporaryDirectory() as temp:
+        git("check-ref-format", "--branch", branch, directory=repo)
+        if not (checkout / ".git").exists():
+            url = remote or "git@github.com:zhouk2-blip/Spiral-site.git"
+            git("clone", "--quiet", "--branch", branch, "--", url, str(checkout), directory=repo)
+        if git("symbolic-ref", "--short", "HEAD") != branch:
+            raise ValueError(f"The Pages checkout must be on {branch}.")
+        if remote:
+            actual = git("remote", "get-url", "--push", "origin")
+            local = repo / remote
+            if remote != actual and not (local.exists() and local.resolve() == (checkout / actual).resolve()):
+                raise ValueError("The configured publication remote differs from the checkout's push URL.")
+        if git("status", "--porcelain"):
+            raise ValueError("The Pages checkout has local edits. Preserve them before publishing.")
+        git("fetch", "--quiet", "origin", branch)
+        git("merge", "--ff-only", "--quiet", "FETCH_HEAD")
+
+        preview = repo / ".scratch" / "site-preview" if dry_run else Path(temp)
+        export_site(repo, preview, **options)
+        generated = {p.relative_to(preview).as_posix() for p in preview.rglob("*") if p.is_file()}
+        if any((preview / name).stat().st_size > 95 * 1024**2 for name in generated):
+            raise ValueError("An exported file exceeds the 95 MiB publication limit.")
+        owned = (*STATIC_FILES, ".nojekyll", "site-config.js", "site-data.js", DATA_DIR)
+        tracked = set(filter(None, git("ls-files", "-z", "--", *owned).split("\0")))
+        if (checkout / DATA_DIR).exists() and not (checkout / "site-config.js").is_file():
+            raise ValueError("The checkout contains an existing data directory from another project.")
+        changed = sorted(name for name in generated | tracked
+                         if not same_published_content(checkout / name, preview / name))
+        if dry_run:
+            return f"Preview: {preview}\n{len(changed)} changed publication files. No commit or push."
+        if changed:
+            # Exported HTML and its cache-busted assets must advance together.
+            for name in generated | tracked:
+                path = checkout / name
+                if path.resolve() != path:
+                    raise ValueError(f"Linked output path in Pages checkout: {name}")
+            for name in tracked - generated:
+                (checkout / name).unlink()
+            for name in generated:
+                dest = checkout / name
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(preview / name, dest)
+            git("add", "-A", "--", *[name for name in owned if (checkout / name).exists() or name in tracked])
+            git("commit", "--quiet", "-m", "Update SPIRAL campaign record")
+        if git("rev-list", "--count", "FETCH_HEAD..HEAD") != "0":
+            git("push", "--quiet", "origin", f"HEAD:refs/heads/{branch}")
+            return f"Published {git('rev-parse', '--short', 'HEAD')} on {branch}."
+        return "Published research record is current."
+
+
+def main(argv=None) -> int:
+    """Serve a live campaign, or write the same projections for static hosting."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repo", type=Path, default=REPO_ROOT)
-    parser.add_argument("--run-tag")
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8765)
-    return parser.parse_args()
-
-
-def main() -> int:
-    args = parse_args()
+    commands = parser.add_subparsers(dest="command", required=True)
+    serve = commands.add_parser("serve", help="open the read-only live dashboard")
+    export = commands.add_parser("export", help="write a static dashboard")
+    publish = commands.add_parser("publish", help="publish a static dashboard to a separate Pages checkout")
+    for command in (serve, export, publish):
+        command.add_argument("--repo", type=Path, default=REPO_ROOT)
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8765)
+    serve.add_argument("--run-tag")
+    for command in (export, publish):
+        command.add_argument("--run-tag", action="append", dest="run_tags")
+        command.add_argument("--default-run")
+        command.add_argument("--out", type=Path)
+        command.add_argument("--keep-logs", action="store_true")
+        command.add_argument("--title")
+        command.add_argument("--eyebrow")
+    export.add_argument("--inline", action="store_true")
+    publish.add_argument("--dry-run", action="store_true")
+    publish.add_argument("--remote", default=os.getenv("SPIRAL_SITE_REMOTE"))
+    publish.add_argument("--branch", default=os.getenv("SPIRAL_SITE_BRANCH", "main"))
+    args = parser.parse_args(argv)
     repo = args.repo.resolve()
-    run_tag = select_run_tag(repo, args.run_tag)
-    server = DashboardHTTPServer((args.host, args.port), repo, run_tag)
-    print(f"dashboard: http://{args.host}:{args.port} repo={repo} run_tag={run_tag}")
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        server.server_close()
+    if args.command in {"export", "publish"}:
+        options = dict(run_tags=args.run_tags, default_run=args.default_run, keep_logs=args.keep_logs,
+                       title=args.title, eyebrow=args.eyebrow)
+        if args.command == "export":
+            result = export_site(repo, args.out or repo / "site", inline=args.inline, **options)
+            print(f"Exported {len(result['runs'])} campaigns to {result['out']}")
+        else:
+            checkout = args.out or Path(os.getenv("SPIRAL_SITE_DIR", repo / "site"))
+            options["title"] = args.title or os.getenv("SPIRAL_SITE_TITLE", "SPIRAL campaign")
+            try:
+                print(publish_site(repo, checkout, remote=args.remote, branch=args.branch,
+                                   dry_run=args.dry_run, **options))
+            except (ValueError, OSError) as exc:
+                parser.exit(1, f"Publication failed: {exc}\n")
+        return 0
+    if args.run_tag and args.run_tag not in list_run_tags(repo):
+        parser.error(f"Unknown campaign: {args.run_tag}")
+    with DashboardHTTPServer((args.host, args.port), repo, args.run_tag) as server:
+        print(f"Dashboard: http://{args.host}:{server.server_port}", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
     return 0
 
 

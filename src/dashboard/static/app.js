@@ -32,7 +32,7 @@ const EVENT_DETAIL_KEYS = [
   "mechanism",
 ];
 const { rankNodes } = window.HacoNodeSearch;
-// A static export (src/dashboard/export_site.py) defines window.HACO_STATIC and the
+// A static export defines window.HACO_STATIC and the
 // page then reads pre-rendered JSON instead of the live server; with `inline`
 // the same data arrives as window.HACO_STATIC_DATA so file:// works too.
 const STATIC_SITE = window.HACO_STATIC || null;
@@ -75,8 +75,6 @@ const elements = {
   metricBestNode: document.getElementById("metric-best-node"),
   metricNodes: document.getElementById("metric-nodes"),
   metricRunning: document.getElementById("metric-running"),
-  metricLeases: document.getElementById("metric-leases"),
-  metricCapacity: document.getElementById("metric-capacity"),
   metricIssues: document.getElementById("metric-issues"),
   metricIssueLevel: document.getElementById("metric-issue-level"),
   metricAlert: document.querySelector(".metric-alert"),
@@ -131,8 +129,6 @@ const elements = {
   taskTableNote: document.getElementById("task-table-note"),
   candidateChecks: document.getElementById("candidate-checks"),
   candidateLog: document.getElementById("candidate-log"),
-  resourcePools: document.getElementById("resource-pools"),
-  slotGrid: document.getElementById("slot-grid"),
   findingsList: document.getElementById("findings-list"),
   findingCount: document.getElementById("finding-count"),
   eventsList: document.getElementById("events-list"),
@@ -186,7 +182,7 @@ function roundTag(node) {
 function provenanceText(node) {
   const parts = [Number.isInteger(node.round) ? `round ${node.round}` : "round not recorded"];
   if (node.ticket_id) parts.push(node.ticket_id);
-  parts.push(node.window_id ? `window ${node.window_id}` : "no exploration window");
+  if (node.window_id) parts.push(`window ${node.window_id}`);
   return parts.join(" · ");
 }
 
@@ -524,7 +520,7 @@ function renderAll() {
   if (!snapshot) return;
   renderMetrics(snapshot);
   renderTree(snapshot.nodes || []);
-  renderSlots(snapshot);
+  renderResearchRecord(snapshot);
   renderFindings(snapshot.issues || []);
   renderEvents(snapshot.events || []);
   renderInspector();
@@ -532,6 +528,59 @@ function renderAll() {
   elements.repoPath.textContent = STATIC_SITE
     ? `Campaign ${snapshot.run_tag || "—"}`
     : snapshot.repo || "Repository unavailable";
+}
+
+function renderResearchRecord(snapshot) {
+  const current = snapshot.workflow === "explore_exploit";
+  document.body.classList.toggle("workflow", current);
+  const record = document.getElementById("research-record");
+  record.hidden = !current;
+  if (!current) return;
+  const open = new Set();
+  if (record.dataset.runTag === snapshot.run_tag) {
+    record.querySelectorAll("details[open]").forEach(panel => open.add(panel.dataset.key));
+  }
+  record.dataset.runTag = snapshot.run_tag;
+  document.getElementById("research-question").textContent = snapshot.question;
+  const rounds = document.getElementById("research-rounds");
+  const claims = document.getElementById("research-claims");
+  rounds.replaceChildren();
+  claims.replaceChildren();
+  for (const round of snapshot.rounds) {
+    const panel = document.createElement("details");
+    panel.dataset.key = `round-${round.number}`;
+    panel.open = open.has(panel.dataset.key);
+    const title = document.createElement("summary");
+    title.textContent = `Round ${round.number} · ${round.strategy} · Parent ${round.parent}`;
+    panel.append(title);
+    labelledBlocks(panel, [
+      ["Selection", round.rationale], ["Evidence", round.evidence.join(", ")],
+      ...round.questions.map((q, i) => [round.children[i], q]),
+      ["Next test", round.curation?.next_test],
+      ...(round.curation?.hypothesis_summaries || []).map(s => [`Next test · ${s.hypothesis_id}`, s.next_test]),
+    ]);
+    rounds.prepend(panel);
+  }
+  if (!snapshot.rounds.length) rounds.textContent = "No round selected.";
+  for (const [id, claim] of Object.entries(snapshot.claims)) {
+    const panel = document.createElement("details");
+    panel.dataset.key = `claim-${id}`;
+    panel.open = open.has(panel.dataset.key);
+    const title = document.createElement("summary");
+    title.textContent = `${id} · ${claim.claim}`;
+    panel.append(title);
+    labelledBlocks(panel, [
+      ["Parent claim", claim.parent],
+      ["Next test", claim.summaries?.at(-1)?.next_test],
+      ...claim.evidence.map(e => [`${e.verdict} · ${e.node}`, e.finding]),
+    ]);
+    claims.append(panel);
+  }
+  const result = document.getElementById("confirmation-result");
+  const final = snapshot.confirmation;
+  result.hidden = !final.node;
+  result.textContent = final.node
+    ? `Final confirmation · ${final.node} · ${final.status}${final.mean == null ? "" : " · " + formatScore(final.mean)}` : "";
 }
 
 function closeNodeSearch() {
@@ -639,14 +688,8 @@ function renderMetrics(snapshot) {
     ? `${compactId(bestNode.id)} · ${bestNode.operator}`
     : "No scored node";
   elements.metricNodes.textContent = overview.nodes ?? 0;
-  elements.metricRunning.textContent = `${overview.running_nodes ?? 0} currently running`;
-  elements.metricLeases.textContent = overview.active_leases ?? 0;
-  const resources = Object.values(snapshot.resources || {});
-  const capacity = resources.reduce(
-    (total, resource) => total + Number(resource.capacity || 0),
-    0,
-  );
-  elements.metricCapacity.textContent = `${capacity} total capacity`;
+  elements.metricRunning.textContent = overview.measured == null
+    ? "Archived measurements" : `${overview.measured} measured`;
   elements.metricIssues.textContent = overview.issues ?? 0;
   const errors = (snapshot.issues || []).filter(
     (issue) => issue.severity === "error",
@@ -914,6 +957,8 @@ async function renderInspector() {
   const node = state.snapshot?.nodes.find(
     (candidate) => candidate.id === state.selectedNodeId,
   );
+  const source = document.getElementById("optimizer-source");
+  source.hidden = true;
   if (!node) {
     state.detailNodeId = null;
     elements.inspectorEmpty.hidden = false;
@@ -974,9 +1019,11 @@ async function renderInspector() {
   }
   try {
     const detail = await loadNodeDetail(runTag, node.id);
-    if (state.selectedNodeId !== node.id) return;
+    if (state.selectedNodeId !== node.id || state.snapshot?.run_tag !== runTag) return;
     state.detailNodeId = node.id;
     renderNodeSections({ ...node, ...detail, checks: node.checks });
+    source.hidden = !detail.source;
+    source.querySelector("pre").textContent = detail.source || "";
     renderSeedScores(detail.replicas || []);
     renderTaskRows(detail.tasks || []);
     elements.candidateLog.textContent = formatLogTail(detail.logs);
@@ -1139,77 +1186,6 @@ function renderCandidateChecks(checks) {
     item.className = `check-item severity-${check.severity}`;
     item.textContent = check.message;
     elements.candidateChecks.append(item);
-  });
-}
-
-function renderSlots(snapshot) {
-  elements.resourcePools.replaceChildren();
-  ["cuda"].forEach((device) => {
-    const resource = snapshot.resources?.[device] || {
-      capacity: 0,
-      used: 0,
-      available: 0,
-    };
-    const utilization =
-      resource.capacity > 0 ? Math.min(100, (resource.used / resource.capacity) * 100) : 0;
-    const pool = document.createElement("div");
-    pool.className = `pool pool-${device}`;
-    pool.innerHTML = `
-      <div class="pool-head">
-        <span>${escapeHtml(device)} pool</span>
-        <strong>${resource.used}/${resource.capacity}</strong>
-      </div>
-      <div class="pool-bar"><span style="width:${utilization}%"></span></div>
-      <div class="pool-usage">
-        <span>${resource.available} available</span>
-        <span>${escapeHtml(resource.profile?.cpu_cores ?? "—")} CPU cores / lease</span>
-      </div>
-    `;
-    elements.resourcePools.append(pool);
-  });
-
-  elements.slotGrid.replaceChildren();
-  const slots = snapshot.slots || [];
-  if (!slots.length) {
-    const empty = document.createElement("div");
-    empty.className = "empty-list";
-    empty.textContent = "No build slots are configured yet.";
-    elements.slotGrid.append(empty);
-    return;
-  }
-  slots.forEach((slot) => {
-    const card = document.createElement("article");
-    card.className = "slot-card";
-    const lease = slot.lease || {};
-    const detail =
-      slot.hypothesis ||
-      slot.pair ||
-      (slot.state === "idle" ? "Available for the next candidate." : "No metadata recorded.");
-    card.innerHTML = `
-      <div class="slot-card-head">
-        <span class="slot-name">slot-${slot.slot}</span>
-        <span class="slot-state ${escapeHtml(slot.state)}">${escapeHtml(slot.state)}</span>
-      </div>
-      <span class="slot-device ${escapeHtml(slot.device || "")}">${escapeHtml(
-        slot.device || "unassigned",
-      )}</span>
-      <p class="slot-detail">${escapeHtml(detail)}</p>
-      <span class="slot-resource">${escapeHtml(
-        lease.resource_id || "no execution lease",
-      )}${lease.gpu_id ? ` / gpu ${escapeHtml(lease.gpu_id)}` : ""}</span>
-    `;
-    if (slot.node_id) {
-      card.addEventListener("click", () => {
-        const candidate = snapshot.nodes.find(
-          (node) =>
-            node.id === slot.node_id ||
-            node.id.startsWith(slot.node_id) ||
-            slot.node_id.startsWith(node.short_id),
-        );
-        if (candidate) selectNode(candidate.id);
-      });
-    }
-    elements.slotGrid.append(card);
   });
 }
 

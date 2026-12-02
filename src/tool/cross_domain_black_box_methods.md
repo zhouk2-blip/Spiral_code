@@ -2,7 +2,7 @@
 
 Last updated: 2026-08-18.
 
-This is an `explore`-only source catalog for the Idea agent. It contains recent
+Idea can consult these sources when designing a lineage root. The catalog covers
 2024–2026 work from high-impact venues with strong reported empirical results
 and author-released code. These papers are not molecular-optimization baselines,
 and the catalog intentionally leaves transfer ideas to the agent.

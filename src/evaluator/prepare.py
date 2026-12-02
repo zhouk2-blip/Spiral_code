@@ -49,7 +49,7 @@ def rdkit_canonicalizer() -> tuple[Callable[[str], str | None], str]:
         from rdkit import Chem, rdBase
     except ImportError as exc:
         raise PreparationError(
-            "RDKit is required. Run server/bootstrap.sh before prepare.py."
+            "RDKit is required. Install requirements-evaluator.txt in the evaluator environment."
         ) from exc
 
     def canonicalize(smiles: str) -> str | None:
