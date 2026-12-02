@@ -44,6 +44,7 @@ from src.protocol.policy_core import (
     agents,
     agent_outputs,
     campaign,
+    multilineage,
     evidence,
     execution,
     molecules,
@@ -179,7 +180,8 @@ def init_command(paths: Paths, settings_path: Path) -> dict[str, Any]:
         if allocation:
             raw['assigned_gpu_ids'] = allocation['assigned_gpu_ids']
         snapshot = campaign.initial_snapshot(raw)
-        snapshot['hypothesis_tree'] = hypotheses.initialize(campaign.global_objective(snapshot)['research_question'])
+        if 'hypothesis_tree' not in snapshot:
+            snapshot['hypothesis_tree'] = hypotheses.initialize(campaign.global_objective(snapshot)['research_question'])
         if allocation:
             snapshot['slurm_allocation'] = allocation
         write_json(paths.settings, snapshot["settings"])
@@ -205,6 +207,8 @@ def hypotheses_command(paths, ident=None):
             'parent_id': row['parent_id'], 'question': row['question'],
             'assessment': (row['summaries'][-1]['assessment'] if row['summaries'] else 'unknown')}
             for i, row in nodes.items()}}
+        if multilineage.enabled(snapshot):
+            result['search_rounds'] = tree.get('search_rounds', [])
     elif ident in nodes:
         result = {'id': ident, 'path': list(reversed(list(hypotheses.ancestors(nodes, ident)))), **nodes[ident]}
     else:
@@ -298,6 +302,10 @@ def _plan_locked(paths, answered):
     if _resume_round_close(paths, snapshot, view) is not None:
         snapshot = load_snapshot(paths)
         view = ledger.view('campaign', snapshot)
+    if multilineage.enabled(snapshot) and not campaign.round_closed(snapshot):
+        raise ProtocolError('close the completed round before planning another Parent selection')
+    if snapshot['stage'] == 'confirmation':
+        managed = False
     if managed:
         snapshot = _prepare_exploration_window(paths, snapshot, view)
         try:
@@ -328,6 +336,23 @@ def _plan_locked(paths, answered):
         if managed:
             view['catalog'] = release
     decision = None
+    if snapshot['campaign_status'] == multilineage.SEARCH:
+        raw = agents.context_for(
+            'search_policy', mode='parent_selection', round=snapshot['round'] + 1,
+            global_objective=campaign.global_objective(snapshot),
+            execution_slot_count=snapshot['settings']['execution_slot_count'],
+            max_parent_rounds=snapshot['settings']['max_parent_rounds'], parents=multilineage.frontier(snapshot, view),
+            recent_selections=snapshot['hypothesis_tree'].get('search_rounds', [])[-4:],
+            active_round_injection=snapshot.get('active_injection'))
+        context = contexts.compact_context('search_policy', raw, paths.root, snapshot, view=view,
+                                          ticket={'catalog_version': release['version']} if managed else None)
+        if anonymity.enabled(paths.root):
+            labels = anonymity.for_campaign(paths.root, snapshot)
+            context = anonymity.present(context, paths.run, labels)
+            _refuse_leaked_objectives(context, labels, 'the Parent selection request')
+        adapter = paths.adapter()
+        decision = agents.request('search_policy', context, adapter)
+        answered.append((adapter, context))
     # Hidden confirmation plans its replication without any research agent.
     if snapshot["stage"] == "research_in_depth" and snapshot["campaign_status"] == "research_in_depth":
         direction = campaign.research_direction(snapshot)
@@ -434,7 +459,7 @@ def _plan_locked(paths, answered):
                 ticket['source_node_ids'] = list(dict.fromkeys(
                     n for n in (ticket.get('parent_node_id'), redesign['failed_node']) if n))
                 ticket['hypothesis_ids'] = redesign['hypothesis_ids']
-            if (ticket['stage'] == 'discovery' and ticket['kind'] == 'improve'
+            if (snapshot['campaign_status'] != multilineage.SEARCH and ticket['stage'] == 'discovery' and ticket['kind'] == 'improve'
                     and not snapshot.get('discovery_screen') and proposal.get('initial_hypothesis')):
                 opening = proposal['initial_hypothesis']['id']
                 ticket['hypothesis_ids'] = list(dict.fromkeys([opening, *ticket.get('hypothesis_ids', [])]))
@@ -1688,7 +1713,7 @@ class PlanObstacleHandoff(Handoff):
             obstacle = {'ticket_id': ticket_id, 'round': ticket['round'], **record['plan_obstacle']}
             for ident in ids:
                 snapshot['hypothesis_tree']['nodes'][ident].setdefault('obstacles', []).append(obstacle)
-            if ticket['stage'] == 'discovery':
+            if ticket['stage'] == 'discovery' and snapshot['campaign_status'] != multilineage.SEARCH:
                 # Return the unfilled screening position to its original design
                 # role. The failed code stays in the ledger as scientific evidence.
                 lineage = snapshot['lineages'][ticket['lineage_id']]
@@ -2081,6 +2106,14 @@ def close_round_command(paths: Paths) -> dict[str, Any]:
             return {'round': snapshot['round'], 'stage': snapshot['stage'],
                     'campaign_status': snapshot['campaign_status'], 'already_closed': True}
 
+        if multilineage.enabled(snapshot) and snapshot['stage'] == 'confirmation':
+            if not campaign.round_complete(snapshot):
+                raise ProtocolError('finish the hidden panel before closing confirmation')
+            results = _round_results(snapshot)
+            closed = campaign.close_round(snapshot, results, evidence_view={})
+            return _commit_round_close(paths, closed, ledger.view('campaign', closed), results, {}, {}, {},
+                base_sequence=snapshot['sequence'], event='confirmation_round_closed', detail={})
+
         if not snapshot.get("pending_anchor_selection"):
             if not campaign.round_complete(snapshot):
                 raise ProtocolError("the round still has pending, reserved, or running tickets")
@@ -2179,7 +2212,7 @@ def _finish_round_close(paths, transaction, view):
     if not report.is_file():
         report = _write_report(paths, snapshot, view, transaction['results'], transaction['curate'], transaction['shortlists'])
     review_result = recovery_path = None
-    if reviews.enabled(paths.root):
+    if snapshot['stage'] != 'confirmation' and reviews.enabled(paths.root):
         _absorb_research_round(paths, snapshot, view)
         curate, recovery_path = transactions.resolved_report(paths.root, transaction)
         review_result = reviews.finish_round(paths.root, load_snapshot(paths), view, curate)
@@ -2359,7 +2392,7 @@ def human_command(paths: Paths, input_path: Path) -> dict[str, Any]:
         if not isinstance(action, dict):
             raise ProtocolError(f"{input_path} is not a human-action object")
         view = (paths.ledger().view('campaign', snapshot)
-                if action.get('action') in {'select_anchor', 'select_finetune_node'} else None)
+                if action.get('action') in {'select_anchor', 'select_finetune_node', 'nominate_final_node'} else None)
         snapshot = campaign.apply_human_action(snapshot, action, evidence_view=view)
         # The audit log is where a human action is kept in full. The snapshot
         # every agent can read keeps only the fact that one happened.
@@ -2591,6 +2624,8 @@ def status_command(paths: Paths) -> dict[str, Any]:
         "run_tag": paths.run_tag,
         "stage": snapshot["stage"],
         "campaign_status": snapshot["campaign_status"],
+        **({'max_parent_rounds': snapshot['settings']['max_parent_rounds'],
+            'parents': multilineage.frontier(snapshot, view)} if multilineage.enabled(snapshot) else {}),
         "round": snapshot["round"],
         "execution_slot_count": snapshot["settings"]["execution_slot_count"],
         "slurm_allocation": snapshot.get("slurm_allocation"),
@@ -2830,6 +2865,9 @@ def _write_report(
         "generated_at": utc_now(),
     }
     path = destination / f"round-{round_number:04d}.json"
+    history = (snapshot.get('hypothesis_tree') or {}).get('search_rounds', [])
+    if history and history[-1]['round'] == round_number:
+        report['parent_selection'] = history[-1]
     write_json(path, report)
     return path
 

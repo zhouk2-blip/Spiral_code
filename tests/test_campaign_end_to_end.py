@@ -28,13 +28,13 @@ from tests import fixtures, hypothesis_fixtures as science
 class EndToEndCampaignTest(unittest.TestCase):
     maxDiff = None
 
-    def setUp(self, *, historical_contracts=True) -> None:
+    def setUp(self, *, historical_contracts=True, **campaign_settings) -> None:
         self._handle = tempfile.TemporaryDirectory(prefix="haco-campaign-")
         self.addCleanup(self._handle.cleanup)
         self.repo = Path(self._handle.name)
         self.paths = graph_policy.Paths(self.repo, "campaign")
         settings = self.repo / "settings.json"
-        settings.write_text(json.dumps(fixtures.settings(run_tag="campaign")))
+        settings.write_text(json.dumps(fixtures.settings(run_tag="campaign", **campaign_settings)))
         graph_policy.init_command(self.paths, settings)
         self.historical_contracts = historical_contracts
         if historical_contracts:
@@ -167,6 +167,11 @@ class EndToEndCampaignTest(unittest.TestCase):
                 if ticket['kind'] in {'improve', 'ablation'}:
                     request = read_json(Path(graph_policy.brief_command(self.paths, slot, 'improve')['brief']))
                     contrast = science.contrast(request['context'])
+                    if 'sibling_questions' in request['context']:
+                        intent['design_comparison']['candidate_computation'] = ticket['question']
+                        claim = dict(science.idea(lineage)['initial_hypothesis'],
+                                     id='h-' + ticket['ticket_id'], parent_id=ids[0], question=ticket['question'])
+                        intent.update(proposed_hypothesis=claim, hypothesis_ids=[*ids, claim['id']])
                     if contrast:
                         intent['design_comparison']['candidate_computation'] = (
                             'Keep the sampler fixed and select the candidate from the least visited neighborhood.')
@@ -209,7 +214,7 @@ class EndToEndCampaignTest(unittest.TestCase):
             replicas=[execution.replica_from_summary(
                 summaries[seed], seed=seed, slot=slot, gpu_id=slot, profile=profile)
                 for seed in ticket["seeds"]],
-            analysis=analysis_report, profile_epoch=epoch)
+            analysis=None if ticket['stage'] == 'confirmation' else analysis_report, profile_epoch=epoch)
         path = self.repo / "result.json"
         write_json(path, result)
         graph_policy.record_command(self.paths, ticket["ticket_id"], path)

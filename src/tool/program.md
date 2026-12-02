@@ -25,6 +25,17 @@ and must return is stated in its own `.claude/agents/<role>.md`.
 
 ## The stages
 
+New campaigns use `explore_exploit`. Discovery binds one distinct Idea per
+configured lineage. Draft implements each root. Every root completes the
+Search seed panel. In `multi_lineage_search`, dispatch Search Policy for
+`parent_selection`, then dispatch the sibling Improve tickets on their
+assigned slots. One registered round spends one opportunity on the shared
+Parent. Curate closes the round before Search Policy sees its results. At
+a settled boundary a human can nominate the frozen optimizer directly with
+`nominate_final_node`. The next tickets evaluate it on hidden seeds.
+
+The following stage gates apply to campaigns using the staged workflow.
+
 ```text
 Discovery           Draft implements Idea's full architecture as the lineage root on the screening seed.
                     A runnable released base-paper implementation gets a matched evaluation attached to that root.
@@ -250,7 +261,7 @@ identity and current parallel intents; it does not assume a mutable slot alias
 still describes the original task.
 
 New hypothesis rounds on Idea-root campaigns bind Discovery ideas in ticket order. Once Idea A binds,
-Draft A and Idea B can run concurrently. Improve planning uses the same order across Improve and
+Draft A and Idea B can run concurrently. In staged campaigns Improve planning uses the same order across Improve and
 ablation tickets in the round: after A's intent binds, apply A can overlap plan B. Slot setup, Draft
 plans, implementation and evaluation can proceed independently. An unanswered or rejected design
 holds the later planning requests until it binds or its ticket terminates. Each newly released request

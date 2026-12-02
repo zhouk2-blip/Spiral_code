@@ -103,7 +103,7 @@ CURATE_MODES = {'historical_review': 'catalog_review'}
 #: Anchor, and an Anchor selection never plans an experiment.
 ANCHOR_SELECTION = 'anchor_selection'
 SEARCH_POLICY_MODES = {ANCHOR_SELECTION: 'anchor_decision', 'method_research': 'method_research',
-                       'experiment_planning': 'search_policy'}
+                       'experiment_planning': 'search_policy', 'parent_selection': 'parent_selection'}
 
 
 def payload_kind(role: str, context: Mapping[str, Any]) -> str:
@@ -163,7 +163,7 @@ def validate(
         _check_hypothesis_contract(role, kind, payload, context)
     if context.get('serial_designs') and role in {'idea', 'improve'} and kind in {'method_proposal', 'research_intent'}:
         _check_decision_contrast(role, payload, context)
-    if kind == 'method_research':
+    if kind in {'parent_selection', 'method_research'}:
         return payload
     if kind == 'anchor_decision':
         _check_anchor_decision(payload, context)

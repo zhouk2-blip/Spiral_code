@@ -5,7 +5,7 @@ molecular-optimization algorithm. Research agents choose the science; a
 deterministic protocol keeps the experiments comparable, auditable, and
 recoverable.
 
-This `hypothesis_structure` branch contains the research framework, with no tracked
+This `explore_exploit` branch contains the research framework, with no tracked
 `runs/` data. Experiment archives stay on the server under
 `runs/<RUN_TAG>/nodes/` and are never pushed anywhere; the only thing published
 is the [static research site](#viewing-a-campaign), republished at every round close.
@@ -32,6 +32,25 @@ score of one evaluation is `val_score`, the equal-weight mean of the five final
 Top-1 values. A node is ranked by the arithmetic mean of its seed-level scores.
 
 ## The campaign
+
+New campaigns use `search_workflow: explore_exploit`. Set
+`discovery_lineage_budget` to the number of distinct Idea/Draft roots. Every
+root completes the same Search seed panel. After Curate closes the round,
+Search Policy chooses one measured Parent across all lineages and assigns
+one question per execution slot. Improve plans and evaluates the siblings
+in parallel. Each Parent can be selected in `max_parent_rounds` registered
+rounds (default 3). Reopening a plan resumes that same opportunity.
+
+The Search Policy request contains the available Parents, their remaining
+rounds and recent selections. The hypothesis tree records the decision and
+links the sibling tickets to their claims and results. At a closed search
+round a human can use `nominate_final_node` to freeze any measured optimizer
+and run hidden confirmation. Exhausting the Parent pool opens the nomination gate.
+
+### Staged campaigns
+
+Existing staged runs and new runs explicitly using `search_workflow: staged`
+follow the stages below.
 
 ```text
 A. Discovery

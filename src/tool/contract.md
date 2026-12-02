@@ -36,6 +36,8 @@ seed panel, or any evaluator internal.
   announced in `init`. That number is campaign stage policy, not a constant:
   Discovery uses 10, and the agent selects one of `[1, 2, 5, 10]` for a
   Research-in-Depth profile epoch, which Finetune and hidden confirmation keep.
+  Multi-lineage search uses the configured Discovery batch and timeout for every
+  root, Child and final confirmation.
   Candidate code reads it from the protocol and must never assume a value.
 - Batch size controls feedback frequency only. The oracle budget is 300 per task
   at every batch size.
@@ -139,13 +141,18 @@ seed panel, or any evaluator internal.
 - Before the first formal replica, the Candidate bundle and dependency lock are
   sealed. Subsequent replicas require the same seal. Changes create a new Child;
   shared model blobs remain immutable and each Objective starts with clean state.
-- The **Anchor** is the lineage's formal reference, retained for the next Sibling
+- In `explore_exploit`, all roots complete the Search panel. Search Policy selects
+  one measured code Parent per round across the campaign. Each execution slot tests
+  a distinct sibling question. Registering the round charges the Parent once.
+  `max_parent_rounds` defaults to three. A Child starts with its own full quota.
+  A human may nominate a measured node between search rounds for hidden confirmation.
+- In staged campaigns the **Anchor** is the lineage's formal reference, retained for the next Sibling
   Wave or exploration window. It is selected for the work it supports next, not
   defined as the highest single result. A **Parent** is what one experiment
   inherits. The two are distinct: in a Discovery or Finetune wave every Child's
   Parent is the Anchor, and in Research in Depth the Search Policy names a Parent
   per experiment, which need not be the Anchor and promotes nothing.
-- The campaign runs four stages: **Discovery**, **Research in Depth**,
+- The staged workflow runs four stages: **Discovery**, **Research in Depth**,
   **Finetune** and hidden **Confirmation**. Discovery screens the Method
   Lineages and then gives each finalist a configured budget of free improvement
   (`discovery_improvement_budget` Children, in waves of
@@ -184,7 +191,7 @@ seed panel, or any evaluator internal.
   the close of a finalist's free-improvement wave in Discovery, an ended
   exploration window in Research in Depth, and the close of a Layer wave in
   Finetune. The Discovery screen itself is deterministic and asks no one.
-- One role, the **Search Policy**, holds both research decisions, as two
+- In the staged workflow, the **Search Policy** holds both research decisions, as two
   requests under two contracts. Asked to plan, it arranges each experiment's
   Parent and change and returns a `search_policy` portfolio. Asked with
   `mode: anchor_selection`, it selects the Anchor and returns an
@@ -250,8 +257,9 @@ two-Anchor trial or potential candidate; such actions are refused. See
   audit-only rationale. The node must belong to the selected lineage and hold
   complete Search Seed evidence in the current profile epoch.
 - Three Confirmation Seeds are reserved before the campaign starts and are
-  invisible to every search component. They are used once, after Finetune is
-  finished and a human nominates the final node, and the campaign locks afterwards.
+  invisible to every search role. A human nominates the final node at a closed
+  multi-lineage search round, or after Finetune in a staged campaign. Hidden
+  confirmation evaluates the nominated node and locks the campaign afterwards.
 - A repository may carry a held-out suite (`data/heldout_tasks.json`: Osimertinib
   MPO and Amlodipine MPO) of Objectives the campaign never optimizes. Each
   Research-in-Depth Anchor is evaluated on it under eight fixed seeds before the

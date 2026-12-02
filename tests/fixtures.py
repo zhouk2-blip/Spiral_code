@@ -24,6 +24,7 @@ TASKS = ("zaleplon_mpo", "deco_hop", "drd2_docking", "median_2", "sitagliptin_mp
 #: counts live in ``campaign_settings.example.json`` and are asserted separately.
 SETTINGS: dict[str, Any] = {
     "run_tag": "fixture",
+    "search_workflow": "staged",
     "task_ids": list(TASKS),
     "discovery_lineage_budget": 4,
     "discovery_top_k": 3,

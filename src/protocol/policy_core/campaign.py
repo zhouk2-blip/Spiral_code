@@ -15,7 +15,7 @@ import copy
 from typing import Any, Mapping, Sequence
 
 from . import ProtocolError, TERMINAL_TICKET_STATES, canonical_hash, finite_float, reraise_as, utc_now, validate_payload
-from . import exploration
+from . import exploration, hypotheses, multilineage
 from .catalog import contribution_status
 from .evidence import macro_mean
 
@@ -162,6 +162,8 @@ def normalize_settings(raw: Mapping[str, Any]) -> dict[str, Any]:
         for name in _CURRENT_FLOW_DEFAULTS:
             del settings[name]
     settings.update({key: copy.deepcopy(value) for key, value in raw.items()})
+    if settings.get('search_workflow') == multilineage.MODE:
+        settings.setdefault('max_parent_rounds', multilineage.DEFAULT_PARENT_ROUNDS)
     # Derived values are recomputed here, so a frozen settings dict re-normalizes.
     for derived in DERIVED_SETTINGS:
         settings.pop(derived, None)
@@ -176,10 +178,11 @@ def normalize_settings(raw: Mapping[str, Any]) -> dict[str, Any]:
     overlap = sorted(set(seeds) & set(confirmation))
     if overlap:
         raise CampaignError(f"Confirmation Seeds {overlap} are visible to the search")
-    if settings["discovery_top_k"] > settings["discovery_lineage_budget"]:
-        raise CampaignError("discovery_top_k cannot exceed discovery_lineage_budget")
-    if setting(settings, "discovery_finalist_count") > settings["discovery_top_k"]:
-        raise CampaignError("discovery_finalist_count cannot exceed discovery_top_k")
+    if settings.get('search_workflow') != multilineage.MODE:
+        if settings["discovery_top_k"] > settings["discovery_lineage_budget"]:
+            raise CampaignError("discovery_top_k cannot exceed discovery_lineage_budget")
+        if setting(settings, "discovery_finalist_count") > settings["discovery_top_k"]:
+            raise CampaignError("discovery_finalist_count cannot exceed discovery_top_k")
 
     tasks = list(settings["task_ids"])
     if len(set(tasks)) != len(tasks):
@@ -217,7 +220,7 @@ def _stage_value(by_stage: Mapping[str, Any], stage: str) -> Any:
 
 def _task_timeout(settings: Mapping[str, Any], stage: str) -> int:
     base = int(settings["base_task_timeout_seconds"])
-    if stage in DEPTH_PROFILE_STAGES:
+    if stage in DEPTH_PROFILE_STAGES and settings.get('search_workflow') != multilineage.MODE:
         return int(round(base * float(settings["research_in_depth_timeout_multiplier"])))
     return base
 
@@ -267,8 +270,8 @@ def stage_profile(
 
 def _default_batch_size(snapshot: Mapping[str, Any], stage: str) -> int:
     configured = snapshot["settings"]["suggestion_batch_size_by_stage"]
-    if stage == "discovery":
-        return int(configured[stage])
+    if stage == "discovery" or multilineage.enabled(snapshot):
+        return int(configured["discovery"])
     epoch = snapshot.get("profile_epoch")
     if not epoch:
         raise CampaignError(
@@ -330,9 +333,9 @@ def initial_snapshot(settings: Mapping[str, Any]) -> dict[str, Any]:
             "discovery_finalist_count, discovery_improvement_budget, discovery_improvement_wave_size, "
             "finetune_wave_size and finetune_max_children instead"
         )
-    normalized = normalize_settings(settings)
+    normalized = normalize_settings({'search_workflow': multilineage.MODE, **settings})
     budget = int(normalized["discovery_lineage_budget"])
-    return {
+    snapshot = {
         "schema_version": SNAPSHOT_VERSION,
         "discovery_design": "idea_root",
         "run_tag": str(normalized["run_tag"]),
@@ -362,6 +365,9 @@ def initial_snapshot(settings: Mapping[str, Any]) -> dict[str, Any]:
         "human_actions": [],
         "locked": False,
     }
+    if multilineage.enabled(snapshot):
+        snapshot['hypothesis_tree'] = hypotheses.initialize(global_objective(snapshot)['research_question'])
+    return snapshot
 
 
 def _lineage_id(index: int) -> str:
@@ -414,7 +420,7 @@ def plan(
 ) -> dict[str, Any]:
     """Produce the immutable work plan for the current frozen boundary.
 
-    ``agent_decision`` carries the Agent Search Policy in Research in Depth and
+    ``agent_decision`` carries the Search Policy in multi-lineage rounds and Research in Depth and
     is ignored in the structurally constrained stages, where the protocol owns
     ticket formation.
     """
@@ -426,6 +432,8 @@ def plan(
         raise CampaignError("the campaign is complete")
 
     stage = snapshot["stage"]
+    if multilineage.enabled(snapshot) and not round_closed(snapshot):
+        raise CampaignError('close the active round before planning another Parent selection')
     if (stage == 'research_in_depth' and status == 'research_in_depth'
             and (snapshot.get('active_plan') or {}).get('round', 0) > snapshot['round']):
         raise CampaignError('close-round before planning the next exploration batch')
@@ -439,6 +447,17 @@ def plan(
     if status == "confirmation_pending":
         tickets = _confirmation_tickets(snapshot, evidence_view, round_number)
         batch = _default_batch_size(snapshot, "confirmation")
+    elif status == multilineage.SEARCH:
+        with reraise_as(CampaignError):
+            selected = multilineage.select(snapshot, evidence_view, agent_decision)
+        tickets = []
+        for position in selected['positions']:
+            ticket = _ticket(kind='improve', role='structural', stage=stage, round_number=round_number,
+                             lineage_id=selected['lineage_id'], parent_node_id=selected['parent_node_id'],
+                             seeds=snapshot['settings']['search_seeds'], objective=position['question'])
+            tickets.append({**ticket, **position, 'rationale': selected['rationale'],
+                            'source_node_ids': selected['source_node_ids']})
+        batch = _default_batch_size(snapshot, stage)
     elif stage == "discovery":
         tickets = _discovery_tickets(snapshot, evidence_view, round_number)
         batch = _default_batch_size(snapshot, stage)
@@ -476,7 +495,9 @@ def plan(
         "created_at": utc_now(),
         "plan_hash": "0" * 64,
     }
-    if snapshot.get("discovery_design") == "idea_root" and "hypothesis_tree" in snapshot:
+    if status == multilineage.SEARCH:
+        work_plan.update(parent_selection=agent_decision, parent_move=selected['move'])
+    elif snapshot.get("discovery_design") == "idea_root" and "hypothesis_tree" in snapshot:
         work_plan["serial_designs"] = True
     if stage == 'research_in_depth' and status == 'research_in_depth' and (snapshot.get('profile_epoch') or {}).get('baselined'):
         work_plan['exploration_window_id'] = window['window_id']
@@ -653,7 +674,7 @@ def _discovery_tickets(
         return tickets
 
     shortlist = _discovery_representatives(snapshot, view)
-    top_k = shortlist[: int(settings["discovery_top_k"])]
+    top_k = shortlist if multilineage.enabled(snapshot) else shortlist[: int(settings["discovery_top_k"])]
     for lineage_id, node_id, _score in top_k:
         node = view["nodes"][node_id]
         missing = [seed for seed in seeds if seed not in set(node.get("evaluations", []))]
@@ -667,7 +688,8 @@ def _discovery_tickets(
                     seeds=missing,
                     node_id=node_id,
                     role="replication",
-                    objective="add the remaining Search Seeds to a Top-K representative",
+                    objective=("complete the lineage root's Search panel" if multilineage.enabled(snapshot)
+                               else "add the remaining Search Seeds to a Top-K representative"),
                 )
             )
     return tickets
@@ -1686,6 +1708,25 @@ def close_round(
     if updated["campaign_status"] == "confirmation_pending":
         return _close_confirmation(updated, completed_results)
 
+    if multilineage.enabled(updated):
+        if round_closed(snapshot):
+            return copy.deepcopy(snapshot)
+        if not round_complete(updated):
+            raise CampaignError('finish every sibling before closing the round')
+        _close_tickets(updated)
+        if updated['campaign_status'] == 'discovery':
+            if any(not (node := _node(view, line['root_node'])) or not _is_ok(node)
+                   or not node['aggregate_score']['complete'] for line in updated['lineages'].values()):
+                return updated
+            updated['campaign_status'] = multilineage.SEARCH
+            for lineage in updated['lineages'].values():
+                lineage['state'] = multilineage.SEARCH
+        for lid, node_ids in scope.items():
+            _count_children(updated['lineages'][lid], node_ids, view)
+        if not any(card['rounds_remaining'] for card in multilineage.frontier(updated, view).values()):
+            updated['campaign_status'] = 'awaiting_final_nomination'
+        return updated
+
     if updated["campaign_status"] == "awaiting_finetune_selection":
         # Research in Depth was stopped while this round was open. Its results are
         # recorded and counted; no window is opened, extended or ended for them.
@@ -1944,7 +1985,7 @@ def apply_human_action(
         "stop_research_in_depth": _human_stop,
         "select_finetune_node": lambda state, request: _human_select_finetune_node(state, request, evidence_view),
         "stop_finetune": _human_stop_finetune,
-        "nominate_final_node": _human_nominate,
+        "nominate_final_node": lambda state, request: _human_nominate(state, request, evidence_view),
     }[name]
     handler(updated, payload)
     updated["human_actions"].append(
@@ -2181,10 +2222,16 @@ def _human_stop_finetune(snapshot: dict[str, Any], _action: Mapping[str, Any]) -
     _finish_finetune(snapshot, "human_stop")
 
 
-def _human_nominate(snapshot: dict[str, Any], action: Mapping[str, Any]) -> None:
+def _human_nominate(snapshot: dict[str, Any], action: Mapping[str, Any], view=None) -> None:
     # A campaign stopped before Finetune existed waits here as ``confirmation_pending``.
     legacy = snapshot["campaign_status"] == "confirmation_pending" and not snapshot.get("nominated_node")
-    if snapshot["campaign_status"] != "awaiting_final_nomination" and not legacy:
+    if multilineage.enabled(snapshot):
+        if snapshot['campaign_status'] not in {multilineage.SEARCH, 'awaiting_final_nomination'} or not _settled_boundary(snapshot):
+            raise CampaignError('nominate a measured optimizer between multi-lineage rounds')
+        if action.get('nominated_node') not in multilineage.frontier(snapshot, view or {'nodes': {}}):
+            raise CampaignError('nominate a measured optimizer from this campaign')
+        snapshot['stage'] = 'confirmation'
+    elif snapshot["campaign_status"] != "awaiting_final_nomination" and not legacy:
         raise CampaignError("nominate the final node only after Finetune is finished")
     node_id = action.get("nominated_node")
     if not node_id:
@@ -2193,7 +2240,7 @@ def _human_nominate(snapshot: dict[str, Any], action: Mapping[str, Any]) -> None
     snapshot["confirmation"] = {"completed_seeds": [], "nominated_at": utc_now()}
     snapshot["campaign_status"] = "confirmation_pending"
     for lineage in snapshot["lineages"].values():
-        if lineage["state"] in {"research_in_depth", "finetune", "finetune_complete"}:
+        if multilineage.enabled(snapshot) or lineage["state"] in {"research_in_depth", "finetune", "finetune_complete"}:
             lineage["state"] = "confirmation_pending"
 
 
@@ -2215,6 +2262,9 @@ def register_plan(snapshot: Mapping[str, Any], work_plan: Mapping[str, Any]) -> 
     updated = advance(snapshot)
     if updated.get("pending_anchor_selection"):
         raise CampaignError("close the open Anchor decision before starting a new round")
+    if updated['campaign_status'] == multilineage.SEARCH:
+        with reraise_as(CampaignError):
+            multilineage.register(updated, work_plan)
     if updated['campaign_status'] == 'research_in_depth' and (updated.get('profile_epoch') or {}).get('baselined'):
         with reraise_as(CampaignError):
             window = exploration.open_window(updated)
@@ -2289,6 +2339,8 @@ def complete_ticket(
 
     lineage = updated["lineages"].get(str(ticket["lineage_id"]))
     if lineage is None:
+        return updated
+    if updated['campaign_status'] == multilineage.SEARCH:
         return updated
     if ticket_id in lineage.get('recovery_registrations', {}):
         lineage['recovery_registrations'][ticket_id]['node_id'] = node_id

@@ -41,6 +41,9 @@ python3 src/protocol/graph_policy.py task-input --run-tag RUN_TAG --ref REF /con
    execution and mechanism evidence apart.
 4. Name the unresolved obstacle, and the one test that would separate the
    remaining explanations.
+   For siblings sharing a Parent, compare each Child with that Parent. Cite which
+   result supports a deeper test, reopens an earlier question, or motivates a test
+   on another lineage. Mark transfer as a prediction until that lineage tests it.
 
 # Output — STRICT
 

@@ -6,6 +6,14 @@ At checkout, GitHub's `new_arch`, the local `code/new_arch` tracking ref and
 
 ## What a campaign remembers
 
+In multi-lineage search, `hypothesis_tree.search_rounds` records the selected
+code Parent, lineage, move, explore/exploit strategy, cited evidence, rationale
+and the sibling tickets for every registered round. Each experiment link names
+its actual code Parent and question. Its scientific parent is the claim it
+refines. A cross-lineage reference can support a new test while the Child
+inherits code from exactly one Parent. Curate records the evidence, limitations
+and next test on the affected claims and ancestors before the next selection.
+
 | Record | Owner and meaning |
 | --- | --- |
 | Campaign root | Initialization opens the broad research question. |

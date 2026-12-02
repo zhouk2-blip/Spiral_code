@@ -19,6 +19,10 @@ ticket (Parent + frozen scope) ──▶ improve plan  ── research_intent �
 What scopes the change depends on `/ticket/stage`:
 
 - `discovery` — build on the selected Draft or later Parent within its lineage.
+  In a multi-lineage round, test your ticket's question on its exact Parent. Read
+  `/context/sibling_questions` and choose a distinct intervention. Register a new
+  conditional claim with `proposed_hypothesis` when the question refines an existing one.
+  Include its ID alongside the assigned claims in `test.hypothesis_ids`.
   A historical ticket explicitly requesting the opening redesign retains that objective.
 - `research_in_depth` — test one mechanism within the Parent and question Search Policy chose.
 - `finetune` — inside `/focus/active_layer`; no method replacement or new model.

@@ -9,7 +9,7 @@ from . import TERMINAL_TICKET_STATES, canonical_hash, read_json
 from .catalog import CatalogStore, contribution_status, excerpt, maintenance, resolve_reference, settings
 from .campaign import setting as campaign_setting
 from .research import ResearchStore
-from . import anonymity
+from . import anonymity, multilineage
 from .handoffs import as_finding
 from .literature import bottleneck_due
 
@@ -209,6 +209,12 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
     selected = list(dict.fromkeys([parent, ticket.get('follow_up_of')] + explicit))
     if asked == 'search_policy':
         selected += list(raw.get('exploration_window', {}).get('node_ids', []))
+    if raw.get('mode') == 'parent_selection':
+        # The frontier lists every Parent. Inline detailed evidence for the latest round
+        # and its alternatives; older nodes remain addressable through the catalog.
+        selected += [t['node_id'] for t in snapshot['tickets'].values() if t.get('node_id')]
+        selected += [r['parent_node_id'] for r in raw['recent_selections']]
+        selected += [line['root_node'] for line in snapshot['lineages'].values()][:related_limit]
     goal_mechanisms = set()
     direction = snapshot.get('research_direction') or {}
     # One research snapshot per context build; a later build re-reads changed state.
@@ -354,6 +360,10 @@ def compact_context(role: str, raw: Mapping[str, Any], policy: Path,
         context['serial_designs'] = True
     if serial_designs and role == 'improve':
         context['round_designs'] = sibling_intents(snapshot, ticket, whole_round=True)
+    elif role == 'improve' and snapshot.get('campaign_status') == multilineage.SEARCH:
+        context['round_designs'] = sibling_intents(snapshot, ticket, whole_round=True)
+        context['sibling_questions'] = {tid: peer['question'] for tid, peer in snapshot['tickets'].items()
+                                        if tid != ticket.get('ticket_id')}
     else:
         context['pending_intents'] = [] if ticket.get('single_phase') else sibling_intents(snapshot, ticket)
     context['task_research'] = {k: ticket.get(k) for k in ('goal_id', 'approach_id', 'question',

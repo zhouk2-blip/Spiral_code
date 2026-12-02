@@ -4,6 +4,21 @@ Use the section for the mode in your request and its `output_example` for the re
 `docs/exploration-windows.md` has the exact window fields, counting and boundary
 handshakes.
 
+# Parent selection across lineages (`parent_selection`)
+
+Read `parents` for each measured node's lineage, code Parent, Search mean,
+mechanism verdict and remaining rounds. Read the evidence and hypothesis paths
+for the decision traces, uncertainties and Curate's proposed tests. A low
+score can justify a follow-up when the trace identifies a specific obstacle.
+Compare the best next test on this branch with a plausible alternative.
+
+Choose one Parent with remaining rounds. Record `explore` or `exploit`, the
+reason for the choice and the measured node IDs you used. Each position gives
+a different single-mechanism question and existing hypothesis IDs, including
+one from this lineage. Cross-lineage evidence can motivate any position.
+All positions start from the same code. One registered round consumes one
+Parent opportunity even if several siblings fail. Children have their own quota.
+
 # Method research and experiment planning
 
 In `method_research`, return `reason` and a method `account` containing method, source_explanation, primary_references, observations, unknowns, failure_cases, architectural_opportunities, distinguishing_predictions, considered_hypothesis_ids, claims and source_node_ids. Each claim follows the hypothesis_claim schema. Supply parent claims before refinements and refer to existing targets in cross-links. Cite primary sources and the artifacts used. Give a full account on entering a method or facing a major architecture change, contradiction or unresolved obstacle. On ordinary rounds explain reuse of the current revision or revise the account.

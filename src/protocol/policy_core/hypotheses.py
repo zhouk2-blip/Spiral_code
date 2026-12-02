@@ -6,7 +6,7 @@ The tree links those identities to claims and preserves each attributed revision
 from __future__ import annotations
 
 from . import ProtocolError, canonical_hash, write_json
-from . import anonymity
+from . import anonymity, multilineage
 
 
 def initialize(question):
@@ -124,6 +124,13 @@ def bind_design(snapshot, ticket, intent, known):
     tree = snapshot['hypothesis_tree']
     ids = intent.get('hypothesis_ids', [])
     new = intent.get('proposed_hypothesis')
+    if ticket['kind'] == 'improve' and snapshot.get('campaign_status') == multilineage.SEARCH:
+        computation = ' '.join(intent['design_comparison']['candidate_computation'].casefold().split())
+        for peer in snapshot['tickets'].values():
+            bound = (peer.get('research_intent') or {}).get('design_comparison', {})
+            if (peer['ticket_id'] != ticket['ticket_id']
+                    and computation == ' '.join(bound.get('candidate_computation', '').casefold().split())):
+                raise ProtocolError('another sibling already registered this candidate computation')
     if ticket.get('recovery_intent'):
         if intent != ticket['recovery_intent']:
             raise ProtocolError('repair must retain the original scientific design')
@@ -148,7 +155,8 @@ def bind_design(snapshot, ticket, intent, known):
         tree['nodes'][ident]['experiments'][ticket['ticket_id']] = {
             'round': ticket['round'], 'intent_hash': canonical_hash(intent),
             'claim_revision': len(tree['nodes'][ident]['revisions']),
-            **{k: ticket[k] for k in ('goal_id', 'approach_id', 'method_account_revision') if k in ticket}}
+            **{k: ticket[k] for k in ('goal_id', 'approach_id', 'method_account_revision',
+                                      'parent_node_id', 'lineage_id', 'question') if k in ticket}}
 
 
 def record(snapshot, ticket, node_id, result):
@@ -241,6 +249,8 @@ def context(policy, snapshot, ticket, lineage, role):
     focus = set(targets(snapshot, ticket)) | set(scope)
     if not focus and role != 'curate':
         focus.update(k for k, v in nodes.items() if v['lineage_id'] == lineage and lineage)
+    if role == 'search_policy' and snapshot.get('campaign_status') == multilineage.SEARCH:
+        focus.update(k for k in nodes if k != 'root')
     # Planning can cite every frontier ID. Inline the latest eight paths and
     # every explicitly assigned ticket or current Curate target.
     direct = focus if ticket.get('ticket_id') or scope else sorted(

@@ -9,6 +9,8 @@
     "sitagliptin_mpo"
   ],
 
+  "search_workflow": "explore_exploit",
+  "max_parent_rounds": 3,
   "discovery_lineage_budget": 16,
   "discovery_top_k": 8,
   "discovery_finalist_count": 4,
