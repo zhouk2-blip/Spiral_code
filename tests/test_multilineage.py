@@ -1,13 +1,32 @@
 """Exercise the multi-lineage round through the production file and campaign interfaces."""
 import unittest
+import subprocess
+import tempfile
 from pathlib import Path
 
+from server.slot_receipts import inspect_slot
 from src.protocol import graph_policy as gp
 from src.protocol.policy_core import ProtocolError, agents, campaign, read_json, write_json
 from tests import fixtures, hypothesis_fixtures as science, test_campaign_end_to_end as harness
 
 
 class MultiLineageTest(unittest.TestCase):
+    def test_slot_uses_framework_from_campaign_launch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            git = ['git', '-C', tmp, '-c', 'user.name=Fixture', '-c', 'user.email=test@example.org']
+            subprocess.run([*git, 'init', '-q', '-b', 'explore_exploit'], check=True)
+            subprocess.run([*git, 'commit', '-q', '--allow-empty', '-m', 'launch'], check=True)
+            original = subprocess.check_output([*git, 'rev-parse', 'HEAD'], text=True).strip()
+            paths = gp.Paths(repo, 'fixture')
+            settings = repo / 'settings.json'
+            write_json(settings, fixtures.settings(search_workflow='explore_exploit'))
+            gp.init_command(paths, settings)
+            gp.plan_command(paths)
+            gp.next_command(paths, 0)
+            subprocess.run([*git, 'commit', '-q', '--allow-empty', '-m', 'later'], check=True)
+            self.assertEqual(inspect_slot(repo, 'fixture', 0)['framework_ref'], original)
+
     def test_siblings_navigation_quota_and_hidden_confirmation(self):
         h = harness.EndToEndCampaignTest()
         h.setUp(historical_contracts=False, search_workflow='explore_exploit', discovery_lineage_budget=2)

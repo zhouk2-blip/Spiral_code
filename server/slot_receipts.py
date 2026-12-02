@@ -28,6 +28,7 @@ def inspect_slot(repo, run_tag, slot, *, seed=None, exit_code=None, ticket_id=No
     with gp.campaign_lock(paths):
         snapshot = gp.load_snapshot(paths)
         reserved = handoffs.reservation(paths, snapshot, slot)
+        reserved['framework_ref'] = snapshot.get('framework_commit', 'agent/root')
         ticket = snapshot['tickets'][reserved['ticket']['ticket_id']]
         if ticket_id is not None and ticket['ticket_id'] != ticket_id:
             raise ProtocolError('late execution receipt belongs to an earlier slot ticket')

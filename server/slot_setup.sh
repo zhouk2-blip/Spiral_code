@@ -15,16 +15,15 @@ require_evaluator slot_setup
 # A replication or baseline re-runs an existing node, so it inherits that node
 # source; every other kind branches from its Parent.
 fields="$("$evaluator_py" -B server/slot_receipts.py check --slot "$N" --run-tag "$run_tag" \
-  --fields ticket.ticket_id ticket.kind ticket.lineage_id 'ticket.node_id|ticket.parent_node_id')"
+  --fields ticket.ticket_id ticket.kind ticket.lineage_id framework_ref 'ticket.node_id|ticket.parent_node_id')"
 mapfile -t ticket <<< "$fields"
 # A root draft has no parent; $(...) drops that trailing empty line.
-ticket_id="${ticket[0]}"; kind="${ticket[1]}"; lineage="${ticket[2]}"; parent_node="${ticket[3]:-}"
+ticket_id="${ticket[0]}"; kind="${ticket[1]}"; lineage="${ticket[2]}"; framework_ref="${ticket[3]}"; parent_node="${ticket[4]:-}"
 if [ "$kind" = blueprint ]; then
   echo "slot_setup: Blueprint reads archived source; no worktree or environment is needed"
   exit 0
 fi
 
-framework_ref="agent/root"
 lock="runs/$run_tag/base.lock"
 node_wheelhouse_source=""
 if [ -n "$parent_node" ]; then

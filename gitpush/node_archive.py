@@ -136,7 +136,7 @@ def _finalize(paths, slot):
             raise ProtocolError('slot has no reserved ticket')
         assembled = graph_policy.assemble_command(paths, slot)
         write_json(staging / 'assembled.json', assembled)
-        # Capture only candidate source; the framework comes from agent/root.
+        # Capture only candidate source; slot setup already checked out the framework.
         owned = [name for name in (*candidate_bundle.ROOT_FILES, 'external')
                  if (worktree / name).exists() or git(worktree, 'ls-files', '--', name)]
         git(worktree, 'add', '--all', '--', *owned)

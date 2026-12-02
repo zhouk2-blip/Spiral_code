@@ -180,6 +180,9 @@ def init_command(paths: Paths, settings_path: Path) -> dict[str, Any]:
         if allocation:
             raw['assigned_gpu_ids'] = allocation['assigned_gpu_ids']
         snapshot = campaign.initial_snapshot(raw)
+        if (paths.repo / '.git').exists():
+            snapshot['framework_commit'] = subprocess.check_output(
+                ['git', 'rev-parse', '--verify', 'HEAD^{commit}'], cwd=paths.repo, text=True).strip()
         if 'hypothesis_tree' not in snapshot:
             snapshot['hypothesis_tree'] = hypotheses.initialize(campaign.global_objective(snapshot)['research_question'])
         if allocation:

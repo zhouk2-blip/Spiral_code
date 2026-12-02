@@ -198,7 +198,7 @@ Candidate code receives only public protocol inputs and permitted feedback.
 ## Running a campaign
 
 ```bash
-# 1. Inside a Slurm allocation, on branch agent/root with a clean tree.
+# 1. Inside a Slurm allocation, on branch explore_exploit with a clean tree.
 bash server/bootstrap.sh run_tag=NAME settings=config/campaign_settings.example.json
 
 # 2. Drive the loop as described in src/tool/program.md: do the work advance returns, then call it again.

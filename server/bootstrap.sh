@@ -28,8 +28,10 @@ done
 [ -s "$settings" ] || { echo "bootstrap: settings=PATH is required" >&2; exit 2; }
 [ -n "${SLURM_JOB_ID:-}" ] && command -v srun >/dev/null 2>&1 \
   || { echo "bootstrap: requires an active Slurm allocation and srun" >&2; exit 2; }
-[ "$(git branch --show-current)" = agent/root ] \
-  || { echo "bootstrap: checkout agent/root first" >&2; exit 1; }
+case "$(git branch --show-current)" in
+  explore_exploit|agent/root) ;;
+  *) echo "bootstrap: checkout explore_exploit or agent/root first" >&2; exit 1 ;;
+esac
 [ -z "$(git status --porcelain)" ] || { echo "bootstrap: working tree must be clean" >&2; exit 1; }
 [ ! -e "runs/$run_tag" ] || { echo "bootstrap: runs/$run_tag already exists" >&2; exit 1; }
 campaign_root="runs/$run_tag"
