@@ -3,9 +3,8 @@ __pycache__/
 .pytest_cache/
 .scratch/
 
-# Human documentation, development checks and site-specific jobs stay local.
+# Research notes, development checks and site-specific jobs stay local.
 /docs/
-/README.md
 /tests/
 /gitpush/
 
