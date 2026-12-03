@@ -9,10 +9,10 @@ The operator restrictions below apply when executing a campaign. Explicitly auth
 From the Linux checkout with `uv` on PATH, bootstrap the shared environments and corpus and initialize the campaign. The optional settings file sets the research question, lineage count, round slots and evaluation settings.
 
 ```sh
-./scripts/bootstrap.sh RUN_TAG config/campaign_settings.example.json
+./scripts/bootstrap.sh run_tag=RUN_TAG settings=config/campaign_settings.example.json
 ```
 
-Bootstrap prints the work from `advance`. For subsequent handoffs, activate `.evaluator-venv` and run `python spiral.py RUN_TAG advance`. Use `status` for a read-only overview. To resume after setup in a new checkout, run bootstrap with the existing tag and archive. Set `SPIRAL_RUNS_DIR` for a custom archive, or pass `--runs-dir DIR` before the `spiral.py` subcommand. Formal scoring uses a Slurm GPU allocation.
+Bootstrap prints the work from `advance` and launch commands for Claude Code and Codex. Open either client in the checkout with the printed campaign prompt. As the operator, use the tag and archive from that prompt for each handoff. Run `.evaluator-venv/bin/python spiral.py RUN_TAG --runs-dir DIR advance` to collect the next work and use `status` for a read-only overview. To resume, use the same tag and archive. Set `SPIRAL_RUNS_DIR` before bootstrap to choose a custom archive. Formal scoring uses a Slurm GPU allocation.
 
 ## Handle the work returned by advance
 

@@ -19,17 +19,17 @@ Each search seed runs five tasks with a budget of 300 oracle calls per task, inc
 
 ## Run a campaign
 
-On Linux with `uv` on your PATH, start a campaign from the repository root:
+On Linux with `uv` on your PATH, choose a name and prepare the campaign from the repository root.
 
 ```bash
-./scripts/bootstrap.sh demo
+./scripts/bootstrap.sh run_tag=demo
 ```
 
-Bootstrap creates or reuses the separate Python 3.10 evaluator and optimizer environments, installs their requirements, prepares the GuacaMol corpus, and prints the first Idea task as JSON. Setup can run on a login node with internet access. Formal scoring requires a Slurm GPU allocation. [Bootstrap script](scripts/bootstrap.sh)
+Bootstrap prepares the evaluator and optimizer environments, the GuacaMol corpus and the named archive (`runs/demo/` by default). It prints the next work as JSON, followed in the terminal by a `claude` command and a `codex` command. **Run either command** to open that client in the checkout with a prompt for this campaign. If the client is already open in the checkout, paste the prompt into the chat. The prompt includes the run tag, archive path and operator guide. Setup can run on a login node with internet access. Formal scoring requires a Slurm GPU allocation. [Bootstrap script](scripts/bootstrap.sh)
 
-To supply your own settings, run `./scripts/bootstrap.sh demo path/to/settings.json`. The example uses four lineages, four children per round and three search seeds. Each parent can be selected for up to three rounds. All siblings together count as one use. Rerunning bootstrap with the same tag resumes the campaign using its saved settings. Set `SPIRAL_RUNS_DIR` to choose a different archive directory. [Example settings](config/campaign_settings.example.json)
+To supply your own settings, run `./scripts/bootstrap.sh run_tag=demo settings=path/to/settings.json`. The example uses four lineages, four children per round and three search seeds. Each parent can be selected for up to three rounds. All siblings together count as one use. Rerunning bootstrap with the same tag resumes the campaign using its saved settings. Set `SPIRAL_RUNS_DIR` to choose a different archive directory. [Example settings](config/campaign_settings.example.json)
 
-After completing the returned work, use the evaluator environment for subsequent rounds.
+For manual dispatch from the terminal, use the evaluator environment.
 
 ```bash
 source .evaluator-venv/bin/activate
