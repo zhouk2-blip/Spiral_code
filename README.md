@@ -19,24 +19,27 @@ Each search seed runs five tasks with a budget of 300 oracle calls per task, inc
 
 ## Run a campaign
 
-On Linux with `uv` on your PATH, choose a name and prepare the campaign from the repository root.
+### 1. Bootstrap the named campaign
+
+From the repository root on Linux with `uv` on your PATH, run the following command. Replace `demo` with your run tag.
 
 ```bash
 ./scripts/bootstrap.sh run_tag=demo
 ```
 
-Bootstrap prepares the evaluator and optimizer environments, the GuacaMol corpus and the named archive (`runs/demo/` by default). It prints the next work as JSON, followed in the terminal by a `claude` command and a `codex` command. **Run either command** to open that client in the checkout with a prompt for this campaign. If the client is already open in the checkout, paste the prompt into the chat. The prompt includes the run tag, archive path and operator guide. Setup can run on a login node with internet access. Formal scoring requires a Slurm GPU allocation. [Bootstrap script](scripts/bootstrap.sh)
+Bootstrap prepares the Python environments and GuacaMol corpus, creates `runs/demo/` and returns the first Idea task. Run the same command again to resume that campaign. Setup needs internet access on the first run. Formal scoring requires a Slurm GPU allocation. [Bootstrap script](scripts/bootstrap.sh)
 
-To supply your own settings, run `./scripts/bootstrap.sh run_tag=demo settings=path/to/settings.json`. The example uses four lineages, four children per round and three search seeds. Each parent can be selected for up to three rounds. All siblings together count as one use. Rerunning bootstrap with the same tag resumes the campaign using its saved settings. Set `SPIRAL_RUNS_DIR` to choose a different archive directory. [Example settings](config/campaign_settings.example.json)
+To use your own settings, append `settings=path/to/settings.json`. The example uses four lineages, four children per round and three search seeds. Each parent can be selected for up to three rounds. All siblings together count as one use. [Example settings](config/campaign_settings.example.json)
 
-For manual dispatch from the terminal, use the evaluator environment.
+### 2. Start the orchestrator in Claude Code or Codex
 
-```bash
-source .evaluator-venv/bin/activate
-python spiral.py demo advance
-```
+Run **one** of the two launch commands printed by bootstrap (`claude` or `codex`). Each opens an interactive session with the run tag, archive path and operator instructions already filled in. Use the printed command when you set `SPIRAL_RUNS_DIR` to a custom archive.
 
-`advance` returns the next work items. For an agent item, pass its `task_spec` to the named agent. For an evaluator slot, run its `argv`. Call `advance` again when work finishes. Use `python spiral.py demo status` to inspect progress. When nomination is offered, run `python spiral.py demo nominate NODE_ID`, then `advance` to get the confirmation command. [Operator guide](src/tool/program.md)
+If Claude Code or Codex is already open in this checkout, paste this **orchestrator prompt** for `runs/demo/`. Replace `demo` with the same tag you gave bootstrap.
+
+> Run campaign `demo` as the orchestrator. Follow `src/tool/program.md`. Start with `.evaluator-venv/bin/python spiral.py demo --runs-dir runs advance`. Dispatch each agent task to its named project subagent, run each evaluator slot, and call `advance` again as work finishes. Leave the final nomination to the researcher.
+
+To check progress from a second terminal, run `.evaluator-venv/bin/python spiral.py demo status`. [Operator guide](src/tool/program.md)
 
 ## Follow an experiment
 
