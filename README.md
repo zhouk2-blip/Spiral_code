@@ -19,21 +19,20 @@ Each search seed runs five tasks with a budget of 300 oracle calls per task, inc
 
 ## Run a campaign
 
-Formal evaluation runs on Linux in a Slurm GPU allocation. From the repository root, set up separate Python 3.10 environments for the evaluator and optimizer, then prepare the GuacaMol corpus once per checkout.
+On Linux with `uv` on your PATH, start a campaign from the repository root:
 
 ```bash
-uv venv --python 3.10 .evaluator-venv
-uv pip install --python .evaluator-venv/bin/python -r requirements-evaluator.txt
-uv venv --python 3.10 .optimizer-venv
-uv pip install --python .optimizer-venv/bin/python -r requirements-optimizer.txt
-source .evaluator-venv/bin/activate
-python -m src.evaluator.prepare
+./scripts/bootstrap.sh demo
 ```
 
-The example uses four lineages, four child experiments per round and three search seeds. A parent can be selected for up to three rounds. All siblings together count as one use of that parent's round allowance. [Campaign settings](config/campaign_settings.example.json)
+Bootstrap creates or reuses the separate Python 3.10 evaluator and optimizer environments, installs their requirements, prepares the GuacaMol corpus, and prints the first Idea task as JSON. Setup can run on a login node with internet access. Formal scoring requires a Slurm GPU allocation. [Bootstrap script](scripts/bootstrap.sh)
+
+To supply your own settings, run `./scripts/bootstrap.sh demo path/to/settings.json`. The example uses four lineages, four children per round and three search seeds. Each parent can be selected for up to three rounds. All siblings together count as one use. Rerunning bootstrap with the same tag resumes the campaign using its saved settings. Set `SPIRAL_RUNS_DIR` to choose a different archive directory. [Example settings](config/campaign_settings.example.json)
+
+After completing the returned work, use the evaluator environment for subsequent rounds.
 
 ```bash
-python spiral.py demo init --settings config/campaign_settings.example.json
+source .evaluator-venv/bin/activate
 python spiral.py demo advance
 ```
 

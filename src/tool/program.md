@@ -6,16 +6,13 @@ The operator restrictions below apply when executing a campaign. Explicitly auth
 
 ## Start or resume
 
-On a new Linux checkout, create Python 3.10 environments at `.evaluator-venv` and `.optimizer-venv`. Install `requirements-evaluator.txt` in the former and `requirements-optimizer.txt` in the latter. Activate the evaluator environment and run `python -m src.evaluator.prepare` once to prepare the corpus. Formal scoring uses a Slurm GPU allocation.
-
-From the campaign checkout, use the evaluator environment. The researcher sets the campaign question, lineage count, round slots and evaluation settings.
+From the Linux checkout with `uv` on PATH, bootstrap the shared environments and corpus and initialize the campaign. The optional settings file sets the research question, lineage count, round slots and evaluation settings.
 
 ```sh
-python spiral.py RUN_TAG init --settings config/campaign_settings.example.json
-python spiral.py RUN_TAG advance
+./scripts/bootstrap.sh RUN_TAG config/campaign_settings.example.json
 ```
 
-For an existing campaign start with `advance`. Use `status` for a read-only overview. Set `SPIRAL_RUNS_DIR` or pass `--runs-dir DIR` before the subcommand for a custom archive.
+Bootstrap prints the work from `advance`. For subsequent handoffs, activate `.evaluator-venv` and run `python spiral.py RUN_TAG advance`. Use `status` for a read-only overview. To resume after setup in a new checkout, run bootstrap with the existing tag and archive. Set `SPIRAL_RUNS_DIR` for a custom archive, or pass `--runs-dir DIR` before the `spiral.py` subcommand. Formal scoring uses a Slurm GPU allocation.
 
 ## Handle the work returned by advance
 
