@@ -19,11 +19,22 @@ BENCHMARK_OBJECTIVES = (
     "median_2",
     "sitagliptin_mpo",
 )
+HELDOUT_SUITE = "Held-out generalization"
+HELDOUT_OBJECTIVES = ("osimetrinib_mpo", "amlodipine_mpo")
 _SCHEMA_ROOT = Path(__file__).resolve().parents[2] / "schemas"
 
 
 class EvaluationContractError(ValueError):
     """An Evaluator result violates its published data contract."""
+
+
+def suite_objectives(suite: str) -> tuple[str, ...]:
+    """Return the ordered task IDs the evaluator must publish for this named suite."""
+    if suite == STANDARD_BENCHMARK_SUITE:
+        return BENCHMARK_OBJECTIVES
+    if suite == HELDOUT_SUITE:
+        return HELDOUT_OBJECTIVES
+    raise EvaluationContractError(f"Unknown benchmark suite: {suite}")
 
 
 @dataclass(frozen=True)
@@ -335,9 +346,7 @@ def validate_candidate_evaluation_payload(payload: Mapping[str, Any]) -> None:
         )
     objectives = [ObjectiveResult.from_dict(item) for item in normalized["tasks"]]
     task_names = [objective.task for objective in objectives]
-    if normalized["suite"] != STANDARD_BENCHMARK_SUITE:
-        raise EvaluationContractError("Expected the five-task benchmark")
-    suite = BENCHMARK_OBJECTIVES
+    suite = suite_objectives(normalized["suite"])
     expected_prefix = list(suite[: len(task_names)])
     if task_names != expected_prefix:
         raise EvaluationContractError(

@@ -17,7 +17,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from src.evaluator.evaluation_contract import BENCHMARK_OBJECTIVES
+from src.evaluator.evaluation_contract import BENCHMARK_OBJECTIVES, HELDOUT_OBJECTIVES
 
 
 class OptimizerError(RuntimeError):
@@ -32,7 +32,7 @@ def copy_optimizer(source: Path, destination: Path) -> None:
         tree = ast.parse(text)
     except (UnicodeError, SyntaxError) as exc:
         raise OptimizerError(f"invalid optimizer source: {exc}") from exc
-    if any(name in text for name in BENCHMARK_OBJECTIVES) or re.search(
+    if any(name in text for name in (*BENCHMARK_OBJECTIVES, *HELDOUT_OBJECTIVES)) or re.search(
         r"benchmark_tasks\.json|heldout_tasks\.json|evaluate\.py|evaluation_contract\.py", text
     ):
         raise OptimizerError("optimizer source references private evaluator details")

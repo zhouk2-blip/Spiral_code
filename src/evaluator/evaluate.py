@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Evaluate one optimizer on five independent POLI molecular tasks."""
+"""Evaluate one frozen optimizer on the search or held-out POLI suite."""
 from __future__ import annotations
 
 import argparse
@@ -25,8 +25,7 @@ from src.evaluator.optimizer_process import Optimizer, OptimizerError, check_int
 from src.evaluator.evaluation_contract import (
     CandidateEvaluationResult,
     ObjectiveResult,
-    STANDARD_BENCHMARK_SUITE,
-    BENCHMARK_OBJECTIVES,
+    suite_objectives,
 )
 
 
@@ -46,11 +45,10 @@ def write_json(path: Path, payload: Any) -> None:
 
 def load_config(path: Path) -> dict[str, Any]:
     config = json.loads(path.read_text(encoding="utf-8"))
-    if config["suite"] != STANDARD_BENCHMARK_SUITE:
-        raise ValueError("search and confirmation both use the five benchmark tasks")
+    expected = suite_objectives(config["suite"])
     slugs = tuple(task["slug"] for task in config["tasks"])
-    if slugs != BENCHMARK_OBJECTIVES:
-        raise ValueError(f"suite {config['suite']!r} tasks must be exactly {BENCHMARK_OBJECTIVES}")
+    if slugs != expected:
+        raise ValueError(f"suite {config['suite']!r} tasks must be exactly {expected}")
     if int(config["initial_evaluations"]) != 10:
         raise ValueError("the benchmark requires exactly 10 initial molecules")
     if int(config["suggestion_batch_size"]) < 1:
@@ -256,7 +254,7 @@ def safe_evaluate_task(**kwargs) -> ObjectiveResult:
 def run_tasks(common: dict[str, Any], device: str) -> list[ObjectiveResult]:
     """Run the suite's Objectives serially on the node's explicitly selected device."""
     results = []
-    for task in BENCHMARK_OBJECTIVES:
+    for task in suite_objectives(common["config"]["suite"]):
         result = safe_evaluate_task(**common, task=task, device=device)
         results.append(result)
         if result.status == "retryable":
@@ -265,7 +263,7 @@ def run_tasks(common: dict[str, Any], device: str) -> list[ObjectiveResult]:
 
 
 def main(argv=None) -> int:
-    """Prepare the optimizer for one seed, run five independent tasks, and save their mean."""
+    """Prepare the optimizer for one seed, run the suite's tasks, and save their mean."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--optimizer", "--candidate", dest="optimizer", type=Path, required=True,
                         help="Path to optimize.py.")

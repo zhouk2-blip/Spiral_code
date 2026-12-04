@@ -11,6 +11,11 @@ from contextlib import contextmanager
 from pathlib import Path
 from statistics import mean
 
+from src.evaluator.evaluation_contract import HELDOUT_OBJECTIVES, HELDOUT_SUITE
+
+
+HELDOUT_SEEDS = tuple(range(8))
+
 
 class WorkflowError(ValueError):
     """The requested action conflicts with the recorded experiment."""
@@ -106,6 +111,25 @@ def remaining(state, node_id):
     return state["settings"]["max_parent_rounds"] - uses
 
 
+def heldout_leader(state):
+    """Decide whether a curated five-round checkpoint has a new leader.
+
+    Input:
+        state: Campaign record with complete search means and prior checkpoints.
+    Output:
+        The frozen node ID to test, or None when no evaluation is due.
+    """
+    number = len(state["rounds"])
+    if not number or number % 5 or state["confirmation"] or not closed_for_selection(state):
+        return None
+    measured = (n for n in state["nodes"].values() if "mean" in n)
+    best = max(measured, key=lambda n: n["mean"], default=None)
+    tested = state.get("heldout_checks", {})
+    if best and best["id"] not in tested and all(best["mean"] > r["search_mean"] for r in tested.values()):
+        return best["id"]
+    return None
+
+
 class Campaign:
     """Persist one campaign. Only the Evaluator reads the private confirmation panel."""
 
@@ -183,13 +207,18 @@ class Campaign:
                 f"Frozen optimize.py is missing or changed for {node['id']}")
         return path
 
-    def evaluation(self, node, confirmation=False):
+    def evaluation(self, node, confirmation=False, *, heldout=False):
         """Return the verified source and outstanding seed information to the trusted runner."""
         state = self.read()
         n = checked_node(state, node)
         source = self._source(n)
         final = state["confirmation"]
-        if confirmation:
+        if heldout:
+            done = node in state.get("heldout_checks", {})
+            require(done or heldout_leader(state) == node, "No held-out checkpoint is due for this node")
+            seeds = HELDOUT_SEEDS
+            completed = seeds if done else []
+        elif confirmation:
             require(final and final["node"] == node and final["status"] != "failed",
                     "Confirmation requires the nominated optimizer")
             seeds = self._panel()
@@ -199,6 +228,39 @@ class Campaign:
             seeds = state["settings"]["search_seeds"]
             completed = [int(seed) for seed in n["search"]]
         return {"source": source, "code_hash": n["code_hash"], "seeds": seeds, "completed": completed}
+
+    def finish_heldout(self, node, code_hash, replicas):
+        """Publish the held-out panel and release the next Searcher selection.
+
+        Input:
+            node, code_hash: The scheduled leader and its frozen source digest.
+            replicas: Validated evaluator results for all eight held-out seeds.
+        Output:
+            A private score summary and a campaign marker recording the tested search mean.
+        """
+        with self._edit() as state:
+            n = checked_node(state, node)
+            self._source(n)
+            require(code_hash == n["code_hash"], "Held-out evaluation used different source")
+            tested = state.setdefault("heldout_checks", {})
+            if node in tested:
+                return
+            require(heldout_leader(state) == node, "No held-out checkpoint is due for this node")
+            require(sorted(r["seed"] for r in replicas) == list(HELDOUT_SEEDS)
+                    and all(r["suite"] == HELDOUT_SUITE and r["status"] in ("ok", "buggy") for r in replicas),
+                    "Settle every held-out replica before publishing the checkpoint")
+            checkpoint = {"round": len(state["rounds"]), "search_mean": n["mean"]}
+            failed = [r["seed"] for r in replicas if r["status"] != "ok"]
+            tasks = {}
+            for name in HELDOUT_OBJECTIVES:
+                scores = [t["final_top1"] for r in replicas for t in r["tasks"]
+                          if t["task"] == name and t["status"] == "ok"]
+                tasks[name] = {"mean": mean(scores) if scores else None, "seeds_scored": len(scores)}
+            report = {**checkpoint, "node": node, "code_hash": code_hash, "suite": HELDOUT_SUITE,
+                      "tasks": tasks, "failed_seeds": failed,
+                      "mean": None if failed else mean(r["val_score"] for r in replicas)}
+            write_json(self.directory / "private" / "heldout" / node / "summary.json", report)
+            tested[node] = checkpoint
 
     def pass_smoke(self, node, code_hash):
         """Qualify exactly the frozen optimizer that passed the unscored smoke run."""
@@ -285,6 +347,7 @@ class Campaign:
                 require(state["confirmation"]["node"] == node, "The nomination is frozen")
                 return
             require(closed_for_selection(state) and "mean" in n, "Nominate a measured node after Curate")
+            require(heldout_leader(state) is None, "Finish the held-out checkpoint before nomination")
             self._source(n)
             state["confirmation"] = {"node": node, "code_hash": n["code_hash"], "status": "pending", "results": {}}
 
@@ -300,6 +363,8 @@ class Campaign:
             phase = "failed"
         elif work[0]["role"] == "idea":
             phase = "ideas"
+        elif work[0]["phase"] == "heldout":
+            phase = "heldout"
         elif work[0]["phase"] in ("parent_selection", "nominate"):
             phase = "search"
         else:

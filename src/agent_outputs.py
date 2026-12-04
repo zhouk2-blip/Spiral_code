@@ -7,7 +7,7 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
-from src.workflow import WorkflowError, pending_round, remaining, require, unique_texts, write_bytes
+from src.workflow import WorkflowError, heldout_leader, pending_round, remaining, require, unique_texts, write_bytes
 
 
 # Authored schema followed by the scientific record name used in the next request.
@@ -139,6 +139,9 @@ def _ready(state):
         return work
     if current or "root_curation" not in state:
         return [_job("curate", "round", None, number)]
+    leader = heldout_leader(state)
+    if leader is not None:
+        return [_job("evaluator", "heldout", state["nodes"][leader], len(state["rounds"]))]
     eligible = [n for n in state["nodes"].values() if "mean" in n and "analysis_report" in n]
     if not eligible:
         return []

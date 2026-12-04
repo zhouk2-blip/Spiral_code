@@ -17,6 +17,12 @@ The **code lineage** records which optimizer a child was built from. The **hypot
 
 Each search seed runs five tasks with a budget of 300 oracle calls per task, including the ten starting molecules. The score for one seed is the mean of the five final Top-1 scores. The optimizer's score is the mean across the complete search seed panel. If a seed fails, the successful replicas remain in the record and the optimizer receives no overall score.
 
+After Curate closes rounds 5, 10, 15 and so on, `advance` checks the highest search score across all lineages and rounds, including the roots. At the first checkpoint it tests the leading node on **Osimertinib MPO** and **Amlodipine MPO**. Later checkpoints run only when a different node strictly beats the best search score previously tested. A tie or a returning leader costs no extra oracle calls. Initialization counts as round 0.
+
+Each checkpoint uses the same eight seeds (0–7), with 300 oracle calls per task and seed. The per-task and overall means are saved in `runs/RUN_TAG/private/heldout/NODE_ID/summary.json`. Searcher continues to use the five-task search score. Final confirmation evaluates the human nominee on those five tasks with hidden seeds.
+
+Campaigns pin the evaluator version at their first formal score. Resume an already scored campaign from the checkout used for that score. To use this schedule with a campaign pinned to an earlier version, bootstrap a new run tag.
+
 ## Run a campaign
 
 ### 1. Bootstrap the named campaign

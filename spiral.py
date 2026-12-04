@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from src.evaluator.evaluation_contract import (
+    BENCHMARK_OBJECTIVES, HELDOUT_OBJECTIVES, HELDOUT_SUITE,
     STANDARD_BENCHMARK_SUITE, validate_candidate_evaluation_payload,
 )
 from src.evaluator.prepare import GUACAMOL_TRAIN_MD5, file_digest, outputs_are_current
@@ -46,8 +47,11 @@ def parser():
     evaluate = commands.add_parser("evaluate", help="run outstanding seeds and record the results")
     evaluate.add_argument("node")
     mode = evaluate.add_mutually_exclusive_group()
-    mode.add_argument("--smoke", action="store_true", help="check one feedback batch locally")
-    mode.add_argument("--confirm", action="store_true", help="evaluate the frozen human nomination")
+    evaluate.set_defaults(mode="search")
+    mode.add_argument("--smoke", dest="mode", action="store_const", const="smoke", help="check one feedback batch locally")
+    mode.add_argument("--confirm", dest="mode", action="store_const", const="confirm", help="evaluate the frozen human nomination")
+    mode.add_argument("--heldout", dest="mode", action="store_const", const="heldout",
+                      help="run the two transfer tasks for the scheduled five-round checkpoint")
     evaluate.add_argument("--optimizer-python", "--candidate-python", dest="candidate_python",
                           type=Path, help="interpreter with optimizer libraries")
     evaluate.add_argument("--data-dir", type=Path, default=Path("data/guacamol"))
@@ -225,7 +229,7 @@ def advance(campaign):
                 if role == "evaluator":
                     args = [sys.executable, str(ROOT / "spiral.py"), directory.name, "--runs-dir",
                             str(directory.parent), "evaluate", node]
-                    if phase in {"smoke", "confirm"}:
+                    if phase in {"smoke", "confirm", "heldout"}:
                         args.append("--" + phase)
                     work.append({"kind": "slot", "id": f"{phase}-{node}", "step": phase, "node": node,
                                  "argv": args, "commands": [shell_command(args)]})
@@ -289,7 +293,7 @@ def check_environment(directory, python, data):
     optimizer = installed_libraries(python)
     if {"pytdc", "poli-core", "tdc", "poli"} & optimizer["packages"].keys():
         raise WorkflowError("The optimizer interpreter must be separate from the benchmark oracle")
-    inputs = [ROOT / "data/benchmark_tasks.json", ROOT / "data/oracle/drd2_current.pkl",
+    inputs = [ROOT / "data/benchmark_tasks.json", ROOT / "data/heldout_tasks.json", ROOT / "data/oracle/drd2_current.pkl",
               *sorted((ROOT / "src/evaluator").glob("*.py"))]
     runtime = {"optimizer": optimizer, "evaluator": installed_libraries(sys.executable),
                "corpus": json.loads((data / "manifest.json").read_text())["canonical_corpus_sha256"],
@@ -303,8 +307,13 @@ def check_environment(directory, python, data):
             write_json(path, runtime)
 
 
-def run_seed(source, digest, python, data, output, seed, settings, smoke):
+def run_seed(source, digest, python, data, output, seed, settings, mode):
     """Publish a complete result directory once. Interrupted and retryable runs retain their logs."""
+    smoke = mode == "smoke"
+    suite = HELDOUT_SUITE if mode == "heldout" else STANDARD_BENCHMARK_SUITE
+    batch_size = 10 if mode == "heldout" else settings["suggestion_batch_size"]
+    attempt = output
+    returncode = 0
     if not output.exists():
         output.parent.mkdir(parents=True, exist_ok=True)
         attempt = Path(tempfile.mkdtemp(prefix="attempt-", dir=output.parent))
@@ -316,35 +325,39 @@ def run_seed(source, digest, python, data, output, seed, settings, smoke):
             command = [sys.executable, "-m", "src.evaluator.evaluate", "--optimizer", str(frozen),
                        "--optimizer-python", str(python), "--output-dir", str(attempt),
                        "--data-dir", str(data), "--seed", str(seed), "--device", "cpu" if smoke else "cuda",
-                       "--suggestion-batch-size", str(settings["suggestion_batch_size"]),
+                       "--suggestion-batch-size", str(batch_size),
                        "--task-timeout-seconds", str(settings["task_timeout_seconds"])]
+            if mode == "heldout":
+                command.extend(["--config", str(ROOT / "data/heldout_tasks.json")])
             if smoke:
                 command.append("--smoke")
             with (attempt / "run.log").open("w", encoding="utf-8") as log:
                 result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, cwd=ROOT)
-        summary_file = attempt / "summary.json"
-        if not summary_file.exists():
-            raise WorkflowError(f"Evaluator exited {result.returncode} before writing a result. See {attempt}")
-        summary = json.loads(summary_file.read_text(encoding="utf-8"))
-        validate_candidate_evaluation_payload(summary)
-        if summary["status"] == "retryable" or (result.returncode and summary["status"] == "ok"):
-            raise WorkflowError(f"Evaluation needs a retry. See {attempt}")
+        returncode = result.returncode
+        if not (attempt / "summary.json").is_file():
+            raise WorkflowError(f"Evaluator exited {returncode} before writing a result. See {attempt}")
         write_json(attempt / "source.json", {"sha256": digest})
-        attempt.rename(output)
-    summary = json.loads((output / "summary.json").read_text(encoding="utf-8"))
+    summary = json.loads((attempt / "summary.json").read_text(encoding="utf-8"))
     validate_candidate_evaluation_payload(summary)
-    expected_budget = 10 + settings["suggestion_batch_size"] if smoke else 300
-    if (json.loads((output / "source.json").read_text())["sha256"] != digest
-            or summary["suite"] != STANDARD_BENCHMARK_SUITE or summary["seed"] != seed
-            or summary["budget_per_task"] != expected_budget
-            or summary["suggestion_batch_size"] != settings["suggestion_batch_size"]
+    if summary["status"] == "retryable" or (returncode and summary["status"] == "ok"):
+        raise WorkflowError(f"Evaluation needs a retry. See {attempt}")
+    expected_budget = 10 + batch_size if smoke else 300
+    if (json.loads((attempt / "source.json").read_text())["sha256"] != digest
+            or summary["suite"] != suite or summary["seed"] != seed
+            or summary["budget_per_task"] != expected_budget or summary["initial_evaluations"] != 10
+            or summary["suggestion_batch_size"] != batch_size
             or (summary["status"] == "ok" and summary["standard"] != (not smoke))):
-        raise WorkflowError(f"Result does not match the frozen experiment: {output}")
+        raise WorkflowError(f"Result does not match the frozen experiment: {attempt}")
+    if attempt != output:
+        attempt.rename(output)
     return summary
 
 
 def evaluate(campaign, directory, args):
     """Run one node's pending replicas inside one Slurm GPU step, or a local CPU smoke test."""
+    smoke = args.mode == "smoke"
+    confirm = args.mode == "confirm"
+    heldout = args.mode == "heldout"
     state = campaign.read()
     settings = state["settings"]
     if args.node not in state["nodes"]:
@@ -352,57 +365,60 @@ def evaluate(campaign, directory, args):
     node = state["nodes"][args.node]
     if not node.get("code_hash"):
         raise WorkflowError("Bind the implementation receipt before evaluating the optimizer")
-    if not args.smoke and not node.get("smoke_passed"):
+    if not smoke and not node.get("smoke_passed"):
         raise WorkflowError("Complete smoke with this frozen optimizer before the seed panel")
     data = args.data_dir.absolute()
     default_python = ROOT / ".optimizer-venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    if args.smoke and not default_python.is_file():
+    if smoke and not default_python.is_file():
         default_python = Path(sys.executable)
     python = (args.candidate_python or default_python).absolute()
-    if not python.is_file():
-        raise WorkflowError(f"Missing optimizer interpreter {python}. Use --optimizer-python.")
-    if not args.smoke and not args.in_step:
-        panel = campaign.evaluation(args.node, confirmation=args.confirm)
-        if not os.environ.get("SLURM_JOB_ID"):
-            raise WorkflowError("Formal evaluation needs a Slurm GPU allocation")
+    if not smoke:
+        panel = campaign.evaluation(args.node, confirmation=confirm, heldout=heldout)
         pending = len(panel["seeds"]) - len(panel["completed"])
         if pending == 0:
             print("This panel is complete.")
             return 0
+    if not python.is_file():
+        raise WorkflowError(f"Missing optimizer interpreter {python}. Use --optimizer-python.")
+    if not smoke and not args.in_step:
+        if not os.environ.get("SLURM_JOB_ID"):
+            raise WorkflowError("Formal evaluation needs a Slurm GPU allocation")
         waves = math.ceil(pending / settings["slot_seed_concurrency"])
-        # One preparation and five objective timeouts per seed, plus launch/cleanup time.
-        minutes = math.ceil(waves * (3600 + 5 * settings["task_timeout_seconds"] + 900) / 60)
+        tasks_per_seed = len(HELDOUT_OBJECTIVES if heldout else BENCHMARK_OBJECTIVES)
+        minutes = math.ceil(waves * (3600 + tasks_per_seed * settings["task_timeout_seconds"] + 900) / 60)
         command = ["srun", "--exclusive", "--exact", "--nodes=1", "--ntasks=1", "--gres=gpu:1",
                    f"--time={minutes}",
                    f"--cpus-per-task={settings['slot_cpu_cores']}", f"--mem={settings['slot_memory_mb']}M",
                    sys.executable, str(ROOT / "spiral.py"), directory.name, "--runs-dir", str(directory.parent),
                    "evaluate", args.node, "--in-step", "--optimizer-python", str(python), "--data-dir", str(data)]
-        if args.confirm:
-            command.append("--confirm")
+        if heldout or confirm:
+            command.append("--" + args.mode)
         return subprocess.run(command, cwd=ROOT).returncode
     with file_lock(directory / "private" / f"{args.node}.lock", blocking=False):
-        panel = campaign.evaluation(args.node, confirmation=args.confirm)
-        seeds = panel["seeds"][:1] if args.smoke else [s for s in panel["seeds"] if s not in panel["completed"]]
+        panel = campaign.evaluation(args.node, confirmation=confirm, heldout=heldout)
+        seeds = panel["seeds"][:1] if smoke else [s for s in panel["seeds"] if s not in panel["completed"]]
         if not seeds:
             print("This panel is complete.")
             return 0
-        if not args.smoke:
+        if not smoke:
             if not os.environ.get("SLURM_STEP_ID", "").isdigit():
                 raise WorkflowError("Formal evaluation needs a numbered srun step")
             check_environment(directory, python, data)
         node_dir = panel["source"].parent
 
         def one_seed(seed):
-            if args.smoke:
+            if smoke:
                 parent = node_dir / "smoke"
                 parent.mkdir(exist_ok=True)
                 output = Path(tempfile.mkdtemp(dir=parent)) / "result"
-            elif args.confirm:
+            elif heldout:
+                output = directory / "private" / "heldout" / args.node / f"seed-{seed}"
+            elif confirm:
                 output = directory / "private" / "confirmation" / f"replica-{panel['seeds'].index(seed)}"
             else:
                 output = node_dir / "search" / f"seed-{seed}"
             summary = run_seed(panel["source"], panel["code_hash"], python, data, output,
-                               seed, settings, args.smoke)
+                               seed, settings, args.mode)
             return summary, output
 
         # Join the whole panel before Analyze or Debug can freeze its evidence.
@@ -410,6 +426,7 @@ def evaluate(campaign, directory, args):
             jobs = {seed: workers.submit(one_seed, seed) for seed in seeds}
         failed = []
         retry = []
+        heldout_replicas = []
         for seed, job in jobs.items():
             try:
                 summary, output = job.result()
@@ -417,19 +434,23 @@ def evaluate(campaign, directory, args):
                 retry.append(str(exc))
                 continue
             print(f"{args.node} {summary['status']} ({summary['total_oracle_evaluations']} calls) {output}")
-            if summary["status"] != "ok":
+            if heldout:
+                heldout_replicas.append(summary)
+            elif summary["status"] != "ok":
                 failed.append(output)
-            elif args.smoke:
+            elif smoke:
                 campaign.pass_smoke(args.node, panel["code_hash"])
             else:
                 scores = [task["final_top1"] for task in summary["tasks"]]
-                campaign.record(args.node, seed, panel["code_hash"], scores, confirmation=args.confirm)
+                campaign.record(args.node, seed, panel["code_hash"], scores, confirmation=confirm)
         # Retry unfinished infrastructure work first. Settled results are reused on retry.
         if retry:
             raise WorkflowError("\n".join(retry))
-        if failed:
+        if heldout:
+            campaign.finish_heldout(args.node, panel["code_hash"], heldout_replicas)
+        elif failed:
             campaign.fail(args.node, "Optimizer failed the evaluation protocol",
-                          confirmation=args.confirm, evidence_dir=failed[0])
+                          confirmation=confirm, evidence_dir=failed[0])
             return 2
     return 0
 
